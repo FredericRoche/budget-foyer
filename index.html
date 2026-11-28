@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-KPzo6PcT0NOZ8vjdvco0cQSy5/OOhkddbO4Jd4w1S7g=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-iNNX6hPbk3Vj1xqaxOnzpxl2QyA8Og6TQmjiSqedAZk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -356,7 +356,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-28.1745";
+const VERSION_APP = "2026-11-28.1747";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -6003,10 +6003,17 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
     const cats = [...new Set(anL.map(l => l.categorie))].map(cat => ({categorie: cat, annuel: somme(anL.filter(l => l.categorie === cat), l => l.annuel),
       budget: somme(aDate.filter(l => l.categorie === cat), l => l.budget), realise: somme(aDate.filter(l => l.categorie === cat), l => l.realise)}))
       .filter(x => Math.abs(x.annuel) > 0.5 || Math.abs(x.realise) > 0.5).sort((a, b) => b.annuel - a.annuel);
+    // Dépenses de projets (financées par l'épargne) : montrées dans le réalisé, mais hors marche courante, donc hors écart
+    const projCat = new Map();
+    for (const p of partsPeriode(borneB(an + "-01-01"), finMo, q => !horsResultat(q) && q.nature !== "Revenu" && estDepenseProjet(q, regP))) projCat.set(p.categorie, (projCat.get(p.categorie) || 0) - p.montant);
+    for (const x of cats) x.projet = projCat.get(x.categorie) || 0;
+    const mentionProjet = x => x.projet < 0.5 ? null : h("span", {class: "petit discret"}, Math.abs(x.projet - x.realise) < 0.5 ? " (projet, hors marche courante)" : " (dont " + euros(x.projet, 0) + " de projet)");
     deux.appendChild(h("section", {class: "carte"}, h("h2", null, "Charges par catégorie, " + an),
       tableau([{titre: "Catégorie"}, {titre: "Budget " + an, num: true}, {titre: "Budget au " + dateCourte(finDeMois(m + "-01")), num: true}, {titre: "Réalisé", num: true}, {titre: "Écart", num: true}], cats, {classe: "serre", ligne: x => h("tr", null,
-        h("td", null, x.categorie), h("td", {class: "num"}, euros(x.annuel, 0)), h("td", {class: "num"}, euros(x.budget, 0)), h("td", {class: "num"}, euros(x.realise, 0)),
-        h("td", {class: "num " + (x.budget - x.realise < 0 ? "neg" : "pos")}, eurosSigne(Math.round(x.budget - x.realise))))})));
+        h("td", null, x.categorie, mentionProjet(x)), h("td", {class: "num"}, euros(x.annuel, 0)), h("td", {class: "num"}, euros(x.budget, 0)), h("td", {class: "num"}, euros(x.realise, 0)),
+        Math.abs(x.projet - x.realise) < 0.5 && x.projet >= 0.5 ? h("td", {class: "num discret"}, "—")
+          : h("td", {class: "num " + (x.budget - (x.realise - x.projet) < 0 ? "neg" : "pos")}, eurosSigne(Math.round(x.budget - (x.realise - x.projet)))))}),
+      cats.some(x => x.projet >= 0.5) ? h("p", {class: "note"}, "Les dépenses de projets figurent dans le réalisé mais pas dans l'écart : financées par l'épargne, elles sont suivies dans Projets.") : null));
   } else {
   const ecarts = lignes.filter(l => l.budget > 0 || l.realise > 0).map(l => Object.assign({}, l, {ecart: l.budget - l.realise})).sort((x, y) => Math.abs(y.ecart) - Math.abs(x.ecart)).slice(0, 6);
   deux.appendChild(h("section", {class: "carte"}, h("h2", null, "Plus forts écarts du mois"),
