@@ -159,7 +159,5 @@ function imprimerRealise(an){
   tm.appendChild(h("tr", {class: "imp-total"}, h("td", null, "Total"), totMois.map(v => h("td", {class: "num"}, e0(v))), h("td", {class: "num"}, e0(somme(totMois)))));
   annexe.appendChild(h("table", {class: "imp-mois"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), MOIS_COURT.map(m => h("th", {class: "num"}, m)), h("th", {class: "num"}, "Total"))), tm));
   z.appendChild(annexe);
-  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
-  window.addEventListener("afterprint", fin);
-  window.print();
+  lancerImpression(z, an, "Réalisé " + an);
 }

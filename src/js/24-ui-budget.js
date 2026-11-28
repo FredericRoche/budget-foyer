@@ -158,9 +158,7 @@ function imprimerCoutParSite(budget, an, d1, d2, periode){
   z.appendChild(h("div", {class: "imp-chiffres"}, t.lieux.map((lx, i) => h("div", null, h("div", {class: "lib"}, lx + " · dont logement " + euros(st.b[i], 0)), h("div", {class: "val"}, euros(t.synthese.b[i], 0))))));
   z.appendChild(tableCoutParSite(t, true));
   z.appendChild(h("p", {class: "imp-note"}, "Coûts propres à chaque site : ceux qui disparaîtraient avec lui (logement, stationnement…). Les dépenses du foyer, qui le suivent partout (alimentation, habillement, voiture…), sont données pour information. Budget de la période et réalisé à ce jour ; dépenses communes réparties selon la clé de leur ligne de budget."));
-  const finImp = () => { vider(z); window.removeEventListener("afterprint", finImp); };
-  window.addEventListener("afterprint", finImp);
-  window.print();
+  lancerImpression(z, an, "Coût par site, " + libellePeriode(an, d1, d2, periode));
 }
 async function editerLigne(budget, ligne, modele){
   // modele : catégorie et sous-catégorie préremplies (ligne « sans ligne de budget »)
@@ -321,9 +319,7 @@ function imprimerBudget(budget, an, d1, d2, lieu, periode){
   tm.appendChild(h("tr", {class: "imp-total"}, h("td", null, "Total"), totMois.map(v => h("td", {class: "num"}, e0(v))), h("td", {class: "num"}, e0(somme(totMois)))));
   annexe.appendChild(h("table", {class: "imp-mois"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), MOIS_COURT.map(m => h("th", {class: "num"}, m)), h("th", {class: "num"}, "Total"))), tm));
   z.appendChild(annexe);
-  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
-  window.addEventListener("afterprint", fin);
-  window.print();
+  lancerImpression(z, an, "Budget et réalisé, " + libellePeriode(an, d1, d2, periode) + (lieu ? ", " + lieu : ""));
 }
 function exporterBudget(budget, an, lieu){
   const lignes = [];

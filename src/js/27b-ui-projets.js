@@ -346,7 +346,5 @@ function imprimerEtatProjets(nom){
       + "Reste sur devis = devis signé moins le plus grand du facturé et du payé pour ce fournisseur."));
     z.appendChild(sec);
   });
-  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
-  window.addEventListener("afterprint", fin);
-  window.print();
+  lancerImpression(z, aujourdhui().slice(0, 4), nom ? "État du projet " + nom : "État des projets");
 }

@@ -201,7 +201,5 @@ function imprimerSynthese(budget, an){
     h("tr", {class: "imp-total"}, h("td", null, libellePatrimoine(bil) + " au " + dateFr(bil.date)), h("td", {class: "num"}, e0(bil.total))))));
   z.appendChild(h("p", {class: "imp-note"}, "Valeurs brutes, sans fiscalité latente. Revenus : pensions et autres revenus prévus ; produits de l'épargne estimés aux taux retenus, comptés à l'exercice. "
     + "Charges : budget de l'année. Épargne disponible : livrets, assurances-vie, épargne retraite et PEA, à leur dernière valorisation. Patrimoine : dernières valeurs connues de tous les comptes" + (libellePatrimoine(bil) === "Patrimoine net" ? "." : ", hors biens immobiliers.")));
-  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
-  window.addEventListener("afterprint", fin);
-  window.print();
+  lancerImpression(z, an, "Synthèse " + an);
 }

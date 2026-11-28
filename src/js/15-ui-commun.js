@@ -151,6 +151,16 @@ function dateSaisieOk(el, nom, facultative){
   if (!brut || !lireDateFr(brut)){ el.classList.add("invalide"); el.focus(); message((nom || "Date") + " : " + (brut ? "date illisible" : "date à saisir") + " (jj/mm/aaaa).", true); return false; }
   return true;
 }
+/* Impression d'un document préparé dans #impression. Le titre de la page devient le nom proposé quand on choisit
+   « Enregistrer au format PDF » : « AAAA Budget du foyer - Objet - JJ-MM », convention de nommage du foyer
+   (demande du 28/11/2026, pour ranger les documents édités). Titre et zone rendus après l'impression. */
+function lancerImpression(z, annee, objet){
+  const avant = document.title, j = aujourdhui();
+  document.title = (annee + " Budget du foyer - " + objet + " - " + j.slice(8, 10) + "-" + j.slice(5, 7)).replace(/[\\/:*?"<>|]+/g, "-");
+  const fin = () => { vider(z); document.title = avant; window.removeEventListener("afterprint", fin); };
+  window.addEventListener("afterprint", fin);
+  window.print();
+}
 function champDate(attrs){
   const a = Object.assign({}, attrs); const initiale = a.value || ""; delete a.value; delete a.type;
   const el = h("input", Object.assign({type: "text", inputmode: "numeric", placeholder: "jj/mm/aaaa", autocomplete: "off", maxlength: 10, class: "champ-date"}, a));

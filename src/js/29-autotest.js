@@ -939,8 +939,12 @@ async function autotest(){
         enregistrer("echeances", Object.assign(ep, {projet: "Projet essai réalisé"}));
         const pr = window.print; window.print = () => {};
         try { imprimerEtatProjets("Projet essai réalisé"); } finally { window.print = pr; }
-        const zi = document.getElementById("impression"), txt = zi?.textContent || ""; vider(zi);
-        v("état des projets imprimable : titre, paiements au relevé du projet", [txt.includes("État du projet « Projet essai réalisé »"), txt.includes("Total payé au relevé"), txt.includes("30")], [true, true, true]);
+        const zi = document.getElementById("impression"), txt = zi?.textContent || "", titrePdf = document.title, j0 = aujourdhui();
+        window.dispatchEvent(new Event("afterprint"));
+        v("état des projets imprimable : titre, paiements au relevé du projet ; nom du PDF selon la convention, rendu après impression",
+          [txt.includes("État du projet « Projet essai réalisé »"), txt.includes("Total payé au relevé"), txt.includes("30"),
+           titrePdf, document.title !== titrePdf, (zi?.textContent || "") === ""],
+          [true, true, true, j0.slice(0, 4) + " Budget du foyer - État du projet Projet essai réalisé - " + j0.slice(8, 10) + "-" + j0.slice(5, 7), true, true]);
         for (const o of ops) supprimer("operations", o.id); supprimer("echeances", ep.id);
       }
       for (const x of [ja, jb, jc]) supprimer("justificatifs", x.id); supprimer("operations", oc.id); supprimer("operations", oa.id);

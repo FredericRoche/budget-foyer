@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-2oLSRdlkBYkshXpCGqNDzpvV5b48lyKcS32ytYkLimQ=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-+hbSmrBQUTyht831PE8/F4R2KEecTtYhIvd9d08XCzU=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-28.1818";
+const VERSION_APP = "2026-11-28.1820";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5541,6 +5541,16 @@ function dateSaisieOk(el, nom, facultative){
   if (!brut || !lireDateFr(brut)){ el.classList.add("invalide"); el.focus(); message((nom || "Date") + " : " + (brut ? "date illisible" : "date à saisir") + " (jj/mm/aaaa).", true); return false; }
   return true;
 }
+/* Impression d'un document préparé dans #impression. Le titre de la page devient le nom proposé quand on choisit
+   « Enregistrer au format PDF » : « AAAA Budget du foyer - Objet - JJ-MM », convention de nommage du foyer
+   (demande du 28/11/2026, pour ranger les documents édités). Titre et zone rendus après l'impression. */
+function lancerImpression(z, annee, objet){
+  const avant = document.title, j = aujourdhui();
+  document.title = (annee + " Budget du foyer - " + objet + " - " + j.slice(8, 10) + "-" + j.slice(5, 7)).replace(/[\\/:*?"<>|]+/g, "-");
+  const fin = () => { vider(z); document.title = avant; window.removeEventListener("afterprint", fin); };
+  window.addEventListener("afterprint", fin);
+  window.print();
+}
 function champDate(attrs){
   const a = Object.assign({}, attrs); const initiale = a.value || ""; delete a.value; delete a.type;
   const el = h("input", Object.assign({type: "text", inputmode: "numeric", placeholder: "jj/mm/aaaa", autocomplete: "off", maxlength: 10, class: "champ-date"}, a));
@@ -6079,9 +6089,7 @@ function imprimerSynthese(budget, an){
     h("tr", {class: "imp-total"}, h("td", null, libellePatrimoine(bil) + " au " + dateFr(bil.date)), h("td", {class: "num"}, e0(bil.total))))));
   z.appendChild(h("p", {class: "imp-note"}, "Valeurs brutes, sans fiscalité latente. Revenus : pensions et autres revenus prévus ; produits de l'épargne estimés aux taux retenus, comptés à l'exercice. "
     + "Charges : budget de l'année. Épargne disponible : livrets, assurances-vie, épargne retraite et PEA, à leur dernière valorisation. Patrimoine : dernières valeurs connues de tous les comptes" + (libellePatrimoine(bil) === "Patrimoine net" ? "." : ", hors biens immobiliers.")));
-  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
-  window.addEventListener("afterprint", fin);
-  window.print();
+  lancerImpression(z, an, "Synthèse " + an);
 }
 
 /* ===== 19-ui-traiter.js ===== */
@@ -7975,9 +7983,7 @@ function imprimerCoutParSite(budget, an, d1, d2, periode){
   z.appendChild(h("div", {class: "imp-chiffres"}, t.lieux.map((lx, i) => h("div", null, h("div", {class: "lib"}, lx + " · dont logement " + euros(st.b[i], 0)), h("div", {class: "val"}, euros(t.synthese.b[i], 0))))));
   z.appendChild(tableCoutParSite(t, true));
   z.appendChild(h("p", {class: "imp-note"}, "Coûts propres à chaque site : ceux qui disparaîtraient avec lui (logement, stationnement…). Les dépenses du foyer, qui le suivent partout (alimentation, habillement, voiture…), sont données pour information. Budget de la période et réalisé à ce jour ; dépenses communes réparties selon la clé de leur ligne de budget."));
-  const finImp = () => { vider(z); window.removeEventListener("afterprint", finImp); };
-  window.addEventListener("afterprint", finImp);
-  window.print();
+  lancerImpression(z, an, "Coût par site, " + libellePeriode(an, d1, d2, periode));
 }
 async function editerLigne(budget, ligne, modele){
   // modele : catégorie et sous-catégorie préremplies (ligne « sans ligne de budget »)
@@ -8138,9 +8144,7 @@ function imprimerBudget(budget, an, d1, d2, lieu, periode){
   tm.appendChild(h("tr", {class: "imp-total"}, h("td", null, "Total"), totMois.map(v => h("td", {class: "num"}, e0(v))), h("td", {class: "num"}, e0(somme(totMois)))));
   annexe.appendChild(h("table", {class: "imp-mois"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), MOIS_COURT.map(m => h("th", {class: "num"}, m)), h("th", {class: "num"}, "Total"))), tm));
   z.appendChild(annexe);
-  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
-  window.addEventListener("afterprint", fin);
-  window.print();
+  lancerImpression(z, an, "Budget et réalisé, " + libellePeriode(an, d1, d2, periode) + (lieu ? ", " + lieu : ""));
 }
 function exporterBudget(budget, an, lieu){
   const lignes = [];
@@ -8311,9 +8315,7 @@ function imprimerRealise(an){
   tm.appendChild(h("tr", {class: "imp-total"}, h("td", null, "Total"), totMois.map(v => h("td", {class: "num"}, e0(v))), h("td", {class: "num"}, e0(somme(totMois)))));
   annexe.appendChild(h("table", {class: "imp-mois"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), MOIS_COURT.map(m => h("th", {class: "num"}, m)), h("th", {class: "num"}, "Total"))), tm));
   z.appendChild(annexe);
-  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
-  window.addEventListener("afterprint", fin);
-  window.print();
+  lancerImpression(z, an, "Réalisé " + an);
 }
 
 /* ===== 24c-ui-reporting.js ===== */
@@ -9276,9 +9278,7 @@ function imprimerEtatProjets(nom){
       + "Reste sur devis = devis signé moins le plus grand du facturé et du payé pour ce fournisseur."));
     z.appendChild(sec);
   });
-  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
-  window.addEventListener("afterprint", fin);
-  window.print();
+  lancerImpression(z, aujourdhui().slice(0, 4), nom ? "État du projet " + nom : "État des projets");
 }
 
 /* ===== 27c-ui-controles.js ===== */
@@ -10693,8 +10693,12 @@ async function autotest(){
         enregistrer("echeances", Object.assign(ep, {projet: "Projet essai réalisé"}));
         const pr = window.print; window.print = () => {};
         try { imprimerEtatProjets("Projet essai réalisé"); } finally { window.print = pr; }
-        const zi = document.getElementById("impression"), txt = zi?.textContent || ""; vider(zi);
-        v("état des projets imprimable : titre, paiements au relevé du projet", [txt.includes("État du projet « Projet essai réalisé »"), txt.includes("Total payé au relevé"), txt.includes("30")], [true, true, true]);
+        const zi = document.getElementById("impression"), txt = zi?.textContent || "", titrePdf = document.title, j0 = aujourdhui();
+        window.dispatchEvent(new Event("afterprint"));
+        v("état des projets imprimable : titre, paiements au relevé du projet ; nom du PDF selon la convention, rendu après impression",
+          [txt.includes("État du projet « Projet essai réalisé »"), txt.includes("Total payé au relevé"), txt.includes("30"),
+           titrePdf, document.title !== titrePdf, (zi?.textContent || "") === ""],
+          [true, true, true, j0.slice(0, 4) + " Budget du foyer - État du projet Projet essai réalisé - " + j0.slice(8, 10) + "-" + j0.slice(5, 7), true, true]);
         for (const o of ops) supprimer("operations", o.id); supprimer("echeances", ep.id);
       }
       for (const x of [ja, jb, jc]) supprimer("justificatifs", x.id); supprimer("operations", oc.id); supprimer("operations", oa.id);
