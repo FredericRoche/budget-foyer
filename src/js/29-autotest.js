@@ -917,6 +917,20 @@ async function autotest(){
         v("fiabilité de la lecture : date lue comparée à la date validée, pièces de plus d'un an non jugées", [de(jb1.id), de(jb2.id), de(jb3.id)], [true, false, null]);
         for (const x of [jb1, jb2, jb3]) supprimer("justificatifs", x.id);
       }
+      {
+        // Réalisé de l'année : produits, charges courantes, projets à part, hors budget exclu, lieu, mois, année précédente
+        const cpt = vivants("comptes")[0], l0 = "Ville essai";
+        const ep = enregistrer("echeances", {libelle: "Projet essai réalisé", projet: true, active: true, categorie: "Essai projet", montant: -1, date: "2031-12-31"});
+        const ops = [["2031-03-05", 100, "Essai revenu", "Revenu", ""], ["2031-03-06", -40, "Essai charge", "Courante", l0], ["2031-07-06", -10, "Essai charge", "Courante", ""],
+          ["2031-04-01", -30, "Essai projet", "Exceptionnelle", ""], ["2031-04-02", -500, "Essai virement", "Hors budget", ""], ["2030-05-01", -20, "Essai charge", "Courante", ""]]
+          .map(([date, montant, categorie, nature, lieu]) => enregistrer("operations", {compte: cpt.id, date, montant, libelle: "ESSAI REALISE", categorie, sousCategorie: "Sous essai", nature, lieu, statut: "classe"}));
+        const ra = realiseAnnee("2031"), pa = realiseAnnee("2030"), ch = ra.charges.find(x => x.categorie === "Essai charge");
+        v("réalisé de l'année : produits, charges courantes, projets à part, hors budget exclu, lieu et mois, année précédente",
+          [ra.produits.find(x => x.categorie === "Essai revenu")?.total, ch?.total, ch?.lieux[l0], ch?.lieux.Autres, ch?.mois[2], ch?.mois[6], ra.projets.find(x => x.categorie === "Essai projet")?.total,
+            ra.charges.some(x => x.categorie === "Essai virement"), montantPrecedent(pa, "charges", "Essai charge"), ch?.sous[0]?.sousCategorie],
+          [100, 50, 40, 10, 40, 10, 30, false, 20, "Sous essai"]);
+        for (const o of ops) supprimer("operations", o.id); supprimer("echeances", ep.id);
+      }
       for (const x of [ja, jb, jc]) supprimer("justificatifs", x.id); supprimer("operations", oc.id); supprimer("operations", oa.id);
     }
     const j3 = enregistrer("justificatifs", {type: "ticket", date: "2027-03-10", montant: 12.3, carte: "X333", statut: "a_rapprocher", operations: []});
