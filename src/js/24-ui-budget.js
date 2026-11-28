@@ -12,12 +12,11 @@ function selecteurBudget(sel, an, budget){
 declarerEcran("budget", {titre: "Budget et réalisé", rendre(c, etat){
   const m = moisCourant(etat); const an = +m.slice(0, 4), mo = +m.slice(5, 7);
   const budget = budgetChoisi(etat, an);
-  const periode = etat.periode || "mois"; const lieu = etat.lieu || "";
+  const periode = etat.periode || (etat.periode = "mois"); const lieu = etat.lieu || "";
   const [d1, d2] = periode === "mois" ? [mo, mo] : periode === "cumul" ? [1, mo] : [1, 12];
   c.appendChild(entete("Budget et réalisé", budget ? budget.nom + (budget.fige ? " · version figée" : "") + (budget.debut ? " · à partir du " + dateFr(budget.debut) : "") : "Aucun budget pour " + an, [
     segments([["", "Tous"], ...LIVRE.parametres.lieux.map(l => [l, l])], lieu, v => { etat.lieu = v; rafraichirEcran(); }),
-    segments([["mois", MOIS_LONG[mo - 1]], ["cumul", "Cumul au " + dateCourte(finDeMois(m + "-01"))], ["annee", "Année " + an]], periode, v => { etat.periode = v; rafraichirEcran(); }),
-    selecteurMois(etat, rafraichirEcran),
+    choixPeriode(etat, rafraichirEcran),
     selecteurBudget(etat, an, budget),
     budget ? h("button", {class: "discret", onclick: () => exporterBudget(budget, an, lieu)}, "Exporter en Excel") : null,
     budget ? h("button", {class: "discret", onclick: () => imprimerBudget(budget, an, d1, d2, lieu, periode)}, "Version imprimable") : null,
@@ -108,6 +107,23 @@ function tableCoutParSite(t, impression){
   const tete2 = h("tr", null, h("th"), ...[...t.lieux, "Total"].flatMap(() => [h("th", {class: "num"}, "Budget"), h("th", {class: "num"}, "Réalisé")]));
   return h("table", {class: impression ? "imp-sites" : null}, h("thead", null, tete1, tete2), corps);
 }
+/* Choix de la période par deux listes (demande du 28/11/2026 : les flèches mois par mois et les cases à faire défiler
+   étaient malcommodes). Année : de la première opération à l'année suivant la dernière (budgets compris). Période :
+   année entière, cumul à la fin d'un mois, ou un mois. Écrit etat.mois (AAAA-MM) et etat.periode. */
+function anneesDisponibles(){
+  const ans = new Set([...vivants("operations").map(o => +o.date.slice(0, 4)), ...vivants("budgets").map(b => +b.annee), +aujourdhui().slice(0, 4)].filter(Boolean));
+  const min = Math.min(...ans), max = Math.max(...ans) + 1;
+  return Array.from({length: max - min + 1}, (_, i) => String(max - i));
+}
+function choixPeriode(etat, apres, sansMois){
+  const m = moisCourant(etat), an = m.slice(0, 4), mo = m.slice(5, 7), periode = etat.periode || "annee";
+  const valeur = periode === "annee" ? "annee" : periode + ":" + mo;
+  const annee = selection(anneesDisponibles(), an, {onchange: e => { etat.mois = e.target.value + "-" + moisCourant(etat).slice(5, 7); apres(); }});
+  const opts = [["annee", "Année entière"], ...MOIS_LONG.map((x, i) => ["cumul:" + pad2(i + 1), "Cumul au " + dateCourte(finDeMois(an + "-" + pad2(i + 1) + "-01"))]),
+    ...(sansMois ? [] : MOIS_LONG.map((x, i) => ["mois:" + pad2(i + 1), "Mois de " + x]))];
+  const per = selection(opts, valeur, {onchange: e => { const [p, mm] = e.target.value.split(":"); etat.periode = p; if (mm) etat.mois = moisCourant(etat).slice(0, 4) + "-" + mm; apres(); }});
+  return h("span", {class: "choix-periode"}, annee, per);
+}
 function libellePeriode(an, d1, d2, periode){
   return periode === "annee" || (d1 === 1 && d2 === 12) ? "année " + an : periode === "cumul" ? "du 1er janvier au " + dateFr(finDeMois(an + "-" + pad2(d2) + "-01")) : MOIS_LONG[d1 - 1] + " " + an;
 }
@@ -115,11 +131,10 @@ declarerEcran("sites", {titre: "Coût par site", rendre(c, etat){
   const sel = selectionBudget();
   const m = moisCourant(sel); const an = +m.slice(0, 4), mo = +m.slice(5, 7);
   const budget = budgetChoisi(sel, an);
-  const periode = etat.periode || "annee";
+  const periode = sel.periode || "annee";
   const [d1, d2] = periode === "mois" ? [mo, mo] : periode === "cumul" ? [1, mo] : [1, 12];
   c.appendChild(entete("Coût par site", budget ? budget.nom + " · chaque lieu, poste par poste" : "Aucun budget pour " + an, [
-    segments([["mois", MOIS_LONG[mo - 1]], ["cumul", "Cumul au " + dateCourte(finDeMois(m + "-01"))], ["annee", "Année " + an]], periode, v => { etat.periode = v; rafraichirEcran(); }),
-    selecteurMois(sel, rafraichirEcran), selecteurBudget(sel, an, budget)]));
+    choixPeriode(sel, rafraichirEcran), selecteurBudget(sel, an, budget)]));
   if (!budget){ c.appendChild(h("p", {class: "vide"}, "Aucun budget pour " + an + ".")); return; }
   vueParLieu(c, budget, an, d1, d2, periode);
 }});

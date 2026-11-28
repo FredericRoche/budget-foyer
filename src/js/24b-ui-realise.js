@@ -51,10 +51,7 @@ declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
   etat.ouverts = etat.ouverts || new Set();
   c.appendChild(entete("Réalisé de l'année", "Produits et charges " + an + " par catégorie, comparés à " + prec
     + (r.derniere ? " · opérations jusqu'au " + dateFr(r.derniere) : " · aucune opération"),
-    [h("div", {class: "segments"},
-      h("button", {onclick: () => { etat.an = prec; rafraichirEcran(); }}, "‹ " + prec),
-      h("button", {class: "choisi"}, an),
-      h("button", {onclick: () => { etat.an = String(+an + 1); rafraichirEcran(); }}, (+an + 1) + " ›")),
+    [selection(anneesDisponibles(), an, {onchange: e => { etat.an = e.target.value; rafraichirEcran(); }}),
      h("button", {class: "discret", onclick: () => imprimerRealise(an)}, "Version imprimable")]));
   const ind = h("div", {class: "indicateurs"});
   const carte = (lib, v, vp, signe) => h("div", {class: "indicateur"}, h("div", {class: "lib"}, lib),

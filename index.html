@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-db2zxTEH+0zKc0+lDEStdg5Ff/ku6hPYyDnT6Ya0534=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-LVF8zeChytR5TeHQFLC0XX44q4zDzeWb0RQnd885dHY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -323,6 +323,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
 #impression table.imp-sites th, #impression table.imp-sites td{padding:2px 5px; border-bottom:1px solid #ccc}
 #impression table.imp-sites th{border-bottom:1.5px solid #000; text-align:right}
 #impression table.imp-sites th:first-child, #impression table.imp-sites td:first-child{text-align:left}
+.choix-periode{display:inline-flex; gap:.4rem; align-items:center} .choix-periode select{width:auto}
 
 </style>
 </head>
@@ -356,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-28.1753";
+const VERSION_APP = "2026-11-28.1802";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5625,9 +5626,10 @@ function construireNavigation(){
     lien("justificatifs", "Justificatifs", vivants("justificatifs").filter(pieceOuverte).length || null),
     lien("boite", "Boîte de saisies", BOITE_CACHE.length || null), lien("commercants", "Fournisseurs"),
     lien("controles", "Contrôles", nombreAlertesControles() || null, true),
-    h("div", {class: "rubrique"}, "Restitution"), lien("budget", "Budget et réalisé"), lien("realise", "Réalisé de l'année"), lien("sites", "Coût par site"), lien("patrimoine", "Bilan et résultat"),
+    h("div", {class: "rubrique"}, "Restitution"), lien("budget", "Budget et réalisé"), lien("sites", "Coût par site"), lien("patrimoine", "Bilan et résultat"),
     lien("tresorerie", "Trésorerie", ana?.premierBas ? "!" : null, true),
     lien("epargne", "Épargne"), lien("projets", "Projets"),
+    h("div", {class: "rubrique"}, "Reporting"), lien("reporting", "Documents"), lien("realise", "Réalisé de l'année"),
     h("div", {class: "rubrique"}, "Appareil"), lien("reglages", "Réglages"),
     h("div", {class: "pied-nav", id: "etat-synchro"}));
   majEtatSynchro();
@@ -7827,12 +7829,11 @@ function selecteurBudget(sel, an, budget){
 declarerEcran("budget", {titre: "Budget et réalisé", rendre(c, etat){
   const m = moisCourant(etat); const an = +m.slice(0, 4), mo = +m.slice(5, 7);
   const budget = budgetChoisi(etat, an);
-  const periode = etat.periode || "mois"; const lieu = etat.lieu || "";
+  const periode = etat.periode || (etat.periode = "mois"); const lieu = etat.lieu || "";
   const [d1, d2] = periode === "mois" ? [mo, mo] : periode === "cumul" ? [1, mo] : [1, 12];
   c.appendChild(entete("Budget et réalisé", budget ? budget.nom + (budget.fige ? " · version figée" : "") + (budget.debut ? " · à partir du " + dateFr(budget.debut) : "") : "Aucun budget pour " + an, [
     segments([["", "Tous"], ...LIVRE.parametres.lieux.map(l => [l, l])], lieu, v => { etat.lieu = v; rafraichirEcran(); }),
-    segments([["mois", MOIS_LONG[mo - 1]], ["cumul", "Cumul au " + dateCourte(finDeMois(m + "-01"))], ["annee", "Année " + an]], periode, v => { etat.periode = v; rafraichirEcran(); }),
-    selecteurMois(etat, rafraichirEcran),
+    choixPeriode(etat, rafraichirEcran),
     selecteurBudget(etat, an, budget),
     budget ? h("button", {class: "discret", onclick: () => exporterBudget(budget, an, lieu)}, "Exporter en Excel") : null,
     budget ? h("button", {class: "discret", onclick: () => imprimerBudget(budget, an, d1, d2, lieu, periode)}, "Version imprimable") : null,
@@ -7923,6 +7924,23 @@ function tableCoutParSite(t, impression){
   const tete2 = h("tr", null, h("th"), ...[...t.lieux, "Total"].flatMap(() => [h("th", {class: "num"}, "Budget"), h("th", {class: "num"}, "Réalisé")]));
   return h("table", {class: impression ? "imp-sites" : null}, h("thead", null, tete1, tete2), corps);
 }
+/* Choix de la période par deux listes (demande du 28/11/2026 : les flèches mois par mois et les cases à faire défiler
+   étaient malcommodes). Année : de la première opération à l'année suivant la dernière (budgets compris). Période :
+   année entière, cumul à la fin d'un mois, ou un mois. Écrit etat.mois (AAAA-MM) et etat.periode. */
+function anneesDisponibles(){
+  const ans = new Set([...vivants("operations").map(o => +o.date.slice(0, 4)), ...vivants("budgets").map(b => +b.annee), +aujourdhui().slice(0, 4)].filter(Boolean));
+  const min = Math.min(...ans), max = Math.max(...ans) + 1;
+  return Array.from({length: max - min + 1}, (_, i) => String(max - i));
+}
+function choixPeriode(etat, apres, sansMois){
+  const m = moisCourant(etat), an = m.slice(0, 4), mo = m.slice(5, 7), periode = etat.periode || "annee";
+  const valeur = periode === "annee" ? "annee" : periode + ":" + mo;
+  const annee = selection(anneesDisponibles(), an, {onchange: e => { etat.mois = e.target.value + "-" + moisCourant(etat).slice(5, 7); apres(); }});
+  const opts = [["annee", "Année entière"], ...MOIS_LONG.map((x, i) => ["cumul:" + pad2(i + 1), "Cumul au " + dateCourte(finDeMois(an + "-" + pad2(i + 1) + "-01"))]),
+    ...(sansMois ? [] : MOIS_LONG.map((x, i) => ["mois:" + pad2(i + 1), "Mois de " + x]))];
+  const per = selection(opts, valeur, {onchange: e => { const [p, mm] = e.target.value.split(":"); etat.periode = p; if (mm) etat.mois = moisCourant(etat).slice(0, 4) + "-" + mm; apres(); }});
+  return h("span", {class: "choix-periode"}, annee, per);
+}
 function libellePeriode(an, d1, d2, periode){
   return periode === "annee" || (d1 === 1 && d2 === 12) ? "année " + an : periode === "cumul" ? "du 1er janvier au " + dateFr(finDeMois(an + "-" + pad2(d2) + "-01")) : MOIS_LONG[d1 - 1] + " " + an;
 }
@@ -7930,11 +7948,10 @@ declarerEcran("sites", {titre: "Coût par site", rendre(c, etat){
   const sel = selectionBudget();
   const m = moisCourant(sel); const an = +m.slice(0, 4), mo = +m.slice(5, 7);
   const budget = budgetChoisi(sel, an);
-  const periode = etat.periode || "annee";
+  const periode = sel.periode || "annee";
   const [d1, d2] = periode === "mois" ? [mo, mo] : periode === "cumul" ? [1, mo] : [1, 12];
   c.appendChild(entete("Coût par site", budget ? budget.nom + " · chaque lieu, poste par poste" : "Aucun budget pour " + an, [
-    segments([["mois", MOIS_LONG[mo - 1]], ["cumul", "Cumul au " + dateCourte(finDeMois(m + "-01"))], ["annee", "Année " + an]], periode, v => { etat.periode = v; rafraichirEcran(); }),
-    selecteurMois(sel, rafraichirEcran), selecteurBudget(sel, an, budget)]));
+    choixPeriode(sel, rafraichirEcran), selecteurBudget(sel, an, budget)]));
   if (!budget){ c.appendChild(h("p", {class: "vide"}, "Aucun budget pour " + an + ".")); return; }
   vueParLieu(c, budget, an, d1, d2, periode);
 }});
@@ -8186,10 +8203,7 @@ declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
   etat.ouverts = etat.ouverts || new Set();
   c.appendChild(entete("Réalisé de l'année", "Produits et charges " + an + " par catégorie, comparés à " + prec
     + (r.derniere ? " · opérations jusqu'au " + dateFr(r.derniere) : " · aucune opération"),
-    [h("div", {class: "segments"},
-      h("button", {onclick: () => { etat.an = prec; rafraichirEcran(); }}, "‹ " + prec),
-      h("button", {class: "choisi"}, an),
-      h("button", {onclick: () => { etat.an = String(+an + 1); rafraichirEcran(); }}, (+an + 1) + " ›")),
+    [selection(anneesDisponibles(), an, {onchange: e => { etat.an = e.target.value; rafraichirEcran(); }}),
      h("button", {class: "discret", onclick: () => imprimerRealise(an)}, "Version imprimable")]));
   const ind = h("div", {class: "indicateurs"});
   const carte = (lib, v, vp, signe) => h("div", {class: "indicateur"}, h("div", {class: "lib"}, lib),
@@ -8288,6 +8302,48 @@ function imprimerRealise(an){
   window.addEventListener("afterprint", fin);
   window.print();
 }
+
+/* ===== 24c-ui-reporting.js ===== */
+/* ================= Reporting : les documents à éditer, en un seul endroit =================
+   Demandé le 28/11/2026 : les restitutions étaient dispersées (tableau de bord, Budget et réalisé, Coût par site,
+   Bilan, Projets), chacune avec sa façon de choisir la période. Ici, une période, un lieu et un projet choisis une
+   fois, puis la liste des documents. Les exports de contrôle (Opérations, Fournisseurs, Justificatifs, Réglages)
+   restent sur leurs écrans : ce sont des outils de travail, pas des restitutions. */
+declarerEcran("reporting", {titre: "Documents", rendre(c, etat){
+  const m = moisCourant(etat), an = +m.slice(0, 4), mo = +m.slice(5, 7), periode = etat.periode || "annee";
+  const [d1, d2] = periode === "mois" ? [mo, mo] : periode === "cumul" ? [1, mo] : [1, 12];
+  const lieu = etat.lieu || "", projets = nomsProjets(), projet = projets.includes(etat.projet) ? etat.projet : "";
+  const budget = budgetActif(an);
+  const finPer = finDeMois(an + "-" + pad2(d2) + "-01"), dateBilan = finPer < aujourdhui() ? finPer : aujourdhui();
+  c.appendChild(entete("Documents", "Restitutions à imprimer ou à exporter · période, lieu et projet choisis une fois pour tous", []));
+  const lieuSel = selection([["", "Tous les lieux"], ...LIVRE.parametres.lieux.map(l => [l, l])], lieu, {onchange: e => { etat.lieu = e.target.value; rafraichirEcran(); }});
+  const projSel = selection([["", "Tous les projets"], ...projets.map(p => [p, p])], projet, {onchange: e => { etat.projet = e.target.value; rafraichirEcran(); }});
+  c.appendChild(h("div", {class: "carte", style: {display: "flex", gap: "1.2rem", flexWrap: "wrap", alignItems: "center"}},
+    h("label", null, "Période ", choixPeriode(etat, rafraichirEcran)), h("label", null, "Lieu ", lieuSel), projets.length ? h("label", null, "Projet ", projSel) : null));
+  const per = libellePeriode(an, d1, d2, periode);
+  const sansBudget = "aucun budget pour " + an;
+  const docs = [
+    {titre: "Réalisé de l'année", quoi: "Produits, charges courantes et projets par catégorie et sous-catégorie, par lieu, comparés à l'année précédente ; annexe des douze mois. Le document de clôture.",
+      portee: "année " + an + " entière", format: "PDF", faire: () => imprimerRealise(String(an)), ecran: () => { (ETAT_ECRAN.realise = ETAT_ECRAN.realise || {}).an = String(an); aller("realise"); }},
+    {titre: "Budget et réalisé", quoi: "Chiffres de tête, charges par lieu et par nature › catégorie › sous-catégorie, revenus, résultat ; annexe mois par mois.",
+      portee: per + (lieu ? " · " + lieu : ""), format: "PDF", manque: !budget && sansBudget, faire: () => imprimerBudget(budget, an, d1, d2, lieu, periode)},
+    {titre: "Coût par site", quoi: "Chaque lieu poste par poste : coût du logement, autres coûts propres au site, budget et réalisé.",
+      portee: per, format: "PDF", manque: !budget && sansBudget, faire: () => imprimerCoutParSite(budget, an, d1, d2, periode)},
+    {titre: projet ? "État du projet « " + projet + " »" : "État des projets", quoi: "Devis (signature, facturé, payé, reste), factures reçues et leur état, paiements au relevé, récapitulatif par poste. Pour croiser le suivi avec les architectes.",
+      portee: "état au " + dateFr(aujourdhui()), format: "PDF", manque: !projets.length && "aucun projet", faire: () => imprimerEtatProjets(projet)},
+    {titre: "Synthèse pour les conseils", quoi: "Revenus regroupés, charges par catégorie (petits postes regroupés), résultat, épargne et patrimoine ; ni fournisseur ni numéro de compte.",
+      portee: "année " + an + " (budget)", format: "PDF", manque: !budget && sansBudget, faire: () => imprimerSynthese(budget, an)},
+    {titre: "Bilan et compte de résultat", quoi: "Actif, passif et résultat du 1er janvier à la date du bilan, avec l'ouverture de l'exercice.",
+      portee: "au " + dateFr(dateBilan), format: "Excel", faire: () => exporterPatrimoine(bilan(dateBilan), bilan(ajouterJours(an + "-01-01", -1)), dateBilan)},
+    {titre: "Budget et réalisé, détail", quoi: "Toutes les lignes de budget avec leur réalisé, mois par mois, pour retravailler les chiffres.",
+      portee: "année " + an + (lieu ? " · " + lieu : ""), format: "Excel", manque: !budget && sansBudget, faire: () => exporterBudget(budget, an, lieu)}];
+  c.appendChild(h("section", {class: "carte"}, tableau([{titre: "Document"}, {titre: "Contenu"}, {titre: "Portée"}, {titre: ""}], docs, {ligne: d => h("tr", null,
+    h("td", null, h("strong", null, d.titre), h("div", {class: "petit discret"}, d.format)), h("td", {class: "petit"}, d.quoi), h("td", {class: "petit"}, d.manque ? h("span", {class: "discret"}, d.manque) : d.portee),
+    h("td", {style: {whiteSpace: "nowrap"}}, h("button", {class: "mini", disabled: !!d.manque, onclick: () => d.faire()}, d.format === "Excel" ? "Exporter" : "Éditer"),
+      d.ecran ? h("button", {class: "mini discret", onclick: () => d.ecran()}, "Voir à l'écran") : null))})));
+  c.appendChild(h("p", {class: "note"}, "Les documents PDF s'ouvrent dans la fenêtre d'impression : choisir « Enregistrer au format PDF » pour un fichier. "
+    + "Les exports de contrôle restent sur leurs écrans : Opérations, Fournisseurs, Justificatifs (fiabilité de la lecture), Réglages (sauvegarde)."));
+}});
 
 /* ===== 25-ui-patrimoine.js ===== */
 /* ================= Bilan et compte de résultat ================= */
@@ -9076,7 +9132,8 @@ declarerEcran("epargne", {titre: "Épargne", rendre(c, etat){
 declarerEcran("projets", {titre: "Projets", rendre(c, etat){
   const noms = nomsProjets();
   c.appendChild(entete("Projets", "Hors marche courante du foyer · financés par l'épargne (écran Épargne)",
-    [h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance de projet")]));
+    [h("button", {class: "discret", onclick: () => imprimerEtatProjets(etat.projet || "")}, "État imprimable"),
+     h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance de projet")]));
   if (!noms.length){ c.appendChild(h("p", {class: "vide"}, "Aucun projet : dans Trésorerie, modifiez une échéance (travaux, voiture…) et donnez-lui un nom de projet.")); return; }
   const etats = noms.map(etatProjet);
   const proch = etats.map(x => Object.assign({projet: x.nom}, prochainPaiement(x.prevu) || {date: "9999"})).filter(x => x.montant).sort((a, b) => a.date < b.date ? -1 : 1)[0];
@@ -9151,6 +9208,65 @@ declarerEcran("projets", {titre: "Projets", rendre(c, etat){
     h("p", {class: "note"}, "Poste = sous-catégorie des paiements, des factures, des devis et des échéances. Total = payé + factures reçues + reste prévu ; le reste sur devis est déjà compris dans le reste prévu de l'enveloppe. L'enveloppe du projet est diminuée des paiements et des factures reçues ; une échéance datée (lot, appel de fonds) ne l'est pas : saisir la facture d'un lot déjà prévu par une échéance le compterait deux fois, réduisez alors l'échéance. "
       + "Pour suivre un budget par poste, saisissez une échéance par lot (même projet, sous-catégorie du lot) et réduisez d'autant l'enveloppe non ventilée.")));
 }});
+
+/* ---------- État des projets, imprimable (demande du 28/11/2026) ----------
+   Pour rendre compte aux architectes et croiser leur suivi avec le nôtre : par projet, devis (montant, signature,
+   facturé, payé, reste), factures reçues (n°, date, montant, état et date de paiement), paiements au relevé, et
+   récapitulatif par poste. nom vide = tous les projets. */
+function imprimerEtatProjets(nom){
+  const noms = nom ? [nom] : nomsProjets(), e0 = v => euros(v, 0), vide0 = v => Math.abs(v) > 0.5 ? e0(v) : "";
+  const nomF = j => (j.commercant && obtenir("commercants", j.commercant)?.nom) || j.commercantNom || j.raisonSociale || "—";
+  const z = vider(document.getElementById("impression") || document.body.appendChild(h("div", {id: "impression"})));
+  z.appendChild(h("header", {class: "imp-tete"}, h("div", {class: "imp-foyer"}, LIVRE.parametres.nomFoyer || "Budget du foyer"),
+    h("h1", null, nom ? "État du projet « " + nom + " »" : "État des projets"),
+    h("div", {class: "imp-soustitre"}, "Devis, factures et paiements · état au " + dateFr(aujourdhui()) + " · paiements au relevé jusqu'au dernier import")));
+  noms.forEach((n, i) => {
+    const x = etatProjet(n);
+    const sec = h("section", {style: i ? {breakBefore: "page"} : null});
+    if (!nom) sec.appendChild(h("h2", null, n));
+    sec.appendChild(h("div", {class: "imp-chiffres"}, [["Devis signés", e0(x.engage)], ["Facturé", e0(somme(x.factures, j => j.montant || 0))], ["Payé", e0(x.paye + x.emis)], ["Reste sur devis", e0(x.aFacturer)]]
+      .map(([l, v]) => h("div", null, h("div", {class: "lib"}, l), h("div", {class: "val"}, v)))));
+    if (x.devis.length){
+      sec.appendChild(h("h2", null, "Devis"));
+      const ds = x.devis.slice().sort((a, b) => (b.signe - a.signe) || (a.devis.date < b.devis.date ? -1 : 1));
+      sec.appendChild(h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, ["Fournisseur", "N°", "Du", "Poste", "Montant", "État", "Facturé", "Payé", "Reste"].map((t, k) => h("th", {class: k >= 4 && k !== 5 ? "num" : ""}, t)))),
+        h("tbody", null, ds.map(s => h("tr", null, h("td", null, nomF(s.devis), s.devis.natureExacte ? h("div", {class: "petit"}, s.devis.natureExacte) : null), h("td", null, s.devis.numero || ""), h("td", null, dateFr(s.devis.date)),
+          h("td", null, s.devis.sousCategorie || ""), h("td", {class: "num"}, e0(s.devis.montant || 0)), h("td", null, s.signe ? "signé le " + dateFr(s.devis.dateSignature) : "à l'étude"),
+          h("td", {class: "num"}, s.facture ? e0(s.facture) : ""), h("td", {class: "num"}, s.paye ? e0(s.paye) : ""), h("td", {class: "num"}, s.signe ? e0(s.reste) : ""))),
+          h("tr", {class: "imp-total"}, h("td", {colspan: 4}, "Total des devis signés"), h("td", {class: "num"}, e0(x.engage)), h("td"), h("td"), h("td"), h("td", {class: "num"}, e0(x.aFacturer))))));
+      if (ds.some(s => s.facture === null)) sec.appendChild(h("p", {class: "imp-note"}, "Un fournisseur à plusieurs devis : son facturé et son payé s'imputent aux devis signés par ordre de date (colonnes laissées vides, reste calculé)."));
+    }
+    const etatF = j => ({rapprochee: "payée (au relevé)", payee: "payée le " + dateFr(j.datePaiement) + ", attend le relevé", close: "réglée (avant le suivi)", a_payer: "à payer avant le " + dateFr(echeancePaiement(j))})[statutFacture(j)] || "";
+    sec.appendChild(h("h2", null, "Factures reçues"));
+    const fs = x.factures.slice().sort((a, b) => a.date < b.date ? -1 : 1);
+    sec.appendChild(fs.length ? h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, ["Fournisseur", "N°", "Du", "Poste", "Montant", "État"].map((t, k) => h("th", {class: k === 4 ? "num" : ""}, t)))),
+      h("tbody", null, fs.map(j => h("tr", null, h("td", null, nomF(j), j.natureExacte ? h("div", {class: "petit"}, j.natureExacte) : null), h("td", null, j.numero || ""), h("td", null, dateFr(j.date)), h("td", null, j.sousCategorie || ""),
+        h("td", {class: "num"}, e0(j.montant || 0)), h("td", null, etatF(j)))),
+        h("tr", {class: "imp-total"}, h("td", {colspan: 4}, "Total facturé"), h("td", {class: "num"}, e0(somme(fs, j => j.montant || 0))), h("td")))) : h("p", {class: "imp-note"}, "Aucune facture saisie."));
+    sec.appendChild(h("h2", null, "Paiements au relevé"));
+    const ops = x.ops.slice().sort((a, b) => a.date < b.date ? -1 : 1);
+    sec.appendChild(ops.length ? h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, ["Date", "Bénéficiaire", "Poste", "Compte", "Montant"].map((t, k) => h("th", {class: k === 4 ? "num" : ""}, t)))),
+      h("tbody", null, ops.map(o => h("tr", null, h("td", null, dateFr(o.date)), h("td", null, obtenir("commercants", o.commercant)?.nom || o.libelle), h("td", null, o.sousCategorie || ""), h("td", null, libelleCompte(o.compte)), h("td", {class: "num"}, e0(-o.montant)))),
+        h("tr", {class: "imp-total"}, h("td", {colspan: 4}, "Total payé au relevé"), h("td", {class: "num"}, e0(x.paye))))) : h("p", {class: "imp-note"}, "Aucun paiement au relevé."));
+    // Par poste, comme à l'écran
+    const postes = new Map(), poste = k => postes.get(k) || postes.set(k, {poste: k, engage: 0, facture: 0, paye: 0, aFacturer: 0}).get(k);
+    for (const s of x.devis.filter(s => s.signe)){ const q = poste(s.devis.sousCategorie || "Sans poste"); q.engage += s.devis.montant || 0; q.aFacturer += s.reste; }
+    for (const j of x.factures) poste(j.sousCategorie || "Sans poste").facture += j.montant || 0;
+    for (const o of x.ops) poste(o.sousCategorie || "Sans poste").paye -= o.montant;
+    for (const j of x.payees) poste(j.sousCategorie || "Sans poste").paye += j.montant || 0;
+    if (postes.size > 1){
+      sec.appendChild(h("h2", null, "Par poste"));
+      sec.appendChild(h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, ["Poste", "Devis signés", "Facturé", "Payé", "Reste sur devis"].map((t, k) => h("th", {class: k ? "num" : ""}, t)))),
+        h("tbody", null, [...postes.values()].sort((a, b) => b.engage + b.facture - a.engage - a.facture).map(q => h("tr", null, h("td", null, q.poste), h("td", {class: "num"}, vide0(q.engage)), h("td", {class: "num"}, vide0(q.facture)), h("td", {class: "num"}, vide0(q.paye)), h("td", {class: "num"}, vide0(q.aFacturer)))))));
+    }
+    sec.appendChild(h("p", {class: "imp-note"}, "Devis : pièces de type « Devis (engagement) » du projet ; signé = engagement. Facturé : factures saisies du projet. Payé : paiements au relevé et factures payées qui attendent leur débit. "
+      + "Reste sur devis = devis signé moins le plus grand du facturé et du payé pour ce fournisseur."));
+    z.appendChild(sec);
+  });
+  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
+  window.addEventListener("afterprint", fin);
+  window.print();
+}
 
 /* ===== 27c-ui-controles.js ===== */
 /* ================= Écran « Contrôles » =================
@@ -10554,6 +10670,16 @@ async function autotest(){
           [ra.produits.find(x => x.categorie === "Essai revenu")?.total, ch?.total, ch?.lieux[l0], ch?.lieux.Autres, ch?.mois[2], ch?.mois[6], ra.projets.find(x => x.categorie === "Essai projet")?.total,
             ra.charges.some(x => x.categorie === "Essai virement"), montantPrecedent(pa, "charges", "Essai charge"), ch?.sous[0]?.sousCategorie],
           [100, 50, 40, 10, 40, 10, 30, false, 20, "Sous essai"]);
+        // Choix de période par listes : l'année et la période s'écrivent dans l'état de l'écran
+        const et = {mois: "2031-03", periode: "annee"}, cp = choixPeriode(et, () => {}), [sa, sp] = cp.querySelectorAll("select");
+        sp.value = "cumul:06"; sp.dispatchEvent(new Event("change")); sa.value = "2030"; sa.dispatchEvent(new Event("change"));
+        v("choix de période : années disponibles (jusqu'à l'année suivante), cumul à fin juin puis changement d'année", [anneesDisponibles().includes("2032"), anneesDisponibles().includes("2030"), et.periode, et.mois], [true, true, "cumul", "2030-06"]);
+        // État des projets imprimable : devis, facture, paiement d'un projet d'essai, sans erreur
+        enregistrer("echeances", Object.assign(ep, {projet: "Projet essai réalisé"}));
+        const pr = window.print; window.print = () => {};
+        try { imprimerEtatProjets("Projet essai réalisé"); } finally { window.print = pr; }
+        const zi = document.getElementById("impression"), txt = zi?.textContent || ""; vider(zi);
+        v("état des projets imprimable : titre, paiements au relevé du projet", [txt.includes("État du projet « Projet essai réalisé »"), txt.includes("Total payé au relevé"), txt.includes("30")], [true, true, true]);
         for (const o of ops) supprimer("operations", o.id); supprimer("echeances", ep.id);
       }
       for (const x of [ja, jb, jc]) supprimer("justificatifs", x.id); supprimer("operations", oc.id); supprimer("operations", oa.id);

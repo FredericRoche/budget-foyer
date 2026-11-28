@@ -929,6 +929,16 @@ async function autotest(){
           [ra.produits.find(x => x.categorie === "Essai revenu")?.total, ch?.total, ch?.lieux[l0], ch?.lieux.Autres, ch?.mois[2], ch?.mois[6], ra.projets.find(x => x.categorie === "Essai projet")?.total,
             ra.charges.some(x => x.categorie === "Essai virement"), montantPrecedent(pa, "charges", "Essai charge"), ch?.sous[0]?.sousCategorie],
           [100, 50, 40, 10, 40, 10, 30, false, 20, "Sous essai"]);
+        // Choix de période par listes : l'année et la période s'écrivent dans l'état de l'écran
+        const et = {mois: "2031-03", periode: "annee"}, cp = choixPeriode(et, () => {}), [sa, sp] = cp.querySelectorAll("select");
+        sp.value = "cumul:06"; sp.dispatchEvent(new Event("change")); sa.value = "2030"; sa.dispatchEvent(new Event("change"));
+        v("choix de période : années disponibles (jusqu'à l'année suivante), cumul à fin juin puis changement d'année", [anneesDisponibles().includes("2032"), anneesDisponibles().includes("2030"), et.periode, et.mois], [true, true, "cumul", "2030-06"]);
+        // État des projets imprimable : devis, facture, paiement d'un projet d'essai, sans erreur
+        enregistrer("echeances", Object.assign(ep, {projet: "Projet essai réalisé"}));
+        const pr = window.print; window.print = () => {};
+        try { imprimerEtatProjets("Projet essai réalisé"); } finally { window.print = pr; }
+        const zi = document.getElementById("impression"), txt = zi?.textContent || ""; vider(zi);
+        v("état des projets imprimable : titre, paiements au relevé du projet", [txt.includes("État du projet « Projet essai réalisé »"), txt.includes("Total payé au relevé"), txt.includes("30")], [true, true, true]);
         for (const o of ops) supprimer("operations", o.id); supprimer("echeances", ep.id);
       }
       for (const x of [ja, jb, jc]) supprimer("justificatifs", x.id); supprimer("operations", oc.id); supprimer("operations", oa.id);

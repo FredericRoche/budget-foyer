@@ -215,7 +215,8 @@ declarerEcran("epargne", {titre: "Épargne", rendre(c, etat){
 declarerEcran("projets", {titre: "Projets", rendre(c, etat){
   const noms = nomsProjets();
   c.appendChild(entete("Projets", "Hors marche courante du foyer · financés par l'épargne (écran Épargne)",
-    [h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance de projet")]));
+    [h("button", {class: "discret", onclick: () => imprimerEtatProjets(etat.projet || "")}, "État imprimable"),
+     h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance de projet")]));
   if (!noms.length){ c.appendChild(h("p", {class: "vide"}, "Aucun projet : dans Trésorerie, modifiez une échéance (travaux, voiture…) et donnez-lui un nom de projet.")); return; }
   const etats = noms.map(etatProjet);
   const proch = etats.map(x => Object.assign({projet: x.nom}, prochainPaiement(x.prevu) || {date: "9999"})).filter(x => x.montant).sort((a, b) => a.date < b.date ? -1 : 1)[0];
@@ -290,3 +291,62 @@ declarerEcran("projets", {titre: "Projets", rendre(c, etat){
     h("p", {class: "note"}, "Poste = sous-catégorie des paiements, des factures, des devis et des échéances. Total = payé + factures reçues + reste prévu ; le reste sur devis est déjà compris dans le reste prévu de l'enveloppe. L'enveloppe du projet est diminuée des paiements et des factures reçues ; une échéance datée (lot, appel de fonds) ne l'est pas : saisir la facture d'un lot déjà prévu par une échéance le compterait deux fois, réduisez alors l'échéance. "
       + "Pour suivre un budget par poste, saisissez une échéance par lot (même projet, sous-catégorie du lot) et réduisez d'autant l'enveloppe non ventilée.")));
 }});
+
+/* ---------- État des projets, imprimable (demande du 28/11/2026) ----------
+   Pour rendre compte aux architectes et croiser leur suivi avec le nôtre : par projet, devis (montant, signature,
+   facturé, payé, reste), factures reçues (n°, date, montant, état et date de paiement), paiements au relevé, et
+   récapitulatif par poste. nom vide = tous les projets. */
+function imprimerEtatProjets(nom){
+  const noms = nom ? [nom] : nomsProjets(), e0 = v => euros(v, 0), vide0 = v => Math.abs(v) > 0.5 ? e0(v) : "";
+  const nomF = j => (j.commercant && obtenir("commercants", j.commercant)?.nom) || j.commercantNom || j.raisonSociale || "—";
+  const z = vider(document.getElementById("impression") || document.body.appendChild(h("div", {id: "impression"})));
+  z.appendChild(h("header", {class: "imp-tete"}, h("div", {class: "imp-foyer"}, LIVRE.parametres.nomFoyer || "Budget du foyer"),
+    h("h1", null, nom ? "État du projet « " + nom + " »" : "État des projets"),
+    h("div", {class: "imp-soustitre"}, "Devis, factures et paiements · état au " + dateFr(aujourdhui()) + " · paiements au relevé jusqu'au dernier import")));
+  noms.forEach((n, i) => {
+    const x = etatProjet(n);
+    const sec = h("section", {style: i ? {breakBefore: "page"} : null});
+    if (!nom) sec.appendChild(h("h2", null, n));
+    sec.appendChild(h("div", {class: "imp-chiffres"}, [["Devis signés", e0(x.engage)], ["Facturé", e0(somme(x.factures, j => j.montant || 0))], ["Payé", e0(x.paye + x.emis)], ["Reste sur devis", e0(x.aFacturer)]]
+      .map(([l, v]) => h("div", null, h("div", {class: "lib"}, l), h("div", {class: "val"}, v)))));
+    if (x.devis.length){
+      sec.appendChild(h("h2", null, "Devis"));
+      const ds = x.devis.slice().sort((a, b) => (b.signe - a.signe) || (a.devis.date < b.devis.date ? -1 : 1));
+      sec.appendChild(h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, ["Fournisseur", "N°", "Du", "Poste", "Montant", "État", "Facturé", "Payé", "Reste"].map((t, k) => h("th", {class: k >= 4 && k !== 5 ? "num" : ""}, t)))),
+        h("tbody", null, ds.map(s => h("tr", null, h("td", null, nomF(s.devis), s.devis.natureExacte ? h("div", {class: "petit"}, s.devis.natureExacte) : null), h("td", null, s.devis.numero || ""), h("td", null, dateFr(s.devis.date)),
+          h("td", null, s.devis.sousCategorie || ""), h("td", {class: "num"}, e0(s.devis.montant || 0)), h("td", null, s.signe ? "signé le " + dateFr(s.devis.dateSignature) : "à l'étude"),
+          h("td", {class: "num"}, s.facture ? e0(s.facture) : ""), h("td", {class: "num"}, s.paye ? e0(s.paye) : ""), h("td", {class: "num"}, s.signe ? e0(s.reste) : ""))),
+          h("tr", {class: "imp-total"}, h("td", {colspan: 4}, "Total des devis signés"), h("td", {class: "num"}, e0(x.engage)), h("td"), h("td"), h("td"), h("td", {class: "num"}, e0(x.aFacturer))))));
+      if (ds.some(s => s.facture === null)) sec.appendChild(h("p", {class: "imp-note"}, "Un fournisseur à plusieurs devis : son facturé et son payé s'imputent aux devis signés par ordre de date (colonnes laissées vides, reste calculé)."));
+    }
+    const etatF = j => ({rapprochee: "payée (au relevé)", payee: "payée le " + dateFr(j.datePaiement) + ", attend le relevé", close: "réglée (avant le suivi)", a_payer: "à payer avant le " + dateFr(echeancePaiement(j))})[statutFacture(j)] || "";
+    sec.appendChild(h("h2", null, "Factures reçues"));
+    const fs = x.factures.slice().sort((a, b) => a.date < b.date ? -1 : 1);
+    sec.appendChild(fs.length ? h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, ["Fournisseur", "N°", "Du", "Poste", "Montant", "État"].map((t, k) => h("th", {class: k === 4 ? "num" : ""}, t)))),
+      h("tbody", null, fs.map(j => h("tr", null, h("td", null, nomF(j), j.natureExacte ? h("div", {class: "petit"}, j.natureExacte) : null), h("td", null, j.numero || ""), h("td", null, dateFr(j.date)), h("td", null, j.sousCategorie || ""),
+        h("td", {class: "num"}, e0(j.montant || 0)), h("td", null, etatF(j)))),
+        h("tr", {class: "imp-total"}, h("td", {colspan: 4}, "Total facturé"), h("td", {class: "num"}, e0(somme(fs, j => j.montant || 0))), h("td")))) : h("p", {class: "imp-note"}, "Aucune facture saisie."));
+    sec.appendChild(h("h2", null, "Paiements au relevé"));
+    const ops = x.ops.slice().sort((a, b) => a.date < b.date ? -1 : 1);
+    sec.appendChild(ops.length ? h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, ["Date", "Bénéficiaire", "Poste", "Compte", "Montant"].map((t, k) => h("th", {class: k === 4 ? "num" : ""}, t)))),
+      h("tbody", null, ops.map(o => h("tr", null, h("td", null, dateFr(o.date)), h("td", null, obtenir("commercants", o.commercant)?.nom || o.libelle), h("td", null, o.sousCategorie || ""), h("td", null, libelleCompte(o.compte)), h("td", {class: "num"}, e0(-o.montant)))),
+        h("tr", {class: "imp-total"}, h("td", {colspan: 4}, "Total payé au relevé"), h("td", {class: "num"}, e0(x.paye))))) : h("p", {class: "imp-note"}, "Aucun paiement au relevé."));
+    // Par poste, comme à l'écran
+    const postes = new Map(), poste = k => postes.get(k) || postes.set(k, {poste: k, engage: 0, facture: 0, paye: 0, aFacturer: 0}).get(k);
+    for (const s of x.devis.filter(s => s.signe)){ const q = poste(s.devis.sousCategorie || "Sans poste"); q.engage += s.devis.montant || 0; q.aFacturer += s.reste; }
+    for (const j of x.factures) poste(j.sousCategorie || "Sans poste").facture += j.montant || 0;
+    for (const o of x.ops) poste(o.sousCategorie || "Sans poste").paye -= o.montant;
+    for (const j of x.payees) poste(j.sousCategorie || "Sans poste").paye += j.montant || 0;
+    if (postes.size > 1){
+      sec.appendChild(h("h2", null, "Par poste"));
+      sec.appendChild(h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, ["Poste", "Devis signés", "Facturé", "Payé", "Reste sur devis"].map((t, k) => h("th", {class: k ? "num" : ""}, t)))),
+        h("tbody", null, [...postes.values()].sort((a, b) => b.engage + b.facture - a.engage - a.facture).map(q => h("tr", null, h("td", null, q.poste), h("td", {class: "num"}, vide0(q.engage)), h("td", {class: "num"}, vide0(q.facture)), h("td", {class: "num"}, vide0(q.paye)), h("td", {class: "num"}, vide0(q.aFacturer)))))));
+    }
+    sec.appendChild(h("p", {class: "imp-note"}, "Devis : pièces de type « Devis (engagement) » du projet ; signé = engagement. Facturé : factures saisies du projet. Payé : paiements au relevé et factures payées qui attendent leur débit. "
+      + "Reste sur devis = devis signé moins le plus grand du facturé et du payé pour ce fournisseur."));
+    z.appendChild(sec);
+  });
+  const fin = () => { vider(z); window.removeEventListener("afterprint", fin); };
+  window.addEventListener("afterprint", fin);
+  window.print();
+}

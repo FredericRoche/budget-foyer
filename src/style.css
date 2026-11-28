@@ -308,3 +308,4 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
 #impression table.imp-sites th, #impression table.imp-sites td{padding:2px 5px; border-bottom:1px solid #ccc}
 #impression table.imp-sites th{border-bottom:1.5px solid #000; text-align:right}
 #impression table.imp-sites th:first-child, #impression table.imp-sites td:first-child{text-align:left}
+.choix-periode{display:inline-flex; gap:.4rem; align-items:center} .choix-periode select{width:auto}
