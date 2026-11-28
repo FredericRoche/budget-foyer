@@ -37,6 +37,19 @@ function realiseAnnee(an){
   r.derniere = vivants("operations").reduce((d, o) => o.date > d && o.date <= an + "-12-31" ? o.date : d, "");
   return r;
 }
+/* Catégories et sous-catégories qui n'existent que l'année précédente (une taxe disparue, un poste abandonné) :
+   ajoutées à zéro, pour que la comparaison les montre (constaté le 28/11/2026 : taxe d'habitation 2025 absente). */
+function completerAvecPrecedent(r, p){
+  const zero = o => Object.assign(o, {total: 0, lieux: {}, mois: Array(12).fill(0)});
+  for (const masse of ["produits", "charges", "projets"]){
+    for (const xp of p[masse]){
+      let x = r[masse].find(y => y.categorie === xp.categorie);
+      if (!x) r[masse].push(x = zero({categorie: xp.categorie, sous: []}));
+      for (const yp of xp.sous) if (!x.sous.some(y => y.sousCategorie === yp.sousCategorie)) x.sous.push(zero({sousCategorie: yp.sousCategorie}));
+    }
+  }
+  return r;
+}
 /* Montant de l'année précédente pour la même catégorie (et sous-catégorie) */
 function montantPrecedent(prec, masse, cat, sous){
   const x = prec[masse].find(y => y.categorie === cat); if (!x) return 0;
@@ -47,7 +60,7 @@ const variation = (n, p) => Math.abs(p) < 0.5 ? (Math.abs(n) < 0.5 ? "" : "nouve
 
 declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
   const an = etat.an || aujourdhui().slice(0, 4), prec = String(+an - 1);
-  const r = realiseAnnee(an), p = realiseAnnee(prec), lieux = LIVRE.parametres.lieux;
+  const p = realiseAnnee(prec), r = completerAvecPrecedent(realiseAnnee(an), p), lieux = LIVRE.parametres.lieux;
   etat.ouverts = etat.ouverts || new Set();
   c.appendChild(entete("Réalisé de l'année", "Produits et charges " + an + " par catégorie, comparés à " + prec
     + (r.derniere ? " · opérations jusqu'au " + dateFr(r.derniere) : " · aucune opération"),
@@ -104,7 +117,7 @@ declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
 }});
 
 function imprimerRealise(an){
-  const prec = String(+an - 1), r = realiseAnnee(an), p = realiseAnnee(prec), lieux = LIVRE.parametres.lieux, e0 = v => euros(v, 0);
+  const prec = String(+an - 1), p = realiseAnnee(prec), r = completerAvecPrecedent(realiseAnnee(an), p), lieux = LIVRE.parametres.lieux, e0 = v => euros(v, 0);
   const z = vider(document.getElementById("impression") || document.body.appendChild(h("div", {id: "impression"})));
   z.appendChild(h("header", {class: "imp-tete"}, h("div", {class: "imp-foyer"}, LIVRE.parametres.nomFoyer || "Budget du foyer"), h("h1", null, "Réalisé " + an),
     h("div", {class: "imp-soustitre"}, "Produits et charges par catégorie, comparés à " + prec + " · opérations jusqu'au " + (r.derniere ? dateFr(r.derniere) : "—") + " · édité le " + dateFr(aujourdhui()))));

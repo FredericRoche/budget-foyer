@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-LVF8zeChytR5TeHQFLC0XX44q4zDzeWb0RQnd885dHY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-2oLSRdlkBYkshXpCGqNDzpvV5b48lyKcS32ytYkLimQ=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-28.1802";
+const VERSION_APP = "2026-11-28.1818";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -8189,6 +8189,19 @@ function realiseAnnee(an){
   r.derniere = vivants("operations").reduce((d, o) => o.date > d && o.date <= an + "-12-31" ? o.date : d, "");
   return r;
 }
+/* Catégories et sous-catégories qui n'existent que l'année précédente (une taxe disparue, un poste abandonné) :
+   ajoutées à zéro, pour que la comparaison les montre (constaté le 28/11/2026 : taxe d'habitation 2025 absente). */
+function completerAvecPrecedent(r, p){
+  const zero = o => Object.assign(o, {total: 0, lieux: {}, mois: Array(12).fill(0)});
+  for (const masse of ["produits", "charges", "projets"]){
+    for (const xp of p[masse]){
+      let x = r[masse].find(y => y.categorie === xp.categorie);
+      if (!x) r[masse].push(x = zero({categorie: xp.categorie, sous: []}));
+      for (const yp of xp.sous) if (!x.sous.some(y => y.sousCategorie === yp.sousCategorie)) x.sous.push(zero({sousCategorie: yp.sousCategorie}));
+    }
+  }
+  return r;
+}
 /* Montant de l'année précédente pour la même catégorie (et sous-catégorie) */
 function montantPrecedent(prec, masse, cat, sous){
   const x = prec[masse].find(y => y.categorie === cat); if (!x) return 0;
@@ -8199,7 +8212,7 @@ const variation = (n, p) => Math.abs(p) < 0.5 ? (Math.abs(n) < 0.5 ? "" : "nouve
 
 declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
   const an = etat.an || aujourdhui().slice(0, 4), prec = String(+an - 1);
-  const r = realiseAnnee(an), p = realiseAnnee(prec), lieux = LIVRE.parametres.lieux;
+  const p = realiseAnnee(prec), r = completerAvecPrecedent(realiseAnnee(an), p), lieux = LIVRE.parametres.lieux;
   etat.ouverts = etat.ouverts || new Set();
   c.appendChild(entete("Réalisé de l'année", "Produits et charges " + an + " par catégorie, comparés à " + prec
     + (r.derniere ? " · opérations jusqu'au " + dateFr(r.derniere) : " · aucune opération"),
@@ -8256,7 +8269,7 @@ declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
 }});
 
 function imprimerRealise(an){
-  const prec = String(+an - 1), r = realiseAnnee(an), p = realiseAnnee(prec), lieux = LIVRE.parametres.lieux, e0 = v => euros(v, 0);
+  const prec = String(+an - 1), p = realiseAnnee(prec), r = completerAvecPrecedent(realiseAnnee(an), p), lieux = LIVRE.parametres.lieux, e0 = v => euros(v, 0);
   const z = vider(document.getElementById("impression") || document.body.appendChild(h("div", {id: "impression"})));
   z.appendChild(h("header", {class: "imp-tete"}, h("div", {class: "imp-foyer"}, LIVRE.parametres.nomFoyer || "Budget du foyer"), h("h1", null, "Réalisé " + an),
     h("div", {class: "imp-soustitre"}, "Produits et charges par catégorie, comparés à " + prec + " · opérations jusqu'au " + (r.derniere ? dateFr(r.derniere) : "—") + " · édité le " + dateFr(aujourdhui()))));
@@ -10663,13 +10676,15 @@ async function autotest(){
         const cpt = vivants("comptes")[0], l0 = "Ville essai";
         const ep = enregistrer("echeances", {libelle: "Projet essai réalisé", projet: true, active: true, categorie: "Essai projet", montant: -1, date: "2031-12-31"});
         const ops = [["2031-03-05", 100, "Essai revenu", "Revenu", ""], ["2031-03-06", -40, "Essai charge", "Courante", l0], ["2031-07-06", -10, "Essai charge", "Courante", ""],
-          ["2031-04-01", -30, "Essai projet", "Exceptionnelle", ""], ["2031-04-02", -500, "Essai virement", "Hors budget", ""], ["2030-05-01", -20, "Essai charge", "Courante", ""]]
+          ["2031-04-01", -30, "Essai projet", "Exceptionnelle", ""], ["2031-04-02", -500, "Essai virement", "Hors budget", ""], ["2030-05-01", -20, "Essai charge", "Courante", ""], ["2030-02-01", -15, "Essai disparu", "Courante", ""]]
           .map(([date, montant, categorie, nature, lieu]) => enregistrer("operations", {compte: cpt.id, date, montant, libelle: "ESSAI REALISE", categorie, sousCategorie: "Sous essai", nature, lieu, statut: "classe"}));
         const ra = realiseAnnee("2031"), pa = realiseAnnee("2030"), ch = ra.charges.find(x => x.categorie === "Essai charge");
         v("réalisé de l'année : produits, charges courantes, projets à part, hors budget exclu, lieu et mois, année précédente",
           [ra.produits.find(x => x.categorie === "Essai revenu")?.total, ch?.total, ch?.lieux[l0], ch?.lieux.Autres, ch?.mois[2], ch?.mois[6], ra.projets.find(x => x.categorie === "Essai projet")?.total,
             ra.charges.some(x => x.categorie === "Essai virement"), montantPrecedent(pa, "charges", "Essai charge"), ch?.sous[0]?.sousCategorie],
           [100, 50, 40, 10, 40, 10, 30, false, 20, "Sous essai"]);
+        const rc = completerAvecPrecedent(realiseAnnee("2031"), pa), disp = rc.charges.find(x => x.categorie === "Essai disparu");
+        v("réalisé de l'année : une catégorie de la seule année précédente figure à zéro (taxe disparue)", [disp?.total, disp?.sous.length, montantPrecedent(pa, "charges", "Essai disparu")], [0, 1, 15]);
         // Choix de période par listes : l'année et la période s'écrivent dans l'état de l'écran
         const et = {mois: "2031-03", periode: "annee"}, cp = choixPeriode(et, () => {}), [sa, sp] = cp.querySelectorAll("select");
         sp.value = "cumul:06"; sp.dispatchEvent(new Event("change")); sa.value = "2030"; sa.dispatchEvent(new Event("change"));

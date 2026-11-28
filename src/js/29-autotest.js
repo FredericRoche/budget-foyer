@@ -922,13 +922,15 @@ async function autotest(){
         const cpt = vivants("comptes")[0], l0 = "Ville essai";
         const ep = enregistrer("echeances", {libelle: "Projet essai réalisé", projet: true, active: true, categorie: "Essai projet", montant: -1, date: "2031-12-31"});
         const ops = [["2031-03-05", 100, "Essai revenu", "Revenu", ""], ["2031-03-06", -40, "Essai charge", "Courante", l0], ["2031-07-06", -10, "Essai charge", "Courante", ""],
-          ["2031-04-01", -30, "Essai projet", "Exceptionnelle", ""], ["2031-04-02", -500, "Essai virement", "Hors budget", ""], ["2030-05-01", -20, "Essai charge", "Courante", ""]]
+          ["2031-04-01", -30, "Essai projet", "Exceptionnelle", ""], ["2031-04-02", -500, "Essai virement", "Hors budget", ""], ["2030-05-01", -20, "Essai charge", "Courante", ""], ["2030-02-01", -15, "Essai disparu", "Courante", ""]]
           .map(([date, montant, categorie, nature, lieu]) => enregistrer("operations", {compte: cpt.id, date, montant, libelle: "ESSAI REALISE", categorie, sousCategorie: "Sous essai", nature, lieu, statut: "classe"}));
         const ra = realiseAnnee("2031"), pa = realiseAnnee("2030"), ch = ra.charges.find(x => x.categorie === "Essai charge");
         v("réalisé de l'année : produits, charges courantes, projets à part, hors budget exclu, lieu et mois, année précédente",
           [ra.produits.find(x => x.categorie === "Essai revenu")?.total, ch?.total, ch?.lieux[l0], ch?.lieux.Autres, ch?.mois[2], ch?.mois[6], ra.projets.find(x => x.categorie === "Essai projet")?.total,
             ra.charges.some(x => x.categorie === "Essai virement"), montantPrecedent(pa, "charges", "Essai charge"), ch?.sous[0]?.sousCategorie],
           [100, 50, 40, 10, 40, 10, 30, false, 20, "Sous essai"]);
+        const rc = completerAvecPrecedent(realiseAnnee("2031"), pa), disp = rc.charges.find(x => x.categorie === "Essai disparu");
+        v("réalisé de l'année : une catégorie de la seule année précédente figure à zéro (taxe disparue)", [disp?.total, disp?.sous.length, montantPrecedent(pa, "charges", "Essai disparu")], [0, 1, 15]);
         // Choix de période par listes : l'année et la période s'écrivent dans l'état de l'écran
         const et = {mois: "2031-03", periode: "annee"}, cp = choixPeriode(et, () => {}), [sa, sp] = cp.querySelectorAll("select");
         sp.value = "cumul:06"; sp.dispatchEvent(new Event("change")); sa.value = "2030"; sa.dispatchEvent(new Event("change"));
