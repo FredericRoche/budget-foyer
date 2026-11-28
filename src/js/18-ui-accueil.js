@@ -104,6 +104,8 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   // Revenus et résultat de l'année : mêmes chiffres que la version imprimable du budget
   if (budget){
     const d = donneesImpressionBudget(budget, an, 1, 12, "");
+    // Charges courantes : même règle que la case « Charges » (dépenses de projets retirées, financées par l'épargne)
+    const projetsAn = depensesProjets(borneB(an + "-01-01"), an + "-12-31", regP), realiseCourant = d.realise - projetsAn;
     const recurrents = d.revenusPrevus - d.revenusPonctuels, solde = recurrents - d.annuel;
     const nature = r => r.ponctuel && Math.abs(r.ponctuel - r.prevu) < 0.5 ? "ponctuel" : "récurrent";
     const res = (lib, v, cls) => h("tr", {class: cls || ""}, h("td", null, lib), h("td", {class: "num" + (v < 0 ? " neg" : "")}, typeof v === "number" ? eurosSigne(Math.round(v)) : v));
@@ -114,7 +116,8 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
           h("td", {class: "discret"}, nature(r)), h("td", {class: "num"}, euros(r.prevu, 0)), h("td", {class: "num"}, r.realise ? euros(r.realise, 0) : "—"))}),
         h("div", {class: "tableau"}, h("table", {class: "serre"}, h("tbody", null,
           lignesResultat(d, 12).lignes.map(x => res(x.lib, x.v, x.total ? "total" : "")))))),
-      h("p", {class: "note"}, "Encaissé à ce jour : " + euros(d.revenusRealises, 0) + " de revenus pour " + euros(d.realise, 0) + " de charges. Produits de l'épargne estimés aux taux des comptes (Réglages). Détail et impression : écran Budget, « Version imprimable »."));
+      h("p", {class: "note"}, "Encaissé à ce jour : " + euros(d.revenusRealises, 0) + " de revenus pour " + euros(realiseCourant, 0) + " de charges courantes"
+        + (projetsAn > 0.5 ? " (hors " + euros(projetsAn, 0) + " de dépenses de projets, suivies dans Projets)" : "") + ". Produits de l'épargne estimés aux taux des comptes (Réglages). Détail et impression : écran Budget, « Version imprimable »."));
     c.appendChild(carteRev);
   }
 
