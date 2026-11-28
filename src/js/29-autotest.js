@@ -931,6 +931,20 @@ async function autotest(){
           [100, 50, 40, 10, 40, 10, 30, false, 20, "Sous essai"]);
         const rc = completerAvecPrecedent(realiseAnnee("2031"), pa), disp = rc.charges.find(x => x.categorie === "Essai disparu");
         v("réalisé de l'année : une catégorie de la seule année précédente figure à zéro (taxe disparue)", [disp?.total, disp?.sous.length, montantPrecedent(pa, "charges", "Essai disparu")], [0, 1, 15]);
+        // Période égale : l'année précédente arrêtée au même jour que la dernière opération de l'année montrée
+        {
+          const derniere = realiseAnnee("2031").derniere;
+          const oe = enregistrer("operations", {compte: cpt.id, date: "2030-" + derniere.slice(5), montant: -7, libelle: "ESSAI REALISE", categorie: "Essai charge", sousCategorie: "Sous essai", nature: "Courante", statut: "classe"});
+          const oa = enregistrer("operations", {compte: cpt.id, date: "2030-12-30", montant: -5, libelle: "ESSAI REALISE", categorie: "Essai charge", sousCategorie: "Autre essai", nature: "Courante", statut: "classe"});
+          const ce = comparaisonRealise("2031"), cn = comparaisonRealise("2031", false);
+          v("réalisé de l'année : comparaison à période égale par défaut (borne au jour de la dernière opération incluse), année entière sur demande",
+            [ce.borne === derniere.slice(5), montantPrecedent(ce.p, "charges", "Essai charge"), montantPrecedent(cn.p, "charges", "Essai charge"), cn.borne, ce.colonne.startsWith("2030 au ")],
+            [derniere < "2031-12-31", derniere < "2031-12-31" ? 27 : 32, 32, "", derniere < "2031-12-31"]);
+          // Mois par mois : une catégorie dépliée montre ses sous-catégories, repliée non
+          const lm = o => lignesMois(cn.r, c => o && c === "Essai charge").filter(l => (l.sous ? cn.r.charges.find(x => x.categorie === "Essai charge").sous.includes(l.x) : l.x.categorie === "Essai charge"));
+          v("réalisé, mois par mois : sous-catégories visibles seulement si la catégorie est dépliée", [lm(false).length, lm(true).length, lm(true)[0].det], [1, 2, true]);
+          supprimer("operations", oe.id); supprimer("operations", oa.id);
+        }
         // Choix de période par listes : l'année et la période s'écrivent dans l'état de l'écran
         const et = {mois: "2031-03", periode: "annee"}, cp = choixPeriode(et, () => {}), [sa, sp] = cp.querySelectorAll("select");
         sp.value = "cumul:06"; sp.dispatchEvent(new Event("change")); sa.value = "2030"; sa.dispatchEvent(new Event("change"));

@@ -17,7 +17,7 @@ declarerEcran("reporting", {titre: "Documents", rendre(c, etat){
   const per = libellePeriode(an, d1, d2, periode);
   const sansBudget = "aucun budget pour " + an;
   const docs = [
-    {titre: "Réalisé de l'année", quoi: "Produits, charges courantes et projets par catégorie et sous-catégorie, par lieu, comparés à l'année précédente ; annexe des douze mois. Le document de clôture.",
+    {titre: "Réalisé de l'année", quoi: "Produits, charges courantes et projets par catégorie et sous-catégorie, par lieu, comparés à l'année précédente (à période égale tant que l'année n'est pas finie) ; annexe des douze mois par sous-catégorie. Le document de clôture.",
       portee: "année " + an + " entière", format: "PDF", faire: () => imprimerRealise(String(an)), ecran: () => { (ETAT_ECRAN.realise = ETAT_ECRAN.realise || {}).an = String(an); aller("realise"); }},
     {titre: "Budget et réalisé", quoi: "Chiffres de tête, charges par lieu et par nature › catégorie › sous-catégorie, revenus, résultat ; annexe mois par mois.",
       portee: per + (lieu ? " · " + lieu : ""), format: "PDF", manque: !budget && sansBudget, faire: () => imprimerBudget(budget, an, d1, d2, lieu, periode)},

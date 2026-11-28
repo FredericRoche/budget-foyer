@@ -7,7 +7,7 @@
    « Hors budget » et transferts n'y figurent pas (horsResultat). Par lieu : le lieu de l'opération, sinon la
    répartition de sa ligne dans le budget de l'année, sinon « Autres ». Écran, plus version imprimable avec
    annexe des douze mois. */
-function realiseAnnee(an){
+function realiseAnnee(an, jusqua){
   const budget = budgetActif(an), regP = reglesProjets();
   const reps = new Map(); for (const l of budget?.lignes || []) if (l.repartition) reps.set(cleLigne(l.categorie, l.sousCategorie), l.repartition);
   const masses = {produits: new Map(), charges: new Map(), projets: new Map()};
@@ -23,7 +23,7 @@ function realiseAnnee(an){
       for (const [l, q] of Object.entries(parts)) if (q) z.lieux[l] = (z.lieux[l] || 0) + v * q;
     }
   };
-  for (const p of partsPeriode(an + "-01-01", an + "-12-31", q => !horsResultat(q))){
+  for (const p of partsPeriode(an + "-01-01", an + "-" + (jusqua || "12-31"), q => !horsResultat(q))){
     if (p.nature === "Revenu") ajouter(masses.produits, p, p.montant);
     else if (estDepenseProjet(p, regP)) ajouter(masses.projets, p, -p.montant);
     else ajouter(masses.charges, p, -p.montant);
@@ -36,6 +36,28 @@ function realiseAnnee(an){
   r.solde = r.resultatCourant - r.totalProjets;
   r.derniere = vivants("operations").reduce((d, o) => o.date > d && o.date <= an + "-12-31" ? o.date : d, "");
   return r;
+}
+/* L'année et sa comparaison. Une année en cours (dernière opération avant le 31/12) se compare par défaut à la
+   même période de l'année précédente : comparer onze mois à douze faisait paraître toutes les baisses plus fortes
+   (constaté le 28/11/2026 : restaurants à −30 % pour environ −23 % à période égale). « egale » à false : année entière. */
+function comparaisonRealise(an, egale){
+  const prec = String(+an - 1), r0 = realiseAnnee(an);
+  const borne = egale !== false && r0.derniere && r0.derniere < an + "-12-31" ? r0.derniere.slice(5) : "";
+  const p = realiseAnnee(prec, borne || undefined);
+  return {an, prec, borne, p, r: completerAvecPrecedent(r0, p),
+    libelle: borne ? prec + " à période égale (1er janvier – " + borne.slice(3) + "/" + borne.slice(0, 2) + ")" : prec + " entière",
+    colonne: borne ? prec + " au " + borne.slice(3) + "/" + borne.slice(0, 2) : prec};
+}
+/* Lignes du mois par mois : une catégorie, et ses sous-catégories si elle est dépliée */
+function lignesMois(r, ouverte){
+  const l = [];
+  for (const x of r.charges){
+    const ss = x.sous.filter(y => y.mois.some(v => Math.abs(v) > 0.005)); // sans les postes de la seule année précédente
+    const det = ss.length > 1 || !!(ss[0] && ss[0].sousCategorie);
+    l.push({x, sous: false, det});
+    if (det && ouverte(x.categorie)) for (const y of ss) l.push({x: y, sous: true});
+  }
+  return l;
 }
 /* Catégories et sous-catégories qui n'existent que l'année précédente (une taxe disparue, un poste abandonné) :
    ajoutées à zéro, pour que la comparaison les montre (constaté le 28/11/2026 : taxe d'habitation 2025 absente). */
@@ -59,17 +81,22 @@ function montantPrecedent(prec, masse, cat, sous){
 const variation = (n, p) => Math.abs(p) < 0.5 ? (Math.abs(n) < 0.5 ? "" : "nouveau") : Math.round((n - p) / Math.abs(p) * 100) + " %";
 
 declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
-  const an = etat.an || aujourdhui().slice(0, 4), prec = String(+an - 1);
-  const p = realiseAnnee(prec), r = completerAvecPrecedent(realiseAnnee(an), p), lieux = LIVRE.parametres.lieux;
+  const an = etat.an || aujourdhui().slice(0, 4);
+  const cmp = comparaisonRealise(an, etat.egale), {prec, p, r} = cmp, lieux = LIVRE.parametres.lieux;
   etat.ouverts = etat.ouverts || new Set();
-  c.appendChild(entete("Réalisé de l'année", "Produits et charges " + an + " par catégorie, comparés à " + prec
+  etat.ouvertsMois = etat.ouvertsMois || new Set();
+  const choixComparaison = cmp.borne || etat.egale === false
+    ? selection([["egale", prec + " à période égale"], ["entiere", prec + " entière"]], etat.egale === false ? "entiere" : "egale",
+        {title: "Comparer à la même période de l'année précédente, ou à l'année entière", onchange: e => { etat.egale = e.target.value !== "entiere"; rafraichirEcran(); }})
+    : null;
+  c.appendChild(entete("Réalisé de l'année", "Produits et charges " + an + " par catégorie, comparés à " + cmp.libelle
     + (r.derniere ? " · opérations jusqu'au " + dateFr(r.derniere) : " · aucune opération"),
-    [selection(anneesDisponibles(), an, {onchange: e => { etat.an = e.target.value; rafraichirEcran(); }}),
-     h("button", {class: "discret", onclick: () => imprimerRealise(an)}, "Version imprimable")]));
+    [selection(anneesDisponibles(), an, {onchange: e => { etat.an = e.target.value; rafraichirEcran(); }}), choixComparaison,
+     h("button", {class: "discret", onclick: () => imprimerRealise(an, etat.egale)}, "Version imprimable")]));
   const ind = h("div", {class: "indicateurs"});
   const carte = (lib, v, vp, signe) => h("div", {class: "indicateur"}, h("div", {class: "lib"}, lib),
     h("div", {class: "val" + (signe && v < 0 ? " neg" : "")}, signe ? eurosSigne(Math.round(v)) : euros(v, 0)),
-    h("div", {class: "det"}, prec + " : " + (signe ? eurosSigne(Math.round(vp)) : euros(vp, 0))));
+    h("div", {class: "det"}, cmp.colonne + " : " + (signe ? eurosSigne(Math.round(vp)) : euros(vp, 0))));
   ind.append(carte("Produits " + an, r.totalProduits, p.totalProduits), carte("Charges courantes " + an, r.totalCharges, p.totalCharges),
     carte("Résultat courant", r.resultatCourant, p.resultatCourant, true), carte("Projets (sur l'épargne)", r.totalProjets, p.totalProjets));
   c.appendChild(ind);
@@ -93,7 +120,7 @@ declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
       masse !== "produits" ? h("td") : null,
       ...(avecLieux ? lieux.map(l => h("td", {class: "num"}, euros(somme(r[masse], x => x.lieux[l] || 0), 0))) : [])));
     return h("section", {class: "carte"}, h("h2", null, titre),
-      r[masse].length ? h("div", {class: "tableau"}, h("table", {class: "serre"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), h("th", {class: "num"}, an), h("th", {class: "num"}, prec),
+      r[masse].length ? h("div", {class: "tableau"}, h("table", {class: "serre"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), h("th", {class: "num"}, an), h("th", {class: "num"}, cmp.colonne),
         h("th", {class: "num"}, "Variation"), masse !== "produits" ? h("th", {class: "num"}, "Part") : null, ...(avecLieux ? lieux.map(l => h("th", {class: "num"}, l)) : []))), tb))
         : h("p", {class: "discret"}, "Rien en " + an + "."),
       note ? h("p", {class: "note"}, note) : null);
@@ -102,7 +129,7 @@ declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
   c.appendChild(table("Charges courantes", "charges", true, "Lieu : celui de l'opération, sinon la répartition de sa ligne de budget, sinon « Autres ». Les remboursements (santé, avoirs) viennent en déduction."));
   if (r.projets.length || p.projets.length) c.appendChild(table("Projets, financés par l'épargne", "projets", true, "Hors marche courante : dépenses des projets suivis dans l'écran Projets."));
   c.appendChild(h("section", {class: "carte"}, h("h2", null, "Résultat"), h("div", {class: "tableau"}, h("table", {class: "serre"},
-    h("thead", null, h("tr", null, h("th"), h("th", {class: "num"}, an), h("th", {class: "num"}, prec))),
+    h("thead", null, h("tr", null, h("th"), h("th", {class: "num"}, an), h("th", {class: "num"}, cmp.colonne))),
     h("tbody", null, [["Produits", r.totalProduits, p.totalProduits], ["Charges courantes", -r.totalCharges, -p.totalCharges], ["Résultat courant", r.resultatCourant, p.resultatCourant, true],
       ["Projets, financés par l'épargne", -r.totalProjets, -p.totalProjets], ["Solde de l'année", r.solde, p.solde, true]]
       .map(([l, v, vp, t]) => h("tr", {class: t ? "total" : ""}, h("td", null, l), h("td", {class: "num" + (v < 0 ? " neg" : "")}, eurosSigne(Math.round(v))), h("td", {class: "num discret"}, eurosSigne(Math.round(vp))))))))));
@@ -111,16 +138,23 @@ declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
   c.appendChild(h("section", {class: "carte"}, h("h2", null, "Charges courantes mois par mois ",
       h("button", {class: "mini discret", onclick: () => { etat.mois = !etat.mois; rafraichirEcran(); }}, etat.mois ? "Replier" : "Déplier")),
     etat.mois ? h("div", {class: "tableau"}, h("table", {class: "serre"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), MOIS_COURT.map(m => h("th", {class: "num"}, m)), h("th", {class: "num"}, "Total"))),
-      h("tbody", null, r.charges.map(x => h("tr", null, h("td", null, x.categorie), x.mois.map(v => h("td", {class: "num"}, Math.abs(v) < 0.5 ? "" : euros(v, 0))), h("td", {class: "num fort"}, euros(x.total, 0)))),
+      h("tbody", null, lignesMois(r, cat => etat.ouvertsMois.has(cat)).map(({x, sous, det}) => {
+          const ouvert = !sous && etat.ouvertsMois.has(x.categorie);
+          const attrs = sous ? {class: "sous"} : det ? {class: "cliquable" + (ouvert ? " choisi" : ""), title: "Voir les sous-catégories mois par mois",
+            onclick: () => { ouvert ? etat.ouvertsMois.delete(x.categorie) : etat.ouvertsMois.add(x.categorie); rafraichirEcran(); }} : null;
+          return h("tr", attrs, h("td", sous ? {style: {paddingLeft: "1.6rem"}} : null, sous ? (x.sousCategorie || "(sans sous-catégorie)") : (det ? (ouvert ? "▾ " : "▸ ") : "") + x.categorie),
+            x.mois.map(v => h("td", {class: "num" + (sous ? " discret" : "")}, Math.abs(v) < 0.5 ? "" : euros(v, 0))), h("td", {class: "num" + (sous ? "" : " fort")}, euros(x.total, 0)));
+        }),
         h("tr", {class: "total"}, h("td", null, "Total"), totMois.map(v => h("td", {class: "num"}, euros(v, 0))), h("td", {class: "num"}, euros(somme(totMois), 0))))))
-      : h("p", {class: "discret"}, "Douze colonnes, une ligne par catégorie : dépliez pour les voir.")));
+      : h("p", {class: "discret"}, "Douze colonnes, une ligne par catégorie : dépliez pour les voir."),
+    etat.mois ? h("p", {class: "note"}, "Cliquez sur une catégorie pour voir ses sous-catégories mois par mois (les restaurants dans Alimentation, par exemple).") : null));
 }});
 
-function imprimerRealise(an){
-  const prec = String(+an - 1), p = realiseAnnee(prec), r = completerAvecPrecedent(realiseAnnee(an), p), lieux = LIVRE.parametres.lieux, e0 = v => euros(v, 0);
+function imprimerRealise(an, egale){
+  const cmp = comparaisonRealise(an, egale), {p, r} = cmp, lieux = LIVRE.parametres.lieux, e0 = v => euros(v, 0);
   const z = vider(document.getElementById("impression") || document.body.appendChild(h("div", {id: "impression"})));
   z.appendChild(h("header", {class: "imp-tete"}, h("div", {class: "imp-foyer"}, LIVRE.parametres.nomFoyer || "Budget du foyer"), h("h1", null, "Réalisé " + an),
-    h("div", {class: "imp-soustitre"}, "Produits et charges par catégorie, comparés à " + prec + " · opérations jusqu'au " + (r.derniere ? dateFr(r.derniere) : "—") + " · édité le " + dateFr(aujourdhui()))));
+    h("div", {class: "imp-soustitre"}, "Produits et charges par catégorie, comparés à " + cmp.libelle + " · opérations jusqu'au " + (r.derniere ? dateFr(r.derniere) : "—") + " · édité le " + dateFr(aujourdhui()))));
   z.appendChild(h("div", {class: "imp-chiffres"}, [["Produits", e0(r.totalProduits)], ["Charges courantes", e0(r.totalCharges)], ["Résultat courant", eurosSigne(Math.round(r.resultatCourant)), r.resultatCourant < 0],
     ["Projets (épargne)", e0(r.totalProjets)]].map(([l, v, def]) => h("div", {class: def ? "deficit" : ""}, h("div", {class: "lib"}, l), h("div", {class: "val"}, v)))));
   const bloc = (titre, masse, avecLieux) => {
@@ -137,14 +171,14 @@ function imprimerRealise(an){
     tb.appendChild(h("tr", {class: "imp-total"}, h("td", null, "Total"), h("td", {class: "num"}, e0(r[totK])), h("td", {class: "num"}, e0(p[totK])), h("td", {class: "num"}, variation(r[totK], p[totK])),
       ...(avecLieux ? lieux.map(l => h("td", {class: "num"}, e0(somme(r[masse], x => x.lieux[l] || 0)))) : [])));
     z.appendChild(h("h2", null, titre));
-    z.appendChild(h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), h("th", {class: "num"}, an), h("th", {class: "num"}, prec), h("th", {class: "num"}, "Var."),
+    z.appendChild(h("table", {class: "imp-budget"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), h("th", {class: "num"}, an), h("th", {class: "num"}, cmp.colonne), h("th", {class: "num"}, "Var."),
       ...(avecLieux ? lieux.map(l => h("th", {class: "num"}, l)) : []))), tb));
   };
   bloc("Produits", "produits", false);
   bloc("Charges courantes", "charges", true);
   bloc("Projets, financés par l'épargne", "projets", true);
   z.appendChild(h("h2", null, "Résultat"));
-  z.appendChild(h("table", {class: "imp-budget imp-resultat"}, h("thead", null, h("tr", null, h("th"), h("th", {class: "num"}, an), h("th", {class: "num"}, prec))),
+  z.appendChild(h("table", {class: "imp-budget imp-resultat"}, h("thead", null, h("tr", null, h("th"), h("th", {class: "num"}, an), h("th", {class: "num"}, cmp.colonne))),
     h("tbody", null, [["Produits", r.totalProduits, p.totalProduits], ["Charges courantes", -r.totalCharges, -p.totalCharges], ["Résultat courant", r.resultatCourant, p.resultatCourant, true],
       ["Projets, financés par l'épargne", -r.totalProjets, -p.totalProjets], ["Solde de l'année", r.solde, p.solde, true]]
       .map(([l, v, vp, t]) => h("tr", {class: t ? "imp-total" : ""}, h("td", null, l), h("td", {class: "num" + (v < 0 ? " neg" : "")}, eurosSigne(Math.round(v))), h("td", {class: "num"}, eurosSigne(Math.round(vp))))))));
@@ -152,9 +186,11 @@ function imprimerRealise(an){
     + "Charges courantes : toutes les autres dépenses du résultat, remboursements déduits, hors projets. Projets : dépenses des projets financés par l'épargne. "
     + "Lieu : celui de l'opération, sinon la répartition de sa ligne de budget, sinon « Autres »."));
   // Annexe : charges courantes mois par mois
-  const annexe = h("section", {class: "imp-annexe"}, h("h2", null, "Charges courantes " + an + " mois par mois, par catégorie"));
+  const annexe = h("section", {class: "imp-annexe"}, h("h2", null, "Charges courantes " + an + " mois par mois, par catégorie et sous-catégorie"));
   const tm = h("tbody");
-  for (const x of r.charges) tm.appendChild(h("tr", null, h("td", null, x.categorie), x.mois.map(v => h("td", {class: "num"}, Math.abs(v) < 0.5 ? "" : e0(v))), h("td", {class: "num fort"}, e0(x.total))));
+  // Toutes les catégories détaillées en sous-catégories : le PDF garde le mois par mois de chaque poste (demandé le 28/11/2026)
+  for (const {x, sous} of lignesMois(r, () => true)) tm.appendChild(h("tr", {class: sous ? "imp-sous" : "imp-cat"}, h("td", null, sous ? (x.sousCategorie || "(sans sous-catégorie)") : x.categorie),
+    x.mois.map(v => h("td", {class: "num"}, Math.abs(v) < 0.5 ? "" : e0(v))), h("td", {class: "num fort"}, e0(x.total))));
   const totMois = Array.from({length: 12}, (_, i) => somme(r.charges, x => x.mois[i]));
   tm.appendChild(h("tr", {class: "imp-total"}, h("td", null, "Total"), totMois.map(v => h("td", {class: "num"}, e0(v))), h("td", {class: "num"}, e0(somme(totMois)))));
   annexe.appendChild(h("table", {class: "imp-mois"}, h("thead", null, h("tr", null, h("th", null, "Catégorie"), MOIS_COURT.map(m => h("th", {class: "num"}, m)), h("th", {class: "num"}, "Total"))), tm));
