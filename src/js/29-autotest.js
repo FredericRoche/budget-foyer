@@ -1334,6 +1334,20 @@ async function autotest(){
           [fb.nom, fb.lignes.length === nbLignes, fb.colonnes.length === l0.length || !fb.lignes.length, !fb.lignes.length || Math.abs(somMois - l0[6]) < 0.05, fbi.nom, fbi.colonnes.length === (fbi.lignes[0]?.length ?? 5)],
           ["Budgets", true, true, true, "Bilan", true]);
       }
+      {
+        // Courses non détaillées : détail par fournisseur et répartition estimée par la clé de ses tickets ventilés
+        const ND = "Courses non détaillées (essai)", fm = enregistrer("commercants", {nom: "Épicerie mixte essai", alias: [], stats: {}, natures: {}});
+        const op = (d, m, extra) => enregistrer("operations", Object.assign({compte: "x", date: d, montant: m, libelle: "MIXTE ESSAI", commercant: fm.id, categorie: "Alimentation", sousCategorie: ND, nature: "Courante"}, extra || {}));
+        const o1 = op("2039-02-01", -100, {ventilation: [{montant: -60, categorie: "Alimentation", sousCategorie: "Légumes essai"}, {montant: -30, categorie: "Alimentation", sousCategorie: "Crèmerie essai"}, {montant: -10}]});
+        const o2 = op("2039-02-08", -50, {ventilation: [{montant: -40, categorie: "Alimentation", sousCategorie: "Légumes essai"}, {montant: -10, categorie: "Alimentation", sousCategorie: "Crèmerie essai"}]});
+        const o3 = op("2039-03-01", -200), o4 = op("2039-03-05", -40, {commercant: null});
+        const r39 = realiseAnnee("2039"), fs = nonDetailleParFournisseur(r39), est = repartitionEstimee(fs);
+        const f = fs.find(x => x.id === fm.id);
+        v("réalisé : non détaillé par fournisseur, clé tirée des tickets ventilés, répartition estimée",
+          [Math.round(f?.an), f?.cle?.tickets, f?.cle?.parts.map(q => q.sousCategorie + "=" + Math.round(q.part * 100)).join(" "), est.lignes.map(q => q.sousCategorie + "=" + Math.round(q.estime)).join(" "), Math.round(est.sansCle)],
+          [210, 2, "Légumes essai=71 Crèmerie essai=29", "Légumes essai=150 Crèmerie essai=60", 40]);
+        for (const o of [o1, o2, o3, o4]) supprimer("operations", o.id); supprimer("commercants", fm.id);
+      }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,

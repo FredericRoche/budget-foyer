@@ -11,13 +11,15 @@ function realiseAnnee(an, jusqua){
   const budget = budgetActif(an), regP = reglesProjets();
   const reps = new Map(); for (const l of budget?.lignes || []) if (l.repartition) reps.set(cleLigne(l.categorie, l.sousCategorie), l.repartition);
   const masses = {produits: new Map(), charges: new Map(), projets: new Map()};
-  const neuf = cle => Object.assign(cle, {total: 0, lieux: {}, mois: Array(12).fill(0)});
+  const neuf = cle => Object.assign(cle, {total: 0, lieux: {}, mois: Array(12).fill(0), fournisseurs: new Map()});
   const ajouter = (m, p, v) => {
     const c = p.categorie || "À préciser", s = p.sousCategorie || "", mo = +p.date.slice(5, 7) - 1;
     let x = m.get(c); if (!x) m.set(c, x = neuf({categorie: c, sous: new Map()}));
     let y = x.sous.get(s); if (!y) x.sous.set(s, y = neuf({sousCategorie: s}));
     const pl = p.lieu && p.lieu !== "Autres" ? p.lieu : null;
     const parts = pl ? {[pl]: 1} : (reps.get(cleLigne(c, s)) || {Autres: 1});
+    const f = p.commercant || "";
+    y.fournisseurs.set(f, (y.fournisseurs.get(f) || 0) + v);
     for (const z of [x, y]){
       z.total += v; z.mois[mo] += v;
       for (const [l, q] of Object.entries(parts)) if (q) z.lieux[l] = (z.lieux[l] || 0) + v * q;
@@ -37,6 +39,45 @@ function realiseAnnee(an, jusqua){
   r.derniere = vivants("operations").reduce((d, o) => o.date > d && o.date <= an + "-12-31" ? o.date : d, "");
   return r;
 }
+/* ---------- Courses non détaillées : par fournisseur, et répartition estimée (demande du 29/11/2026) ----------
+   Les passages dans un commerce mixte sans ticket détaillé restent en « Courses non détaillées ». Deux lectures :
+   - le détail par fournisseur, constaté, sans estimation ;
+   - une répartition estimée : chaque fournisseur reçoit une clé tirée de ses passages déjà ventilés depuis un ticket
+     (parts par sous-catégorie, hors la part restée non détaillée), appliquée à ses montants non détaillés. Clé
+     seulement à partir de deux tickets ventilés. L'estimation n'est jamais écrite dans les opérations : elle ne
+     figure que dans cette restitution, signalée comme telle. */
+const estNonDetaillee = s => /non d[ée]taill/i.test(norm(s || ""));
+function cleVentilationFournisseur(id){
+  if (!id) return null;
+  const ops = vivants("operations").filter(o => o.commercant === id && o.montant < 0 && (o.ventilation || []).length > 1);
+  const m = new Map(); let tot = 0;
+  for (const o of ops) for (const q of partsDe(o)){
+    if (estNonDetaillee(q.sousCategorie) || q.nature === "Revenu") continue;
+    const k = (q.categorie || "À préciser") + "|" + (q.sousCategorie || ""); m.set(k, (m.get(k) || 0) - q.montant); tot -= q.montant;
+  }
+  if (ops.length < 2 || tot <= 0) return {tickets: ops.length, parts: []};
+  return {tickets: ops.length, parts: [...m].filter(([, v]) => v > 0).map(([k, v]) => { const [categorie, sousCategorie] = k.split("|"); return {categorie, sousCategorie, part: v / tot}; })
+    .sort((a, b) => b.part - a.part)};
+}
+function nonDetailleParFournisseur(r, prec){
+  const lignes = new Map();
+  const lire = (res, champ) => { for (const x of res.charges) for (const y of x.sous) if (estNonDetaillee(y.sousCategorie))
+    for (const [f, v] of y.fournisseurs || []) { const l = lignes.get(f) || {id: f, nom: f ? obtenir("commercants", f)?.nom || "(fiche supprimée)" : "(sans fournisseur)", an: 0, prec: 0}; l[champ] += v; lignes.set(f, l); } };
+  lire(r, "an"); if (prec) lire(prec, "prec");
+  return [...lignes.values()].filter(l => Math.abs(l.an) > 0.5 || Math.abs(l.prec) > 0.5).map(l => Object.assign(l, {cle: cleVentilationFournisseur(l.id)})).sort((a, b) => b.an - a.an);
+}
+/* Répartition estimée du non détaillé de l'année, par sous-catégorie, plus la part sans clé */
+function repartitionEstimee(fournisseurs){
+  const m = new Map(); let sansCle = 0;
+  for (const f of fournisseurs){
+    if (!(f.an > 0)) continue;
+    if (!f.cle || !f.cle.parts.length){ sansCle += f.an; continue; }
+    for (const q of f.cle.parts){ const k = q.categorie + "|" + q.sousCategorie; m.set(k, (m.get(k) || 0) + f.an * q.part); }
+  }
+  return {lignes: [...m].map(([k, v]) => { const [categorie, sousCategorie] = k.split("|"); return {categorie, sousCategorie, estime: v}; }).sort((a, b) => b.estime - a.estime), sansCle};
+}
+const texteCle = c => !c ? "" : c.parts.length ? c.parts.slice(0, 4).map(q => q.sousCategorie.split(/[,(]/)[0].trim() + " " + Math.round(q.part * 100) + " %").join(" · ") + (c.parts.length > 4 ? " · …" : "") : (c.tickets ? c.tickets + " ticket ventilé : trop peu" : "aucun ticket ventilé");
+
 /* L'année et sa comparaison. Une année en cours (dernière opération avant le 31/12) se compare par défaut à la
    même période de l'année précédente : comparer onze mois à douze faisait paraître toutes les baisses plus fortes
    (constaté le 28/11/2026 : restaurants à −30 % pour environ −23 % à période égale). « egale » à false : année entière. */
@@ -127,6 +168,7 @@ declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
   };
   c.appendChild(table("Produits", "produits", false, "Opérations classées « Revenu », hors transferts entre comptes et virements depuis l'épargne. Cliquez sur une catégorie pour voir ses sous-catégories."));
   c.appendChild(table("Charges courantes", "charges", true, "Lieu : celui de l'opération, sinon la répartition de sa ligne de budget, sinon « Autres ». Les remboursements (santé, avoirs) viennent en déduction."));
+  c.appendChild(sectionNonDetaille(r, p, an, cmp.colonne));
   if (r.projets.length || p.projets.length) c.appendChild(table("Projets, financés par l'épargne", "projets", true, "Hors marche courante : dépenses des projets suivis dans l'écran Projets."));
   c.appendChild(h("section", {class: "carte"}, h("h2", null, "Résultat"), h("div", {class: "tableau"}, h("table", {class: "serre"},
     h("thead", null, h("tr", null, h("th"), h("th", {class: "num"}, an), h("th", {class: "num"}, cmp.colonne))),
@@ -149,6 +191,29 @@ declarerEcran("realise", {titre: "Réalisé de l'année", rendre(c, etat){
       : h("p", {class: "discret"}, "Douze colonnes, une ligne par catégorie : dépliez pour les voir."),
     etat.mois ? h("p", {class: "note"}, "Cliquez sur une catégorie pour voir ses sous-catégories mois par mois (les restaurants dans Alimentation, par exemple).") : null));
 }});
+
+/* Section « Courses non détaillées » : par fournisseur (constaté), puis répartition estimée (clés des tickets) */
+function sectionNonDetaille(r, p, an, colonne, impression){
+  const fs = nonDetailleParFournisseur(r, p); if (!fs.length) return impression ? null : h("span");
+  const e0 = v => euros(v, 0), est = repartitionEstimee(fs), totalND = somme(fs, f => f.an);
+  const constate = (cat, sous) => r.charges.find(x => x.categorie === cat)?.sous.find(y => y.sousCategorie === sous)?.total || 0;
+  const t1 = h("table", {class: impression ? "imp-budget" : "serre"}, h("thead", null, h("tr", null, h("th", null, "Fournisseur"), h("th", {class: "num"}, an), h("th", {class: "num"}, colonne),
+      h("th", {class: "num"}, "Tickets ventilés"), h("th", null, "Clé tirée des tickets"))),
+    h("tbody", null, fs.map(f => h("tr", null, h("td", null, f.nom), h("td", {class: "num"}, Math.abs(f.an) < 0.5 ? "—" : e0(f.an)), h("td", {class: "num"}, Math.abs(f.prec) < 0.5 ? "—" : e0(f.prec)),
+        h("td", {class: "num"}, f.cle?.tickets ? String(f.cle.tickets) : "—"), h("td", {class: "petit"}, texteCle(f.cle)))),
+      h("tr", {class: impression ? "imp-total" : "total"}, h("td", null, "Total non détaillé"), h("td", {class: "num"}, e0(totalND)), h("td", {class: "num"}, e0(somme(fs, f => f.prec))), h("td"), h("td"))));
+  const t2 = h("table", {class: impression ? "imp-budget" : "serre"}, h("thead", null, h("tr", null, h("th", null, "Sous-catégorie"), h("th", {class: "num"}, "Constaté " + an),
+      h("th", {class: "num"}, "Non détaillé, estimé"), h("th", {class: "num"}, "Total estimé"))),
+    h("tbody", null, est.lignes.map(q => { const cst = constate(q.categorie, q.sousCategorie);
+        return h("tr", null, h("td", null, q.categorie + " › " + q.sousCategorie), h("td", {class: "num"}, e0(cst)), h("td", {class: "num"}, e0(q.estime)), h("td", {class: "num"}, e0(cst + q.estime))); }),
+      h("tr", null, h("td", null, "Sans clé (fournisseurs sans tickets ventilés)"), h("td"), h("td", {class: "num"}, e0(est.sansCle)), h("td")),
+      h("tr", {class: impression ? "imp-total" : "total"}, h("td", null, "Total réparti"), h("td"), h("td", {class: "num"}, e0(somme(est.lignes, q => q.estime) + est.sansCle)), h("td"))));
+  const note = "Estimation : chaque fournisseur reçoit la répartition de ses passages déjà ventilés depuis un ticket (deux tickets au moins), appliquée à ses montants non détaillés de " + an
+    + ". Elle n'est pas enregistrée dans les opérations ; le constaté reste celui des tableaux ci-dessus.";
+  if (impression) return [h("h2", null, "Courses non détaillées : par fournisseur et répartition estimée"), t1, h("h3", null, "Répartition estimée " + an), t2, h("p", {class: "imp-note"}, note)];
+  return h("section", {class: "carte"}, h("h2", null, "Courses non détaillées : par fournisseur et répartition estimée"),
+    h("div", {class: "tableau"}, t1), h("h3", null, "Répartition estimée " + an), h("div", {class: "tableau"}, t2), h("p", {class: "note"}, note));
+}
 
 function imprimerRealise(an, egale){
   const cmp = comparaisonRealise(an, egale), {p, r} = cmp, lieux = LIVRE.parametres.lieux, e0 = v => euros(v, 0);
@@ -176,6 +241,7 @@ function imprimerRealise(an, egale){
   };
   bloc("Produits", "produits", false);
   bloc("Charges courantes", "charges", true);
+  for (const el of sectionNonDetaille(r, p, an, cmp.colonne, true) || []) z.appendChild(el);
   bloc("Projets, financés par l'épargne", "projets", true);
   z.appendChild(h("h2", null, "Résultat"));
   z.appendChild(h("table", {class: "imp-budget imp-resultat"}, h("thead", null, h("tr", null, h("th"), h("th", {class: "num"}, an), h("th", {class: "num"}, cmp.colonne))),
