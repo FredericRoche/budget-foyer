@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-cNG2e/Lce50eQ+WZGgaPUXJgrUT4VQNZQa6YvG/v1Bo=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-KluP8e/BTmEh44J4p8eUDPAOM76GI5u1u8uqHFtYXGY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1421";
+const VERSION_APP = "2026-11-29.1425";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4719,6 +4719,7 @@ const LEXIQUE_TICKETS = [
   [/\b(SHAMP|DOUCHE|DCHE|GEL DOUCHE|SAVON|DENTIF|PARODONT|BROSSE A DENT|DEODO|PROTEGE|SERV(IETTE)? HYG|TAMPON|COTON|MOUCHOIR|PAPIER TOIL|ESSUIE|LESSIVE|ADOUCISS|LIQ(UIDE)? VAISS|PASTILLE LAVE|EPONGE|JAVEL|NETTOY|SAC POUB|ALUMIN|FILM ETIR|RASOIR|COSMET|COLOGNE|PARFUM|MOUCH|KLEENEX|ESS.?TOUT|SPONTEX|ALLUM|PAPIER SULF|CEZAP|DECAP|CALGON|SOPALIN|ANTI.?CALC|DESTOP|AJAX|MIR\b|PAIC|SUN\b|FINISH)/, "Maison", "Droguerie, hygiène et entretien"],
   [/\b(CHRYSANTH|FLEUR|BOUQUET|PLANTE|ROSIER|TERREAU|ENGRAIS|BULBE|SEMENCE)/, "Maison", "Fleurs et plantes"],
   [/\b(VIN|VINS|CHAMPAGNE|CLAIRETTE|CREMANT|BIERE|CIDRE|WHISKY|RHUM|VODKA|PASTIS|PORTO|COGNAC|ARMAGNAC|LIQUEUR|AOP ROUGE|AOP BLANC)\b/, "Alimentation", "Vins et spiritueux"],
+  [/\b(EAU MINERALE|EAU DE SOURCE|EAU GAZEUSE|VOLVIC|EVIAN|VITTEL|CONTREX|HEPAR|BADOIT|PERRIER|SAN PELLEGRINO|ST YORRE|SAINT YORRE|CRISTALINE|QUEZAC|ROZANA|COURMAYEUR|THONON|JUS|NECTAR|SODA|COCA|PEPSI|ORANGINA|SCHWEPPES|OASIS|ICE TEA|LIMONADE|SIROP|TONIC|BOISSON|KOMBUCHA|LAIT D AMANDE|BOISSON AVOINE)\b/, "Alimentation", "Eau et boissons"],
   [/\b(THE|THES|TWININGS|KUSMI|LIPTON|DAMMANN|MARIAGE FRERES|PALAIS DES THES|INFUSION|TISANE|VERVEINE|TILLEUL|ROOIBOS|CAFE|CAFES|EXPRESSO|ESPRESSO|NESPRESSO|CAPSULES?|DOSETTES?|LAVAZZA|MALONGO|CARTE NOIRE|CHICOREE|ARABICA|ROBUSTA|MOULU)\b/, "Alimentation", "Thé, café et infusions"],
   [/\b(HUILE D OLIVE|HUILE OLIVE|H OLIVE|OLIVE VIERGE|VIERGE EXTRA|NYONS)\b/, "Alimentation", "Huile d'olive"],
   [/\b(VINAIGRE|VINAIGRETTE|BALSAMIQUE|MOUTARDE|HUILE|HUILES|CORNICHONS?|CAPRES?|KETCHUP|MAYONNAISE|EPICES?|POIVRE|CURRY|PAPRIKA|CUMIN|CANNELLE|MUSCADE|SAFRAN|CURCUMA|FLEUR DE SEL|GROS SEL|SEL FIN|BALEINE|HARISSA|PESTO)\b/, "Alimentation", "Condiments, huiles et vinaigres"],
@@ -4757,7 +4758,7 @@ function categorieArticle(libelle){
   for (const [re, categorie, sousCategorie] of LEXIQUE_TICKETS){
     if (!re.test(t)) continue;
     // Un plat préparé ou un biscuit n'est pas un produit frais du rayon ; l'hygiène et la confiserie passent outre
-    if (categorie === "Alimentation" && !/confiserie|Vins/.test(sousCategorie) && LEXIQUE_EXCLUS.test(t)) return null;
+    if (categorie === "Alimentation" && !/confiserie|Vins|boissons/.test(sousCategorie) && LEXIQUE_EXCLUS.test(t)) return null;
     return {categorie, sousCategorie: sousCategorieDuLivre(categorie, sousCategorie), source: "lexique"};
   }
   return null;
@@ -10892,6 +10893,9 @@ async function autotest(){
           v("ticket : thé, café et infusions reconnus, glace au café exclue",
             [categorieArticle("*TWININGS THE LADY ..")?.sousCategorie, categorieArticle("CN.CAFE GRAINS ESPRE")?.sousCategorie, categorieArticle("INFUSION VERVEINE")?.sousCategorie, categorieArticle("GLACE CAFE")],
             ["Thé, café et infusions", "Thé, café et infusions", "Thé, café et infusions", null]);
+          v("ticket : eau et boissons (eaux, jus, sodas), biscuit toujours exclu",
+            [categorieArticle("VOLVIC 6X1,5L")?.sousCategorie, categorieArticle("COCA COLA ZERO")?.sousCategorie, categorieArticle("JUS ORANGE PRESSEE")?.sousCategorie, categorieArticle("BISCUITS FRAISE")],
+            ["Eau et boissons", "Eau et boissons", "Eau et boissons", null]);
           v("ticket : huile d'olive à part, condiments, épicerie non confondue avec les épices",
             [categorieArticle("HUILE D OLIVE AOP NYONS")?.sousCategorie, categorieArticle("*MAILLE VINAIGRE VI..")?.sousCategorie, categorieArticle("MAILLE MOUTARDE FORT")?.sousCategorie, categorieArticle("PETITE EPICERIE"), categorieArticle("HUILE TOURNESOL")?.sousCategorie],
             ["Huile d'olive", "Condiments, huiles et vinaigres", "Condiments, huiles et vinaigres", null, "Condiments, huiles et vinaigres"]);

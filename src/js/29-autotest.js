@@ -611,6 +611,9 @@ async function autotest(){
           v("ticket : thé, café et infusions reconnus, glace au café exclue",
             [categorieArticle("*TWININGS THE LADY ..")?.sousCategorie, categorieArticle("CN.CAFE GRAINS ESPRE")?.sousCategorie, categorieArticle("INFUSION VERVEINE")?.sousCategorie, categorieArticle("GLACE CAFE")],
             ["Thé, café et infusions", "Thé, café et infusions", "Thé, café et infusions", null]);
+          v("ticket : eau et boissons (eaux, jus, sodas), biscuit toujours exclu",
+            [categorieArticle("VOLVIC 6X1,5L")?.sousCategorie, categorieArticle("COCA COLA ZERO")?.sousCategorie, categorieArticle("JUS ORANGE PRESSEE")?.sousCategorie, categorieArticle("BISCUITS FRAISE")],
+            ["Eau et boissons", "Eau et boissons", "Eau et boissons", null]);
           v("ticket : huile d'olive à part, condiments, épicerie non confondue avec les épices",
             [categorieArticle("HUILE D OLIVE AOP NYONS")?.sousCategorie, categorieArticle("*MAILLE VINAIGRE VI..")?.sousCategorie, categorieArticle("MAILLE MOUTARDE FORT")?.sousCategorie, categorieArticle("PETITE EPICERIE"), categorieArticle("HUILE TOURNESOL")?.sousCategorie],
             ["Huile d'olive", "Condiments, huiles et vinaigres", "Condiments, huiles et vinaigres", null, "Condiments, huiles et vinaigres"]);
