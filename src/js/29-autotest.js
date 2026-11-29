@@ -590,7 +590,7 @@ async function autotest(){
           const parts = partsDepuisLignes(op, pr.lignes, pr.reste);
           v("ticket : lignes classées par le lexique, parts par catégorie, total exact",
             [pr.lignes.map(l => l.sousCategorie).join(" | "), pr.reste, parts.length, Math.round(parts.reduce((s, x) => s + x.montant, 0) * 100) / 100, categorieArticle("CREME DE NOIX"), categorieArticle("LPO CREME DCHE EXTRA")?.sousCategorie],
-            ["Fruits et légumes | Boulangerie, pâtisserie, confiserie | Boucherie, charcuterie, volaille | Fromages et crèmerie | Fleurs et plantes", 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
+            ["Fruits et légumes | Boulangerie, pâtisserie, confiserie | Boucherie, charcuterie, volaille | Fromages et crèmerie | " + sousCategorieDuLivre("Maison", "Fleurs et plantes"), 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
           const ps = propositionTicket({montant: -10.02, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: "MONTANT DU 10,02 EUR\nRECAPITULATIF TVA\nA 5,50% 6,28 0,35 6,63\nB 20,00% 2,83 0,56 3,39\nTOTAL"});
           v("ticket sans lignes lues : la part hors 5,5 % est proposée à préciser", [ps.lignes.length, ps.lignes[0]?.montant, ps.reste], [1, 3.39, 6.63]);
           // Hypermarché (« TVA HT TVA Net Brut », HT mal lu) et supérette (« Taux-T-Tot HT », codes T1/T2 avant le prix)
@@ -614,6 +614,14 @@ async function autotest(){
           v("ticket : huile d'olive à part, condiments, épicerie non confondue avec les épices",
             [categorieArticle("HUILE D OLIVE AOP NYONS")?.sousCategorie, categorieArticle("*MAILLE VINAIGRE VI..")?.sousCategorie, categorieArticle("MAILLE MOUTARDE FORT")?.sousCategorie, categorieArticle("PETITE EPICERIE"), categorieArticle("HUILE TOURNESOL")?.sousCategorie],
             ["Huile d'olive", "Condiments, huiles et vinaigres", "Condiments, huiles et vinaigres", null, "Condiments, huiles et vinaigres"]);
+          {
+            // Sous-catégorie créée par l'utilisateur sous un autre nom : le lexique la retrouve par son premier mot
+            const avant = (LIVRE.parametres.categories["Alimentation"] || []).slice();
+            LIVRE.parametres.categories["Alimentation"] = avant.concat(["Condiments, huile et vinaigre, sel, cornichons etc."]);
+            const r = categorieArticle("MOUTARDE FORTE")?.sousCategorie;
+            LIVRE.parametres.categories["Alimentation"] = avant;
+            v("ticket : le lexique suit le nom de sous-catégorie choisi par l'utilisateur", r, "Condiments, huile et vinaigre, sel, cornichons etc.");
+          }
           // Taux du reste non lu : codes A/B rapprochés du récapitulatif ; rien si une ligne n'a pas de code
           const lr = [{montant: 1.57, code: "A"}, {montant: 3.49, code: "A"}, {montant: 3.45, code: "B"}, {montant: 3.36, code: "A"}, {montant: 1.39, code: "A"}];
           const rc = [{taux: 5.5, ttc: 9.81}, {taux: 20, ttc: 9.45}];

@@ -35,6 +35,19 @@ const LEXIQUE_EXCLUS = /\b(BISCUIT|BISC|SPECULOO|GRESSIN|CEREAL|SAUCE|SOUPE|PURE
 
 const cleArticle = lib => norm(lib).toUpperCase().replace(/[^A-Z0-9 ]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 24);
 
+/* Nom de la sous-catégorie visée tel qu'il est dans le livre : l'utilisateur peut l'avoir créée ou renommée à sa
+   façon (29/11/2026 : « Condiments, huile et vinaigre, sel, cornichons etc. » pour « Condiments, huiles et
+   vinaigres »). Même nom d'abord, sinon une sous-catégorie de la même catégorie qui commence par le même mot ;
+   à défaut, le nom du lexique (créé à l'enregistrement). */
+function sousCategorieDuLivre(cat, sous){
+  const liste = (typeof LIVRE !== "undefined" && LIVRE?.parametres?.categories?.[cat]) || [];
+  if (liste.includes(sous)) return sous;
+  const mot = s => norm(String(s)).replace(/[^a-z0-9 ]+/g, " ").trim().split(/\s+/)[0] || "";
+  const m = mot(sous);
+  const trouvee = m.length >= 4 && liste.find(x => mot(x) === m);
+  return trouvee || sous;
+}
+
 /* Catégorie proposée pour une ligne : lexique appris (libellé exact), puis lexique par défaut ; null sinon. */
 function categorieArticle(libelle){
   const cle = cleArticle(libelle); if (!cle) return null;
@@ -45,7 +58,7 @@ function categorieArticle(libelle){
     if (!re.test(t)) continue;
     // Un plat préparé ou un biscuit n'est pas un produit frais du rayon ; l'hygiène et la confiserie passent outre
     if (categorie === "Alimentation" && !/confiserie|Vins/.test(sousCategorie) && LEXIQUE_EXCLUS.test(t)) return null;
-    return {categorie, sousCategorie, source: "lexique"};
+    return {categorie, sousCategorie: sousCategorieDuLivre(categorie, sousCategorie), source: "lexique"};
   }
   return null;
 }

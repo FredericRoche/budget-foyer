@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jf+bi+uhK8qj283/nLZX+XQLg95gB5eK0AC5QsMrwmE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oUKsHGWs8BXZyB2NJmX5wXnhNvVyYYinAP/IEFmZe3A=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1409";
+const VERSION_APP = "2026-11-29.1415";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4734,6 +4734,19 @@ const LEXIQUE_EXCLUS = /\b(BISCUIT|BISC|SPECULOO|GRESSIN|CEREAL|SAUCE|SOUPE|PURE
 
 const cleArticle = lib => norm(lib).toUpperCase().replace(/[^A-Z0-9 ]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 24);
 
+/* Nom de la sous-catégorie visée tel qu'il est dans le livre : l'utilisateur peut l'avoir créée ou renommée à sa
+   façon (29/11/2026 : « Condiments, huile et vinaigre, sel, cornichons etc. » pour « Condiments, huiles et
+   vinaigres »). Même nom d'abord, sinon une sous-catégorie de la même catégorie qui commence par le même mot ;
+   à défaut, le nom du lexique (créé à l'enregistrement). */
+function sousCategorieDuLivre(cat, sous){
+  const liste = (typeof LIVRE !== "undefined" && LIVRE?.parametres?.categories?.[cat]) || [];
+  if (liste.includes(sous)) return sous;
+  const mot = s => norm(String(s)).replace(/[^a-z0-9 ]+/g, " ").trim().split(/\s+/)[0] || "";
+  const m = mot(sous);
+  const trouvee = m.length >= 4 && liste.find(x => mot(x) === m);
+  return trouvee || sous;
+}
+
 /* Catégorie proposée pour une ligne : lexique appris (libellé exact), puis lexique par défaut ; null sinon. */
 function categorieArticle(libelle){
   const cle = cleArticle(libelle); if (!cle) return null;
@@ -4744,7 +4757,7 @@ function categorieArticle(libelle){
     if (!re.test(t)) continue;
     // Un plat préparé ou un biscuit n'est pas un produit frais du rayon ; l'hygiène et la confiserie passent outre
     if (categorie === "Alimentation" && !/confiserie|Vins/.test(sousCategorie) && LEXIQUE_EXCLUS.test(t)) return null;
-    return {categorie, sousCategorie, source: "lexique"};
+    return {categorie, sousCategorie: sousCategorieDuLivre(categorie, sousCategorie), source: "lexique"};
   }
   return null;
 }
@@ -10845,7 +10858,7 @@ async function autotest(){
           const parts = partsDepuisLignes(op, pr.lignes, pr.reste);
           v("ticket : lignes classées par le lexique, parts par catégorie, total exact",
             [pr.lignes.map(l => l.sousCategorie).join(" | "), pr.reste, parts.length, Math.round(parts.reduce((s, x) => s + x.montant, 0) * 100) / 100, categorieArticle("CREME DE NOIX"), categorieArticle("LPO CREME DCHE EXTRA")?.sousCategorie],
-            ["Fruits et légumes | Boulangerie, pâtisserie, confiserie | Boucherie, charcuterie, volaille | Fromages et crèmerie | Fleurs et plantes", 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
+            ["Fruits et légumes | Boulangerie, pâtisserie, confiserie | Boucherie, charcuterie, volaille | Fromages et crèmerie | " + sousCategorieDuLivre("Maison", "Fleurs et plantes"), 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
           const ps = propositionTicket({montant: -10.02, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: "MONTANT DU 10,02 EUR\nRECAPITULATIF TVA\nA 5,50% 6,28 0,35 6,63\nB 20,00% 2,83 0,56 3,39\nTOTAL"});
           v("ticket sans lignes lues : la part hors 5,5 % est proposée à préciser", [ps.lignes.length, ps.lignes[0]?.montant, ps.reste], [1, 3.39, 6.63]);
           // Hypermarché (« TVA HT TVA Net Brut », HT mal lu) et supérette (« Taux-T-Tot HT », codes T1/T2 avant le prix)
@@ -10869,6 +10882,14 @@ async function autotest(){
           v("ticket : huile d'olive à part, condiments, épicerie non confondue avec les épices",
             [categorieArticle("HUILE D OLIVE AOP NYONS")?.sousCategorie, categorieArticle("*MAILLE VINAIGRE VI..")?.sousCategorie, categorieArticle("MAILLE MOUTARDE FORT")?.sousCategorie, categorieArticle("PETITE EPICERIE"), categorieArticle("HUILE TOURNESOL")?.sousCategorie],
             ["Huile d'olive", "Condiments, huiles et vinaigres", "Condiments, huiles et vinaigres", null, "Condiments, huiles et vinaigres"]);
+          {
+            // Sous-catégorie créée par l'utilisateur sous un autre nom : le lexique la retrouve par son premier mot
+            const avant = (LIVRE.parametres.categories["Alimentation"] || []).slice();
+            LIVRE.parametres.categories["Alimentation"] = avant.concat(["Condiments, huile et vinaigre, sel, cornichons etc."]);
+            const r = categorieArticle("MOUTARDE FORTE")?.sousCategorie;
+            LIVRE.parametres.categories["Alimentation"] = avant;
+            v("ticket : le lexique suit le nom de sous-catégorie choisi par l'utilisateur", r, "Condiments, huile et vinaigre, sel, cornichons etc.");
+          }
           // Taux du reste non lu : codes A/B rapprochés du récapitulatif ; rien si une ligne n'a pas de code
           const lr = [{montant: 1.57, code: "A"}, {montant: 3.49, code: "A"}, {montant: 3.45, code: "B"}, {montant: 3.36, code: "A"}, {montant: 1.39, code: "A"}];
           const rc = [{taux: 5.5, ttc: 9.81}, {taux: 20, ttc: 9.45}];
