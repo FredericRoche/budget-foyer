@@ -222,7 +222,7 @@ function partsDepuisLignes(op, lignes, reste, resteCat){
 function apprendreLexique(lignes){
   const lex = Object.assign({}, LIVRE.parametres.lexiqueTickets || {}); let n = 0;
   for (const l of lignes){
-    if (!l.corrigee) continue;
+    if (!l.corrigee || l.ajoutee) continue;
     const cle = cleArticle(l.libelle); if (!cle || l.source === "tva") continue;
     lex[cle] = l.categorie + "|" + l.sousCategorie; n++;
   }
@@ -306,20 +306,49 @@ async function ventilerDepuisTicket(op){
   const majReste = () => { const r = reste(); resteTd.textContent = euros(r); resteTd.className = "num" + (r < -0.004 ? " neg" : "");
     const tr = texteTauxDuReste(tauxDuReste(lignes, p.recap)); tauxNote.textContent = tr ? "dont " + tr : "";
     ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " (remise non lue, ou montant mal lu) : l'écart est déduit de la catégorie choisie pour le reste. Corrigez un montant s'il est mal lu (0 pour écarter une ligne)." : ""; };
-  for (const l of lignes){
+  const ligneReste = h("tr", null, h("td", {class: "note"}, "Reste non lu ou non détaillé"), resteTd, h("td"), tauxTd);
+  const rendreLigne = l => {
     const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
     // Montant modifiable : un chiffre mal lu (« 6,46 » pour 0,46) se corrige ici
-    const mt = h("input", {type: "text", value: nombre(l.montant), style: {width: "5.5rem"}, oninput: e => { l.montant = Math.max(0, lireMontant(e.target.value) || 0); majReste(); }});
-    table.appendChild(h("tr", null, h("td", null, l.libelle + (l.source === "appris" ? " ·" : "")), h("td", {class: "num"}, mt), h("td", null, l.code || ""), h("td", null, sc)));
-  }
-  table.appendChild(h("tr", null, h("td", {class: "note"}, "Reste non lu ou non détaillé"), resteTd, h("td"), tauxTd));
+    const mt = h("input", {type: "text", value: l.montant ? nombre(l.montant) : "", placeholder: "0,00", style: {width: "5.5rem"}, oninput: e => { l.montant = Math.max(0, lireMontant(e.target.value) || 0); majReste(); }});
+    // Ligne ajoutée à la main (article que la lecture a manqué, lu sur la photo) : libellé saisi, pas retenu au lexique
+    const lib = l.ajoutee ? h("input", {type: "text", value: l.libelle, placeholder: "article", style: {width: "11rem"}, oninput: e => { l.libelle = e.target.value; }}) : l.libelle + (l.source === "appris" ? " ·" : "");
+    table.insertBefore(h("tr", null, h("td", null, lib), h("td", {class: "num"}, mt), h("td", null, l.code || ""), h("td", null, sc)), ligneReste);
+    return mt;
+  };
+  table.appendChild(ligneReste);
+  for (const l of lignes) rendreLigne(l);
   majReste();
-  corps.append(table, ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Rien n'est enregistré avant « Ventiler »."));
+  const ajouter = h("button", {class: "mini", onclick: () => {
+    const l = {libelle: "", montant: 0, code: "", categorie: op.categorie, sousCategorie: op.sousCategorie, source: "ajout", ajoutee: true, propose: op.categorie + "|" + op.sousCategorie};
+    lignes.push(l); rendreLigne(l).focus();
+  }}, "Ajouter une ligne");
+  const droite = h("div", {style: {flex: "1 1 30rem", minWidth: 0}});
+  droite.append(...corps.childNodes, table, h("p", null, ajouter), ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Une ligne manquée se lit sur la photo et s'ajoute à la main. Rien n'est enregistré avant « Ventiler »."));
+  // Photo du ticket à côté des lignes (demande du 29/11/2026 : plus sûr que de deviner une écriture mal lue) ;
+  // un clic l'agrandit ou la ramène à la largeur de la colonne
+  const piece = !j.sansPiece ? await lirePiece(j.id).catch(() => null) : null;
+  let url = "";
+  if (piece && /^image\//.test(piece.mime)){
+    url = URL.createObjectURL(new Blob([piece.octets], {type: piece.mime}));
+    const img = h("img", {src: url, alt: "Ticket", title: "Cliquer pour agrandir", style: {width: "100%", cursor: "zoom-in", display: "block"}});
+    img.addEventListener("click", () => { const g = img.style.width === "100%"; img.style.width = g ? "220%" : "100%"; img.style.cursor = g ? "zoom-out" : "zoom-in"; });
+    corps.append(h("div", {style: {flex: "0 1 24rem", maxHeight: "75vh", overflow: "auto", background: "#fff", border: "1px solid var(--filet-clair)"}}, img));
+  } else if (piece && piece.mime === "application/pdf"){
+    url = URL.createObjectURL(new Blob([piece.octets], {type: piece.mime}));
+    droite.prepend(h("p", null, h("a", {href: url, target: "_blank", rel: "noopener"}, "Ouvrir le ticket (PDF)")));
+  }
+  corps.append(droite);
+  Object.assign(corps.style, {display: "flex", gap: "1rem", alignItems: "flex-start", flexWrap: "wrap"});
+  // Fenêtre élargie le temps de ce dialogue (photo + lignes)
+  const fen = $("dialogue"), largeurAvant = fen.style.maxWidth;
+  setTimeout(() => { fen.style.maxWidth = url ? "min(86rem, 96vw)" : ""; }, 0);
   const ok = await dialogue({titre: "Ventiler depuis le ticket", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
     {libelle: "Ventiler", classe: "primaire", action: () => {
       // Refusé seulement si l'écart dépasse ce qui reste dans la catégorie de l'opération (une part deviendrait un crédit)
       if (partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste(), resteCat).some(x => x.montant > 0.004)){ message("Les lignes dépassent trop le total : corrigez un montant mal lu.", true); return false; }
       return true; }}]});
+  fen.style.maxWidth = largeurAvant; if (url) URL.revokeObjectURL(url);
   if (!ok) return;
   const parts = partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste(), resteCat);
   for (const x of parts) ajouterCategorieSilencieuse(x.categorie, x.sousCategorie);
