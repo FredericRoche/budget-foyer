@@ -197,7 +197,7 @@ function propositionTicket(op, j){
 }
 
 /* Parts de ventilation : une par catégorie, nature de la catégorie, natures exactes = libellés (abrégés). */
-function partsDepuisLignes(op, lignes, reste){
+function partsDepuisLignes(op, lignes, reste, resteCat){
   const m = new Map();
   const ajouter = (cat, sous, montant, libelle) => {
     const k = cat + "|" + sous;
@@ -206,7 +206,8 @@ function partsDepuisLignes(op, lignes, reste){
   };
   for (const l of lignes) ajouter(l.categorie, l.sousCategorie, l.montant, l.libelle);
   // Reste négatif : remise non lue (« total sans avantages ») ; déduit de la part de la catégorie de l'opération
-  if (Math.abs(reste) > 0.004) ajouter(op.categorie, op.sousCategorie, reste, "");
+  // Catégorie du reste : celle de l'opération, ou celle choisie (29/11/2026 : article dont le montant est perdu à la lecture)
+  if (Math.abs(reste) > 0.004) ajouter(resteCat?.categorie || op.categorie, resteCat?.categorie ? resteCat.sousCategorie : op.sousCategorie, reste, "");
   const parts = [...m.values()].map(p => {
     const nx = p.libelles.map(x => x.toLowerCase()).join(", ");
     return {montant: -p.montant, categorie: p.categorie, sousCategorie: p.sousCategorie, lieu: p.lieu, nature: p.nature, natureExacte: nx.length > 120 ? nx.slice(0, 117) + "…" : nx};
@@ -299,10 +300,12 @@ async function ventilerDepuisTicket(op){
   table.appendChild(h("tr", null, h("th", null, "Ligne lue"), h("th", {class: "num"}, "Montant"), h("th", null, "TVA"), h("th", null, "Catégorie")));
   const resteTd = h("td", {class: "num"}), ecart = h("p", {class: "note"});
   const reste = () => Math.round((p.total - lignes.reduce((s, l) => s + (l.montant || 0), 0)) * 100) / 100;
-  const tauxTd = h("td", {class: "note"});
+  const resteCat = {categorie: op.categorie, sousCategorie: op.sousCategorie};
+  const resteSel = selectionCategorie(op.categorie, op.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (v.categorie) Object.assign(resteCat, v); }});
+  const tauxNote = h("div", {class: "note"}), tauxTd = h("td", null, resteSel, tauxNote);
   const majReste = () => { const r = reste(); resteTd.textContent = euros(r); resteTd.className = "num" + (r < -0.004 ? " neg" : "");
-    const tr = texteTauxDuReste(tauxDuReste(lignes, p.recap)); tauxTd.textContent = categorieComplete(op) + (tr ? " · dont " + tr : "");
-    ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " (remise non lue, ou montant mal lu) : l'écart est déduit de " + categorieComplete(op) + ". Corrigez un montant s'il est mal lu (0 pour écarter une ligne)." : ""; };
+    const tr = texteTauxDuReste(tauxDuReste(lignes, p.recap)); tauxNote.textContent = tr ? "dont " + tr : "";
+    ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " (remise non lue, ou montant mal lu) : l'écart est déduit de la catégorie choisie pour le reste. Corrigez un montant s'il est mal lu (0 pour écarter une ligne)." : ""; };
   for (const l of lignes){
     const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
     // Montant modifiable : un chiffre mal lu (« 6,46 » pour 0,46) se corrige ici
@@ -315,10 +318,10 @@ async function ventilerDepuisTicket(op){
   const ok = await dialogue({titre: "Ventiler depuis le ticket", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
     {libelle: "Ventiler", classe: "primaire", action: () => {
       // Refusé seulement si l'écart dépasse ce qui reste dans la catégorie de l'opération (une part deviendrait un crédit)
-      if (partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste()).some(x => x.montant > 0.004)){ message("Les lignes dépassent trop le total : corrigez un montant mal lu.", true); return false; }
+      if (partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste(), resteCat).some(x => x.montant > 0.004)){ message("Les lignes dépassent trop le total : corrigez un montant mal lu.", true); return false; }
       return true; }}]});
   if (!ok) return;
-  const parts = partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste());
+  const parts = partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste(), resteCat);
   for (const x of parts) ajouterCategorieSilencieuse(x.categorie, x.sousCategorie);
   op.ventilation = parts.length > 1 ? parts : undefined;
   if (!op.ventilation){ delete op.ventilation; Object.assign(op, {categorie: parts[0].categorie, sousCategorie: parts[0].sousCategorie}); }

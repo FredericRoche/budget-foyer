@@ -630,6 +630,9 @@ async function autotest(){
           v("ticket : remise non lue déduite de la catégorie de l'opération, total exact",
             [prr.reste, pr2.find(x => x.sousCategorie === "Courses")?.montant, Math.round(pr2.reduce((s, x) => s + x.montant, 0) * 100) / 100, pr2.some(x => x.montant > 0)],
             [-1.1, -0.95, -11, false]);
+          // Reste classé ailleurs que dans la catégorie de l'opération (article dont le montant est perdu)
+          const prc = partsDepuisLignes({montant: -9, categorie: "Alimentation", sousCategorie: "Courses"}, [{libelle: "PAIN", montant: 3, categorie: "Alimentation", sousCategorie: "Boulangerie"}], 6, {categorie: "Alimentation", sousCategorie: "Fruits"});
+          v("ticket : catégorie du reste choisie", prc.map(x => x.sousCategorie + "=" + x.montant).join(" "), "Boulangerie=-3 Fruits=-6");
         }
         {
           const bl = {lignes: [{categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", annuel: 1200, repartition: {Ville: 0.5, Campagne: 0.5}, logement: true}]};

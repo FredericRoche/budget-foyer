@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-w6NgwJkHyCirGlEXPZGSvTWrDQA9XElCKHXzQx9pomg=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ASijD2Qn1aQ3IU6qWfvI1fPOD70M6kw1ToikHqyAuwM=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1349";
+const VERSION_APP = "2026-11-29.1353";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4896,7 +4896,7 @@ function propositionTicket(op, j){
 }
 
 /* Parts de ventilation : une par catégorie, nature de la catégorie, natures exactes = libellés (abrégés). */
-function partsDepuisLignes(op, lignes, reste){
+function partsDepuisLignes(op, lignes, reste, resteCat){
   const m = new Map();
   const ajouter = (cat, sous, montant, libelle) => {
     const k = cat + "|" + sous;
@@ -4905,7 +4905,8 @@ function partsDepuisLignes(op, lignes, reste){
   };
   for (const l of lignes) ajouter(l.categorie, l.sousCategorie, l.montant, l.libelle);
   // Reste négatif : remise non lue (« total sans avantages ») ; déduit de la part de la catégorie de l'opération
-  if (Math.abs(reste) > 0.004) ajouter(op.categorie, op.sousCategorie, reste, "");
+  // Catégorie du reste : celle de l'opération, ou celle choisie (29/11/2026 : article dont le montant est perdu à la lecture)
+  if (Math.abs(reste) > 0.004) ajouter(resteCat?.categorie || op.categorie, resteCat?.categorie ? resteCat.sousCategorie : op.sousCategorie, reste, "");
   const parts = [...m.values()].map(p => {
     const nx = p.libelles.map(x => x.toLowerCase()).join(", ");
     return {montant: -p.montant, categorie: p.categorie, sousCategorie: p.sousCategorie, lieu: p.lieu, nature: p.nature, natureExacte: nx.length > 120 ? nx.slice(0, 117) + "…" : nx};
@@ -4998,10 +4999,12 @@ async function ventilerDepuisTicket(op){
   table.appendChild(h("tr", null, h("th", null, "Ligne lue"), h("th", {class: "num"}, "Montant"), h("th", null, "TVA"), h("th", null, "Catégorie")));
   const resteTd = h("td", {class: "num"}), ecart = h("p", {class: "note"});
   const reste = () => Math.round((p.total - lignes.reduce((s, l) => s + (l.montant || 0), 0)) * 100) / 100;
-  const tauxTd = h("td", {class: "note"});
+  const resteCat = {categorie: op.categorie, sousCategorie: op.sousCategorie};
+  const resteSel = selectionCategorie(op.categorie, op.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (v.categorie) Object.assign(resteCat, v); }});
+  const tauxNote = h("div", {class: "note"}), tauxTd = h("td", null, resteSel, tauxNote);
   const majReste = () => { const r = reste(); resteTd.textContent = euros(r); resteTd.className = "num" + (r < -0.004 ? " neg" : "");
-    const tr = texteTauxDuReste(tauxDuReste(lignes, p.recap)); tauxTd.textContent = categorieComplete(op) + (tr ? " · dont " + tr : "");
-    ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " (remise non lue, ou montant mal lu) : l'écart est déduit de " + categorieComplete(op) + ". Corrigez un montant s'il est mal lu (0 pour écarter une ligne)." : ""; };
+    const tr = texteTauxDuReste(tauxDuReste(lignes, p.recap)); tauxNote.textContent = tr ? "dont " + tr : "";
+    ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " (remise non lue, ou montant mal lu) : l'écart est déduit de la catégorie choisie pour le reste. Corrigez un montant s'il est mal lu (0 pour écarter une ligne)." : ""; };
   for (const l of lignes){
     const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
     // Montant modifiable : un chiffre mal lu (« 6,46 » pour 0,46) se corrige ici
@@ -5014,10 +5017,10 @@ async function ventilerDepuisTicket(op){
   const ok = await dialogue({titre: "Ventiler depuis le ticket", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
     {libelle: "Ventiler", classe: "primaire", action: () => {
       // Refusé seulement si l'écart dépasse ce qui reste dans la catégorie de l'opération (une part deviendrait un crédit)
-      if (partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste()).some(x => x.montant > 0.004)){ message("Les lignes dépassent trop le total : corrigez un montant mal lu.", true); return false; }
+      if (partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste(), resteCat).some(x => x.montant > 0.004)){ message("Les lignes dépassent trop le total : corrigez un montant mal lu.", true); return false; }
       return true; }}]});
   if (!ok) return;
-  const parts = partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste());
+  const parts = partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste(), resteCat);
   for (const x of parts) ajouterCategorieSilencieuse(x.categorie, x.sousCategorie);
   op.ventilation = parts.length > 1 ? parts : undefined;
   if (!op.ventilation){ delete op.ventilation; Object.assign(op, {categorie: parts[0].categorie, sousCategorie: parts[0].sousCategorie}); }
@@ -10839,6 +10842,9 @@ async function autotest(){
           v("ticket : remise non lue déduite de la catégorie de l'opération, total exact",
             [prr.reste, pr2.find(x => x.sousCategorie === "Courses")?.montant, Math.round(pr2.reduce((s, x) => s + x.montant, 0) * 100) / 100, pr2.some(x => x.montant > 0)],
             [-1.1, -0.95, -11, false]);
+          // Reste classé ailleurs que dans la catégorie de l'opération (article dont le montant est perdu)
+          const prc = partsDepuisLignes({montant: -9, categorie: "Alimentation", sousCategorie: "Courses"}, [{libelle: "PAIN", montant: 3, categorie: "Alimentation", sousCategorie: "Boulangerie"}], 6, {categorie: "Alimentation", sousCategorie: "Fruits"});
+          v("ticket : catégorie du reste choisie", prc.map(x => x.sousCategorie + "=" + x.montant).join(" "), "Boulangerie=-3 Fruits=-6");
         }
         {
           const bl = {lignes: [{categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", annuel: 1200, repartition: {Ville: 0.5, Campagne: 0.5}, logement: true}]};
