@@ -593,6 +593,22 @@ async function autotest(){
             ["Fruits et légumes | Boulangerie, pâtisserie, confiserie | Boucherie, charcuterie, volaille | Fromages et crèmerie | Fleurs et plantes", 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
           const ps = propositionTicket({montant: -10.02, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: "MONTANT DU 10,02 EUR\nRECAPITULATIF TVA\nA 5,50% 6,28 0,35 6,63\nB 20,00% 2,83 0,56 3,39\nTOTAL"});
           v("ticket sans lignes lues : la part hors 5,5 % est proposée à préciser", [ps.lignes.length, ps.lignes[0]?.montant, ps.reste], [1, 3.39, 6.63]);
+          // Hypermarché (« TVA HT TVA Net Brut », HT mal lu) et supérette (« Taux-T-Tot HT », codes T1/T2 avant le prix)
+          const hyper = "*BEURRE MOULE DOUX 6,29\nxCRACKERS BIO 3,07\nLPM DCHE AMANDE DOU.. 2,69\nTotal 12,05 €\nTVAHT TVA Net Brut\n5,50 0,49 8,871 9,36\n20,00 0,45 2,2 2,69\nBrut 0,94 11,11 12,05\nRecu CARTE BANCAIRE 12,05";
+          const supe = "KLEENEX MOUCH. T2 2.95Eur\nBEURRE PAYS.BR T1 7.10Eur\nCUBE COLLE\nT2 2.05Eur\nTOTAL A PAYER 12.10Eur\n-Taux-T-Tot.HT-Tot.TVA-Tot.TTC+\n5,5% | 6.73| 0.37| 7.10|\n20% | 4.17| 0.83] 5,00|\nCUMULEZ DES EUROS";
+          const ph = propositionTicket({montant: -12.05, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: hyper});
+          const pq = propositionTicket({montant: -12.1, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: supe});
+          v("ticket : hypermarché et supérette (récapitulatif, codes T1/T2, libellé sur la ligne précédente)",
+            [ph.recap.map(x => x.taux + "=" + x.ttc).join(" "), ph.lignes.map(l => l.libelle.slice(0, 12) + ">" + l.sousCategorie.split(",")[0]).join(" | "),
+             pq.recap.map(x => x.taux + "=" + x.ttc).join(" "), pq.lignes.map(l => l.libelle + "[" + l.code + "]").join(" | "), pq.reste],
+            ["5.5=9.36 20=2.69", "BEURRE MOULE>Fromages et crèmerie | CRACKERS BIO>Courses | LPM DCHE AMA>Droguerie", "5.5=7.1 20=5", "KLEENEX MOUCH.[2] | BEURRE PAYS.BR[1] | CUBE COLLE[2]", 0]);
+          // Remise non lue : les lignes dépassent le total, l'écart est déduit de la catégorie de l'opération
+          const opr = {montant: -11, categorie: "Alimentation", sousCategorie: "Courses", lieu: ""};
+          const prr = propositionTicket(opr, {texteOCR: supe});
+          const pr2 = partsDepuisLignes(opr, prr.lignes, prr.reste);
+          v("ticket : remise non lue déduite de la catégorie de l'opération, total exact",
+            [prr.reste, pr2.find(x => x.sousCategorie === "Courses")?.montant, Math.round(pr2.reduce((s, x) => s + x.montant, 0) * 100) / 100, pr2.some(x => x.montant > 0)],
+            [-1.1, -0.95, -11, false]);
         }
         {
           const bl = {lignes: [{categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", annuel: 1200, repartition: {Ville: 0.5, Campagne: 0.5}, logement: true}]};

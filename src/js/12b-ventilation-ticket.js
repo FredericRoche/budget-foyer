@@ -12,18 +12,18 @@
    de TVA à défaut, et le reste non lu toujours dans la catégorie de l'opération pour que le total tombe juste. */
 
 /* ---------- Lexique par défaut ----------
-   Motifs sur le libellé normalisé (majuscules, sans accents). Ordre : du plus spécifique au plus général (la
+   Motifs sur le libellé normalisé (majuscules, sans accents). Ordre : du plus spécifique au plus général (la crèmerie avant la poissonnerie pour « beurre moulé », la
    confiserie avant le chocolat d'un biscuit, la crème de douche avant la crème fraîche). Les catégories visées
    qui n'existent pas encore dans le livre sont créées à l'enregistrement de la ventilation. */
 const LEXIQUE_TICKETS = [
-  [/\b(SHAMP|DOUCHE|DCHE|GEL DOUCHE|SAVON|DENTIF|PARODONT|BROSSE A DENT|DEODO|PROTEGE|SERV(IETTE)? HYG|TAMPON|COTON|MOUCHOIR|PAPIER TOIL|ESSUIE|LESSIVE|ADOUCISS|LIQ(UIDE)? VAISS|PASTILLE LAVE|EPONGE|JAVEL|NETTOY|SAC POUB|ALUMIN|FILM ETIR|RASOIR|COSMET|SPONTEX|ALLUM|PAPIER SULF|CEZAP|DECAP|CALGON|SOPALIN|ANTI.?CALC|DESTOP|AJAX|MIR|PAIC|SUN|FINISH)/, "Maison", "Droguerie, hygiène et entretien"],
+  [/\b(SHAMP|DOUCHE|DCHE|GEL DOUCHE|SAVON|DENTIF|PARODONT|BROSSE A DENT|DEODO|PROTEGE|SERV(IETTE)? HYG|TAMPON|COTON|MOUCHOIR|PAPIER TOIL|ESSUIE|LESSIVE|ADOUCISS|LIQ(UIDE)? VAISS|PASTILLE LAVE|EPONGE|JAVEL|NETTOY|SAC POUB|ALUMIN|FILM ETIR|RASOIR|COSMET|COLOGNE|PARFUM|MOUCH|KLEENEX|ESS.?TOUT|SPONTEX|ALLUM|PAPIER SULF|CEZAP|DECAP|CALGON|SOPALIN|ANTI.?CALC|DESTOP|AJAX|MIR\b|PAIC|SUN\b|FINISH)/, "Maison", "Droguerie, hygiène et entretien"],
   [/\b(CHRYSANTH|FLEUR|BOUQUET|PLANTE|ROSIER|TERREAU|ENGRAIS|BULBE|SEMENCE)/, "Maison", "Fleurs et plantes"],
   [/\b(VIN|VINS|CHAMPAGNE|CLAIRETTE|CREMANT|BIERE|CIDRE|WHISKY|RHUM|VODKA|PASTIS|PORTO|COGNAC|ARMAGNAC|LIQUEUR|AOP ROUGE|AOP BLANC)\b/, "Alimentation", "Vins et spiritueux"],
   [/\b(HARIBO|BONBON|CONFISERIE|NOUGAT|FREEDENT|FREED|CHEWING|SUCETTE|CARAMEL|GUIMAUVE|DRAGEE|CHOCOLAT NOIR|TABLETTE)/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
   [/\b(PAIN|BAGUETTE|CROISSANT|BRIOCHE|VIENNOIS|FOURNIL|TARTE|GATEAU|FOUGASSE|CHOUQUETTE|ECLAIR|FLAN)\b/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
+  [/\b(FROMAGE|COMTE|EMMENTAL|BRIE|CAMEMBERT|CHEVRE|ROQUEFORT|MOZZA|MOZ7|PARMESAN|PARMIG|RACLETTE|REBLOCHON|TOMME|BLEU|FETA|RICOTTA|MASCARPONE|BEURRE|CREME|LAIT|YAOURT|YOG|FAISSELLE|FROMAGE BLANC|SKYR|OEUF|ŒUF|OEUFS|DANONE)/, "Alimentation", "Fromages et crèmerie"],
   [/\b(SAUMON|CABILLAUD|THON|CREVETTE|MOULE|HUITRE|POISSON|SURIMI|SARDINE|MAQUEREAU|DORADE|COLIN|MERLU|TRUITE|CALAMAR|SEICHE|ANCHOIS)/, "Alimentation", "Poissonnerie"],
   [/\b(POITRIN|JAMBON|SAUCISS|SAUCISSON|BOEUF|BŒUF|VEAU|AGNEAU|PORC|POULET|VOLAILLE|DINDE|CANARD|LAPIN|ABATS|STEAK|BIFTECK|BOVIN|ROTI|CERVEL|LARDON|CHARCUT|TERRINE|RILLETTE|MERGUEZ|CHIPOLATA|ESCALOPE|FILET MIGNON|BLANC DE POULET|HACHE|BAVETTE|ENTRECOTE|GIGOT|PINTADE|CAILLE|FOIE)/, "Alimentation", "Boucherie, charcuterie, volaille"],
-  [/\b(FROMAGE|COMTE|EMMENTAL|BRIE|CAMEMBERT|CHEVRE|ROQUEFORT|MOZZA|MOZ7|PARMESAN|PARMIG|RACLETTE|REBLOCHON|TOMME|BLEU|FETA|RICOTTA|MASCARPONE|BEURRE|CREME|LAIT|YAOURT|YOG|FAISSELLE|FROMAGE BLANC|SKYR|OEUF|ŒUF|OEUFS|DANONE)/, "Alimentation", "Fromages et crèmerie"],
   [/\b(POIRE|POMME|CITRON|POIREAU|PANAIS|EPINARD|AVOCAT|CAROTTE|HARICOT VERT|SALADE|LAITUE|MACHE|ROQUETTE|TOMATE|COURGETTE|AUBERGINE|POIVRON|OIGNON|ECHALOTE|AIL|BANANE|ORANGE|CLEMENTINE|MANDARINE|KIWI|RAISIN|FRAISE|FRAMBOISE|MYRTILLE|ABRICOT|PECHE|PRUNE|CERISE|MELON|PASTEQUE|ANANAS|MANGUE|CHAMPIGNON|CHANTERELLE|GIROLLE|CEPE|POTIRON|COURGE|POTIMARRON|BUTTERNUT|CELERI|FENOUIL|CHOU|BROCOLI|NAVET|BETTERAVE|RADIS|ENDIVE|ARTICHAUT|ASPERGE|CONCOMBRE|PATATE|POMME DE TERRE|PDT|HERBES|PERSIL|CIBOULETTE|BASILIC|CORIANDRE|MENTHE FRAICHE|GINGEMBRE|NOIX|NOISETTE|CHATAIGNE|MARRON)/, "Alimentation", "Fruits et légumes"],
 ];
 // Mots qui annulent une correspondance trop large (« crème de douche » n'est pas de la crème, « pomme dauphine »
@@ -50,7 +50,7 @@ function categorieArticle(libelle){
 /* ---------- Lecture du ticket ---------- */
 const RE_MONTANT_TICKET = /(\d{1,4})[,.](\d{2})(?!\d)/g;
 const montantsLigne = l => [...reparerMontantsOcr(l).matchAll(RE_MONTANT_TICKET)].map(m => +(m[1] + "." + m[2]));
-const LIGNE_HORS_ARTICLE = /TOTAL|MONTANT|TVA|IVA|ELIGIBLE|RENDRE|ESPECE|AMERICAN|EXPRESS|\bCB\b|CARTE|PAYE|BASE|TAUX|NB ARTICLES|NOMBRE D|ARTICLES VENDUS|SOUS.?TOTAL|REMISE|AVANTAGE|FIDELITE|CAGNOTTE|TICKET|CAISSE|CAISSIER|CLIENT|MERCI|SIRET|\bTEL\b|OUVERTURE|LUNDI|DIMANCHE|DEBIT|RECAP|CODE|HT\b|TTC/;
+const LIGNE_HORS_ARTICLE = /TOTAL|BLEUES|A PAYER|^\W*BRUT\b|^\W*NET\b|RECU|PAIEMENT|MONTANT|TVA|IVA|ELIGIBLE|RENDRE|ESPECE|AMERICAN|EXPRESS|\bCB\b|CARTE|PAYE|BASE|TAUX|NB ARTICLES|NOMBRE D|ARTICLES VENDUS|SOUS.?TOTAL|REMISE|AVANTAGE|FIDELITE|CAGNOTTE|TICKET|CAISSE|CAISSIER|CLIENT|MERCI|SIRET|\bTEL\b|OUVERTURE|LUNDI|DIMANCHE|DEBIT|RECAP|CODE|HT\b|TTC/;
 
 /* Lignes d'articles : « LIBELLÉ … 1,77 EUR A » (code de TVA en lettre) ou « LIBELLÉ PU qté 4,11 (3) » (code
    entre parenthèses). Le montant de la ligne est le dernier de la ligne. Une ligne sans libellé (« 6 X 0,74 EUR
@@ -61,10 +61,10 @@ function lignesArticles(texte){
   for (const brut of lignes){
     const N = norm(brut).toUpperCase();
     if (LIGNE_HORS_ARTICLE.test(N)){ libelleEnAttente = ""; continue; }
-    const code = (brut.match(/(?:EUR|€|\d)\s*[|]?\s*([ABCDÀ])\s*$/i) || [])[1] || (brut.match(/\(\s*([0-9])\s*\)\s*$/) || [])[1] || "";
+    const code = (brut.match(/(?:EUR|€|\d)\s*[|]?\s*([ABCDÀ])\s*$/i) || [])[1] || (brut.match(/\(\s*([0-9])\s*\)\s*$/) || [])[1] || (brut.match(/\b[TR]([1-4])\s+\d/) || [])[1] || "";
     const m = montantsLigne(brut.replace(/\(\s*[0-9]\s*\)\s*$/, ""));
     const debutChiffres = brut.search(/\s\d|^\d/);
-    let libelle = (debutChiffres < 0 ? brut : brut.slice(0, debutChiffres)).replace(/^ART#.*$/i, "").replace(/[^\p{L}\d ' .\-\/]/gu, " ").replace(/\s+/g, " ").trim();
+    let libelle = (debutChiffres < 0 ? brut : brut.slice(0, debutChiffres)).replace(/\s+[TR][1-4]?\s*$/, "").replace(/^[*x](?=[A-Z])/, "").replace(/^ART#.*$/i, "").replace(/[^\p{L}\d ' .\-\/]/gu, " ").replace(/\s+/g, " ").trim();
     if (!m.length){
       // Ligne de texte seule : libellé d'un article dont le prix suit, ou complément (« FRANCE », « MAP/BIO »)
       if (/[A-Za-z]{3}/.test(brut) && !/^ART#/i.test(brut) && !/^\d{8,}$/.test(brut.replace(/\s/g, ""))) libelleEnAttente = libelle;
@@ -87,7 +87,7 @@ function lignesArticles(texte){
 const TAUX_TVA = [20, 10, 5.5, 2.1];
 function lireLigneRecap(l){
   const N = norm(l).toUpperCase();
-  const jeton = N.replace(/O/g, "0").match(/(?:^|[\s(A-Z])(5[,.]?50?|10[,.]?0?0?|20[,.]?0?0?|2[,.]10?|0[,.]00)\s*[%X4]/) || N.match(/^\W*[A-D]?\W*(5[,.]50|20[,.]00|10[,.]00|2[,.]10)/);
+  const jeton = N.replace(/O/g, "0").match(/(?:^|[\s(A-Z])(5[,.]?50?|10[,.]?0?0?|20[,.]?0?0?|2[,.]10?|0[,.]00)\s*[%X4]/) || N.match(/^\W*[A-D]?\W*(5[,.]50|20[,.]00|10[,.]00|2[,.]10)\b/);
   let taux = null;
   if (jeton){ const s = jeton[1].replace(",", "."); taux = s.startsWith("5") ? 5.5 : s.startsWith("10") ? 10 : s.startsWith("20") ? 20 : s.startsWith("2.1") ? 2.1 : 0; }
   // Le taux imprimé (« 5,50 % », « 20,00 ») n'est pas un montant : retiré des candidats
@@ -96,30 +96,34 @@ function lireLigneRecap(l){
   const entiers = [...reste.matchAll(/(?<![\d,.])(\d{3,5})(?![\d,.])/g)].map(x => +x[1] / 100);
   const cands = [...m, ...entiers];
   const pres = (a, b) => Math.abs(a - b) <= 0.015;
-  for (const t of taux != null ? [taux, ...TAUX_TVA.filter(x => x !== taux)] : TAUX_TVA){
-    for (const ht of cands){
-      if (!(ht > 0)) continue;
-      const tva = Math.round(ht * t) / 100;
-      const xTva = tva >= 0.05 ? cands.find(x => x !== ht && pres(x, tva)) : undefined;
-      if (xTva !== undefined){
-        const ttc = Math.round((ht + xTva) * 100) / 100;
-        return {taux: t, ttc: cands.find(x => pres(x, ttc)) ?? ttc, sur: true};
-      }
-      const xTtc = cands.find(x => x > ht && pres(x, ht * (1 + t / 100)));
-      if (xTtc !== undefined) return {taux: t, ttc: xTtc, sur: true};
-    }
+  // Trois épreuves, de la plus sûre à la moins sûre, chacune sur tous les taux avant de passer à la suivante
+  // (29/11/2026 : un « 299 » parasite pris pour une TVA à 20 % donnait un faux taux à une ligne à 5,5 %)
+  const ordre = taux != null ? [taux, ...TAUX_TVA.filter(x => x !== taux)] : TAUX_TVA;
+  for (const t of ordre) for (const ht of cands){      // HT et TVA imprimés
+    if (!(ht > 0)) continue;
+    const tva = Math.round(ht * t) / 100;
+    const xTva = tva >= 0.05 ? cands.find(x => x !== ht && pres(x, tva)) : undefined;
+    if (xTva !== undefined){ const ttc = Math.round((ht + xTva) * 100) / 100; return {taux: t, ttc: cands.find(x => pres(x, ttc)) ?? ttc, sur: true}; }
+  }
+  for (const t of ordre) for (const ht of cands){      // HT et TTC imprimés
+    const xTtc = ht > 0 ? cands.find(x => x > ht && pres(x, ht * (1 + t / 100))) : undefined;
+    if (xTtc !== undefined) return {taux: t, ttc: xTtc, sur: true};
+  }
+  for (const t of ordre) for (const ttc of m){          // TVA et TTC imprimés (HT illisible), montants à virgule seulement
+    const tvaDuTtc = Math.round(ttc * t / (100 + t) * 100) / 100;
+    if (tvaDuTtc >= 0.05 && m.some(x => x < ttc && pres(x, tvaDuTtc))) return {taux: t, ttc, sur: true};
   }
   if (m.length >= 2 && pres(m[m.length - 1], m[m.length - 2])) return {taux: 0, ttc: m[m.length - 1], sur: true};
   return {taux, ttc: m.length ? m[m.length - 1] : null, sur: false};
 }
 function recapitulatifTva(texte, total){
   const lignes = String(texte || "").split(/\r?\n/);
-  const i0 = lignes.findIndex(l => /R[EÉ]CAP|TAUX|CODE ?[TI]VA|COCE ?TVA/i.test(norm(l)));
+  const i0 = lignes.findIndex(l => /R[EÉ]CAP|TAUX|CODE ?[TI]VA|COCE ?TVA|NET.{0,8}BRUT|TOT\.? ?HT|TOT\.? ?TTC/i.test(norm(l)));
   if (i0 < 0) return [];
   const r = [];
   for (const l of lignes.slice(i0 + 1, i0 + 9)){
     const N = norm(l).toUpperCase();
-    if (/T0TAL|TOTAL|OTAL TVA|^TOTAT/.test(N)) break;
+    if (/T0TAL|TOTAL|OTAL TVA|^TOTAT|^\W*BRUT\b|^\W*RECU\b/.test(N)) break;
     if (!/\d/.test(l)) continue;
     const x = lireLigneRecap(l);
     if (x.ttc == null && x.taux == null) continue;
@@ -150,7 +154,7 @@ function propositionTicket(op, j){
   const recap = recapitulatifTva(texte, total);
   const somme = Math.round(articles.reduce((s, a) => s + a.montant, 0) * 100) / 100;
   let avertissement = "";
-  if (somme > total + 0.01) avertissement = "Lignes lues (" + euros(somme) + ") supérieures au total (" + euros(total) + ") : un montant est mal lu, corrigez-le.";
+  if (somme > total + 0.01) avertissement = "Lignes lues : " + euros(somme) + " pour un total de " + euros(total) + ".";
   const base = {categorie: op.categorie, sousCategorie: op.sousCategorie};
   const lignes = articles.map(a => Object.assign({}, a, categorieArticle(a.libelle) || Object.assign({source: ""}, base)));
   const lu = Math.round(lignes.reduce((s, a) => s + a.montant, 0) * 100) / 100;
@@ -174,7 +178,8 @@ function partsDepuisLignes(op, lignes, reste){
     const p = m.get(k); p.montant = Math.round((p.montant + montant) * 100) / 100; if (libelle) p.libelles.push(libelle);
   };
   for (const l of lignes) ajouter(l.categorie, l.sousCategorie, l.montant, l.libelle);
-  if (reste > 0.004) ajouter(op.categorie, op.sousCategorie, reste, "");
+  // Reste négatif : remise non lue (« total sans avantages ») ; déduit de la part de la catégorie de l'opération
+  if (Math.abs(reste) > 0.004) ajouter(op.categorie, op.sousCategorie, reste, "");
   const parts = [...m.values()].map(p => {
     const nx = p.libelles.map(x => x.toLowerCase()).join(", ");
     return {montant: -p.montant, categorie: p.categorie, sousCategorie: p.sousCategorie, lieu: p.lieu, nature: p.nature, natureExacte: nx.length > 120 ? nx.slice(0, 117) + "…" : nx};
@@ -218,7 +223,7 @@ async function ventilerDepuisTicket(op){
   const resteTd = h("td", {class: "num"}), ecart = h("p", {class: "note"});
   const reste = () => Math.round((p.total - lignes.reduce((s, l) => s + (l.montant || 0), 0)) * 100) / 100;
   const majReste = () => { const r = reste(); resteTd.textContent = euros(r); resteTd.className = "num" + (r < -0.004 ? " neg" : "");
-    ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " : corrigez le montant mal lu (0 pour écarter une ligne)." : ""; };
+    ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " (remise non lue, ou montant mal lu) : l'écart est déduit de " + categorieComplete(op) + ". Corrigez un montant s'il est mal lu (0 pour écarter une ligne)." : ""; };
   for (const l of lignes){
     const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
     // Montant modifiable : un chiffre mal lu (« 6,46 » pour 0,46) se corrige ici
@@ -229,7 +234,10 @@ async function ventilerDepuisTicket(op){
   majReste();
   corps.append(table, ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Rien n'est enregistré avant « Ventiler »."));
   const ok = await dialogue({titre: "Ventiler depuis le ticket", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
-    {libelle: "Ventiler", classe: "primaire", action: () => { if (reste() < -0.004){ message("Les lignes dépassent le total : corrigez un montant.", true); return false; } return true; }}]});
+    {libelle: "Ventiler", classe: "primaire", action: () => {
+      // Refusé seulement si l'écart dépasse ce qui reste dans la catégorie de l'opération (une part deviendrait un crédit)
+      if (partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste()).some(x => x.montant > 0.004)){ message("Les lignes dépassent trop le total : corrigez un montant mal lu.", true); return false; }
+      return true; }}]});
   if (!ok) return;
   const parts = partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste());
   for (const x of parts) ajouterCategorieSilencieuse(x.categorie, x.sousCategorie);
