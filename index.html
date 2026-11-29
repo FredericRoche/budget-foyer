@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-/2wZuk90YUpg4Rc5ksaHAYEJ4BfyHJcVArcHUvyws2o=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9bpwxBEw4QnenasZW7aHw9vZJprTok7Q8EPwyzmsuSE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1332";
+const VERSION_APP = "2026-11-29.1339";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4901,9 +4901,24 @@ function apprendreLexique(lignes){
   return n;
 }
 
+/* Le ticket détaillé se reconnaît à son contenu, pas à son type : deux lignes d'articles au moins, ou un
+   récapitulatif de TVA lisible. Une facturette de carte (montant seul) n'en a pas. */
+function texteDetaille(texte, total){
+  return lignesArticles(texte).length >= 2 || recapitulatifTva(texte, total).length >= 1;
+}
+/* Pièce à lire pour une opération. Ticket et facturette photographiés à part donnent deux pièces du même
+   montant : le ticket détaillé passe avant (29/11/2026 : la facturette était prise si elle venait en premier). */
 function ticketDeOperation(op){
+  const total = Math.abs(op.montant);
   const js = (op.justificatifs || []).map(id => obtenir("justificatifs", id)).filter(j => j && j.texteOCR);
-  return js.find(j => Math.abs((j.montant || 0) - Math.abs(op.montant)) < 0.015) || js[0] || null;
+  return js.find(j => texteDetaille(j.texteOCR, total)) || js.find(j => Math.abs((j.montant || 0) - total) < 0.015) || js[0] || null;
+}
+/* Filtre de l'écran Opérations : « ticket détaillé » (à ventiler ou déjà ventilé) */
+function etatTicket(op){
+  if (!(op.montant < 0) || !(op.justificatifs || []).length) return "";
+  const j = ticketDeOperation(op);
+  if (!j || !texteDetaille(j.texteOCR, Math.abs(op.montant))) return "";
+  return op.ventilation && op.ventilation.length ? "ventile" : "a_ventiler";
 }
 
 /* ---------- Dialogue ---------- */
@@ -6463,6 +6478,7 @@ function filtrerOperations(etat){
     if (etat.nonDebitees && (o.dateDebit || obtenir("comptes", o.compte)?.type !== "carte")) return false;
     if (etat.facture && o.facture !== etat.facture) return false;
     if (cat && !partsDe(o).some(p => p.categorie === cat && (!sous || p.sousCategorie === sous))) return false;
+    if (etat.ticket){ const e = etatTicket(o); if (etat.ticket === "detaille" ? !e : e !== etat.ticket) return false; }
     if (q){
       const c = o.commercant ? obtenir("commercants", o.commercant) : null;
       const t = norm([o.libelle, o.natureExacte, c?.nom, o.categorie, o.sousCategorie, euros(o.montant), String(Math.abs(o.montant)).replace(".", ","), o.lieu].join(" "));
@@ -6481,8 +6497,12 @@ declarerEcran("operations", {titre: "Opérations", rendre(c, etat){
   const moisListe = [...new Set(vivants("operations").map(o => o.date.slice(0, 7)))].sort().reverse();
   const mois = selection([["", "Toutes les dates"], ...moisListe.map(m => [m, moisFr(m)])], etat.mois || "", {onchange: e => { etat.mois = e.target.value; rafraichirEcran(); }});
   const cats = selection([["", "Toutes catégories"], ...listeCategories().map(([a, b]) => [a + "|" + b, a + " › " + b])], etat.categorie || "", {onchange: e => { etat.categorie = e.target.value; rafraichirEcran(); }});
+  // Tickets : ne garder que les achats dont le ticket détaillé (lignes ou récapitulatif de TVA) a été saisi,
+  // pas la seule facturette de carte (demande du 29/11/2026, pour ventiler depuis le ticket)
+  const tickets = selection([["", "Tous les justificatifs"], ["detaille", "Ticket détaillé"], ["a_ventiler", "Ticket détaillé, à ventiler"], ["ventile", "Ticket détaillé, ventilé"]],
+    etat.ticket || "", {onchange: e => { etat.ticket = e.target.value; rafraichirEcran(); }});
   c.appendChild(entete("Opérations", ops.length + " opération(s)" + (etat.facture ? " de la facture choisie" : "") + " · total " + euros(somme(ops, o => o.montant)),
-    [recherche, comptes, mois, cats, segments([[false, "Toutes"], [true, "Non encore débitées"]], !!etat.nonDebitees, v => { etat.nonDebitees = v; rafraichirEcran(); }),
+    [recherche, comptes, mois, cats, tickets, segments([[false, "Toutes"], [true, "Non encore débitées"]], !!etat.nonDebitees, v => { etat.nonDebitees = v; rafraichirEcran(); }),
       etat.facture ? h("button", {class: "discret", onclick: () => { etat.facture = null; rafraichirEcran(); }}, "Toutes les factures") : null,
       h("button", {class: "discret", onclick: () => nouvelleOperation()}, "Ajouter…"),
       h("button", {class: "discret", onclick: () => exporterOperations(ops)}, "Exporter en Excel")]));
@@ -10727,6 +10747,15 @@ async function autotest(){
             [ph.recap.map(x => x.taux + "=" + x.ttc).join(" "), ph.lignes.map(l => l.libelle.slice(0, 12) + ">" + l.sousCategorie.split(",")[0]).join(" | "),
              pq.recap.map(x => x.taux + "=" + x.ttc).join(" "), pq.lignes.map(l => l.libelle + "[" + l.code + "]").join(" | "), pq.reste],
             ["5.5=9.36 20=2.69", "BEURRE MOULE>Fromages et crèmerie | CRACKERS BIO>Courses | LPM DCHE AMA>Droguerie", "5.5=7.1 20=5", "KLEENEX MOUCH.[2] | BEURRE PAYS.BR[1] | CUBE COLLE[2]", 0]);
+          // Ticket et facturette photographiés à part : le ticket détaillé est choisi ; filtre « à ventiler »
+          const jf = enregistrer("justificatifs", {type: "facturette", date: "2027-02-10", montant: 12.1, texteOCR: "CARTE BANCAIRE\nSANS CONTACT\nMONTANT 12,10 EUR\nTICKET CLIENT"});
+          const jt = enregistrer("justificatifs", {type: "ticket", date: "2027-02-10", montant: 12.1, texteOCR: supe});
+          const ot = enregistrer("operations", {compte: "x", date: "2027-02-10", montant: -12.1, libelle: "ESSAI TICKET", categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante", justificatifs: [jf.id, jt.id]});
+          const of = enregistrer("operations", {compte: "x", date: "2027-02-11", montant: -12.1, libelle: "ESSAI FACTURETTE", categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante", justificatifs: [jf.id]});
+          const e1 = etatTicket(ot); ot.ventilation = [{montant: -12.1, categorie: "Alimentation", sousCategorie: "Courses"}, {montant: 0}];
+          v("ticket détaillé préféré à la facturette ; filtre à ventiler, ventilé, facturette seule exclue",
+            [ticketDeOperation(ot)?.id === jt.id, e1, etatTicket(ot), etatTicket(of)], [true, "a_ventiler", "ventile", ""]);
+          for (const x of [ot, of]) supprimer("operations", x.id); for (const x of [jf, jt]) supprimer("justificatifs", x.id);
           // Remise non lue : les lignes dépassent le total, l'écart est déduit de la catégorie de l'opération
           const opr = {montant: -11, categorie: "Alimentation", sousCategorie: "Courses", lieu: ""};
           const prr = propositionTicket(opr, {texteOCR: supe});

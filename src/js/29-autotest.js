@@ -602,6 +602,15 @@ async function autotest(){
             [ph.recap.map(x => x.taux + "=" + x.ttc).join(" "), ph.lignes.map(l => l.libelle.slice(0, 12) + ">" + l.sousCategorie.split(",")[0]).join(" | "),
              pq.recap.map(x => x.taux + "=" + x.ttc).join(" "), pq.lignes.map(l => l.libelle + "[" + l.code + "]").join(" | "), pq.reste],
             ["5.5=9.36 20=2.69", "BEURRE MOULE>Fromages et crèmerie | CRACKERS BIO>Courses | LPM DCHE AMA>Droguerie", "5.5=7.1 20=5", "KLEENEX MOUCH.[2] | BEURRE PAYS.BR[1] | CUBE COLLE[2]", 0]);
+          // Ticket et facturette photographiés à part : le ticket détaillé est choisi ; filtre « à ventiler »
+          const jf = enregistrer("justificatifs", {type: "facturette", date: "2027-02-10", montant: 12.1, texteOCR: "CARTE BANCAIRE\nSANS CONTACT\nMONTANT 12,10 EUR\nTICKET CLIENT"});
+          const jt = enregistrer("justificatifs", {type: "ticket", date: "2027-02-10", montant: 12.1, texteOCR: supe});
+          const ot = enregistrer("operations", {compte: "x", date: "2027-02-10", montant: -12.1, libelle: "ESSAI TICKET", categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante", justificatifs: [jf.id, jt.id]});
+          const of = enregistrer("operations", {compte: "x", date: "2027-02-11", montant: -12.1, libelle: "ESSAI FACTURETTE", categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante", justificatifs: [jf.id]});
+          const e1 = etatTicket(ot); ot.ventilation = [{montant: -12.1, categorie: "Alimentation", sousCategorie: "Courses"}, {montant: 0}];
+          v("ticket détaillé préféré à la facturette ; filtre à ventiler, ventilé, facturette seule exclue",
+            [ticketDeOperation(ot)?.id === jt.id, e1, etatTicket(ot), etatTicket(of)], [true, "a_ventiler", "ventile", ""]);
+          for (const x of [ot, of]) supprimer("operations", x.id); for (const x of [jf, jt]) supprimer("justificatifs", x.id);
           // Remise non lue : les lignes dépassent le total, l'écart est déduit de la catégorie de l'opération
           const opr = {montant: -11, categorie: "Alimentation", sousCategorie: "Courses", lieu: ""};
           const prr = propositionTicket(opr, {texteOCR: supe});

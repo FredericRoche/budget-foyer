@@ -202,9 +202,24 @@ function apprendreLexique(lignes){
   return n;
 }
 
+/* Le ticket détaillé se reconnaît à son contenu, pas à son type : deux lignes d'articles au moins, ou un
+   récapitulatif de TVA lisible. Une facturette de carte (montant seul) n'en a pas. */
+function texteDetaille(texte, total){
+  return lignesArticles(texte).length >= 2 || recapitulatifTva(texte, total).length >= 1;
+}
+/* Pièce à lire pour une opération. Ticket et facturette photographiés à part donnent deux pièces du même
+   montant : le ticket détaillé passe avant (29/11/2026 : la facturette était prise si elle venait en premier). */
 function ticketDeOperation(op){
+  const total = Math.abs(op.montant);
   const js = (op.justificatifs || []).map(id => obtenir("justificatifs", id)).filter(j => j && j.texteOCR);
-  return js.find(j => Math.abs((j.montant || 0) - Math.abs(op.montant)) < 0.015) || js[0] || null;
+  return js.find(j => texteDetaille(j.texteOCR, total)) || js.find(j => Math.abs((j.montant || 0) - total) < 0.015) || js[0] || null;
+}
+/* Filtre de l'écran Opérations : « ticket détaillé » (à ventiler ou déjà ventilé) */
+function etatTicket(op){
+  if (!(op.montant < 0) || !(op.justificatifs || []).length) return "";
+  const j = ticketDeOperation(op);
+  if (!j || !texteDetaille(j.texteOCR, Math.abs(op.montant))) return "";
+  return op.ventilation && op.ventilation.length ? "ventile" : "a_ventiler";
 }
 
 /* ---------- Dialogue ---------- */

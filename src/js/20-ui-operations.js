@@ -8,6 +8,7 @@ function filtrerOperations(etat){
     if (etat.nonDebitees && (o.dateDebit || obtenir("comptes", o.compte)?.type !== "carte")) return false;
     if (etat.facture && o.facture !== etat.facture) return false;
     if (cat && !partsDe(o).some(p => p.categorie === cat && (!sous || p.sousCategorie === sous))) return false;
+    if (etat.ticket){ const e = etatTicket(o); if (etat.ticket === "detaille" ? !e : e !== etat.ticket) return false; }
     if (q){
       const c = o.commercant ? obtenir("commercants", o.commercant) : null;
       const t = norm([o.libelle, o.natureExacte, c?.nom, o.categorie, o.sousCategorie, euros(o.montant), String(Math.abs(o.montant)).replace(".", ","), o.lieu].join(" "));
@@ -26,8 +27,12 @@ declarerEcran("operations", {titre: "Opérations", rendre(c, etat){
   const moisListe = [...new Set(vivants("operations").map(o => o.date.slice(0, 7)))].sort().reverse();
   const mois = selection([["", "Toutes les dates"], ...moisListe.map(m => [m, moisFr(m)])], etat.mois || "", {onchange: e => { etat.mois = e.target.value; rafraichirEcran(); }});
   const cats = selection([["", "Toutes catégories"], ...listeCategories().map(([a, b]) => [a + "|" + b, a + " › " + b])], etat.categorie || "", {onchange: e => { etat.categorie = e.target.value; rafraichirEcran(); }});
+  // Tickets : ne garder que les achats dont le ticket détaillé (lignes ou récapitulatif de TVA) a été saisi,
+  // pas la seule facturette de carte (demande du 29/11/2026, pour ventiler depuis le ticket)
+  const tickets = selection([["", "Tous les justificatifs"], ["detaille", "Ticket détaillé"], ["a_ventiler", "Ticket détaillé, à ventiler"], ["ventile", "Ticket détaillé, ventilé"]],
+    etat.ticket || "", {onchange: e => { etat.ticket = e.target.value; rafraichirEcran(); }});
   c.appendChild(entete("Opérations", ops.length + " opération(s)" + (etat.facture ? " de la facture choisie" : "") + " · total " + euros(somme(ops, o => o.montant)),
-    [recherche, comptes, mois, cats, segments([[false, "Toutes"], [true, "Non encore débitées"]], !!etat.nonDebitees, v => { etat.nonDebitees = v; rafraichirEcran(); }),
+    [recherche, comptes, mois, cats, tickets, segments([[false, "Toutes"], [true, "Non encore débitées"]], !!etat.nonDebitees, v => { etat.nonDebitees = v; rafraichirEcran(); }),
       etat.facture ? h("button", {class: "discret", onclick: () => { etat.facture = null; rafraichirEcran(); }}, "Toutes les factures") : null,
       h("button", {class: "discret", onclick: () => nouvelleOperation()}, "Ajouter…"),
       h("button", {class: "discret", onclick: () => exporterOperations(ops)}, "Exporter en Excel")]));
