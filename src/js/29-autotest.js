@@ -602,6 +602,12 @@ async function autotest(){
             [ph.recap.map(x => x.taux + "=" + x.ttc).join(" "), ph.lignes.map(l => l.libelle.slice(0, 12) + ">" + l.sousCategorie.split(",")[0]).join(" | "),
              pq.recap.map(x => x.taux + "=" + x.ttc).join(" "), pq.lignes.map(l => l.libelle + "[" + l.code + "]").join(" | "), pq.reste],
             ["5.5=9.36 20=2.69", "BEURRE MOULE>Fromages et crèmerie | CRACKERS BIO>Courses | LPM DCHE AMA>Droguerie", "5.5=7.1 20=5", "KLEENEX MOUCH.[2] | BEURRE PAYS.BR[1] | CUBE COLLE[2]", 0]);
+          // Débris d'un ticket réel : en-tête (téléphone), facturette accolée, texte après le récapitulatif, ligne
+          // commençant par un chiffre parasite, code de TVA mal lu (« FUR À »)
+          const deb = "tfl 4.75 40.62.45\nVIENNOIS CHOC 1,57 EUR A\n29 CALGON ANT.C 4E1 48 3,45 EUR B Ps\nITM PAIN BLE COMPLET 1,39 EUR À American Express\nCAFE GRAINS 2,74 FUR À\nRECAPITULATIF TVA\nA 5,50% 5,40 0,30 5,70\nB 20,00% 2,88 0,57 3,45\nOTAL TVA 8,28 0,87 9,15\nFAR a DE 13.26\nVer:8.6.8.2-993 - 1,1.12,1";
+          v("ticket : débris écartés (en-tête, facturette accolée, après le récapitulatif), libellé après un chiffre parasite",
+            lignesArticles(deb, 9.15).map(l => l.libelle + " " + l.montant + l.code).join(" | "),
+            "VIENNOIS CHOC 1.57A | CALGON ANT.C 3.45B | ITM PAIN BLE COMPLET 1.39A | CAFE GRAINS 2.74A");
           // Ticket et facturette photographiés à part : le ticket détaillé est choisi ; filtre « à ventiler »
           const jf = enregistrer("justificatifs", {type: "facturette", date: "2027-02-10", montant: 12.1, texteOCR: "CARTE BANCAIRE\nSANS CONTACT\nMONTANT 12,10 EUR\nTICKET CLIENT"});
           const jt = enregistrer("justificatifs", {type: "ticket", date: "2027-02-10", montant: 12.1, texteOCR: supe});

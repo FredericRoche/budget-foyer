@@ -48,23 +48,44 @@ function categorieArticle(libelle){
 }
 
 /* ---------- Lecture du ticket ---------- */
-const RE_MONTANT_TICKET = /(\d{1,4})[,.](\d{2})(?!\d)/g;
+const RE_MONTANT_TICKET = /(\d{1,4})[,.](\d{2})(?!\d|[.,]\d)/g;
 const montantsLigne = l => [...reparerMontantsOcr(l).matchAll(RE_MONTANT_TICKET)].map(m => +(m[1] + "." + m[2]));
-const LIGNE_HORS_ARTICLE = /TOTAL|BLEUES|A PAYER|^\W*BRUT\b|^\W*NET\b|RECU|PAIEMENT|MONTANT|TVA|IVA|ELIGIBLE|RENDRE|ESPECE|AMERICAN|EXPRESS|\bCB\b|CARTE|PAYE|BASE|TAUX|NB ARTICLES|NOMBRE D|ARTICLES VENDUS|SOUS.?TOTAL|REMISE|AVANTAGE|FIDELITE|CAGNOTTE|TICKET|CAISSE|CAISSIER|CLIENT|MERCI|SIRET|\bTEL\b|OUVERTURE|LUNDI|DIMANCHE|DEBIT|RECAP|CODE|HT\b|TTC/;
+const LIGNE_HORS_ARTICLE = /JANVIER|FEVRIER|MARS|AVRIL|\bMAI\b|JUIN|JUILLET|AOUT|SEPTEMBRE|OCTOBRE|NOVEMBRE|DECEMBRE|ACCUEILLI|VOUS AVEZ|VENTE\b|TOTAL|BLEUES|A PAYER|^\W*BRUT\b|^\W*NET\b|RECU|PAIEMENT|MONTANT|TVA|IVA|ELIGIBLE|RENDRE|ESPECE|AMERICAN|EXPRESS|\bCB\b|CARTE|PAYE|BASE|TAUX|NB ARTICLES|NOMBRE D|ARTICLES VENDUS|SOUS.?TOTAL|REMISE|AVANTAGE|FIDELITE|CAGNOTTE|TICKET|CAISSE|CAISSIER|CLIENT|MERCI|SIRET|\bTEL\b|OUVERTURE|LUNDI|DIMANCHE|DEBIT|RECAP|CODE|HT\b|TTC/;
 
-/* Lignes d'articles : « LIBELLÉ … 1,77 EUR A » (code de TVA en lettre) ou « LIBELLÉ PU qté 4,11 (3) » (code
-   entre parenthèses). Le montant de la ligne est le dernier de la ligne. Une ligne sans libellé (« 6 X 0,74 EUR
-   4,44 EUR A ») reprend celui de la ligne précédente restée sans montant. */
-function lignesArticles(texte){
+/* Lignes d'articles : « LIBELLÉ … 1,77 EUR A » (code de TVA en lettre), « LIBELLÉ PU qté 4,11 (3) » (code
+   entre parenthèses) ou « LIBELLÉ T1 4.20Eur ». Le montant de la ligne est le dernier de la ligne. Une ligne sans
+   libellé (« 6 X 0,74 EUR 4,44 EUR A ») reprend celui de la ligne précédente restée sans montant.
+   Corrections du 29/11/2026, sur un ticket réel :
+   - la lecture s'arrête au récapitulatif de TVA : ce qui suit (heure, n° de version « Ver 8.6.8.2 », bruit) n'est
+     pas un article ;
+   - une facturette photographiée à côté du ticket se lit sur les mêmes lignes (« PAIN 1,39 EUR À American
+     Express ») : la ligne est coupée après le code de TVA avant d'être jugée ;
+   - le libellé commence au premier mot d'au moins trois lettres (« 29 CALGON ANT.C 4E1 48 3,45 EUR B »). */
+const RE_COEUR_ARTICLE = /^(.*?\d{1,4}[,.]\d{2}\s*(?:EUR|FUR|LUR|£UR|€)\s*[|]?\s*[ABCDÀ]|.*?\d{1,4}[,.]\d{2}\s*\(\s*\d\s*\))(?=\W|$)/i;
+const RE_DEBUT_RECAP = /R[EÉ]CAP|CODE ?[TI]VA|COCE ?TVA|NET.{0,8}BRUT|TOT\.? ?HT|TOT\.? ?TTC|TVA\W{0,3}TAUX|TAUX\W{0,3}BASE/i;
+function libelleArticle(avantPrix){
+  const mots = avantPrix.replace(/[^\p{L}\d ' .\-\/*#]/gu, " ").split(/\s+/).filter(Boolean);
+  const i = mots.findIndex(m => (m.match(/\p{L}/gu) || []).length >= 3 && !/^(EUR|FUR|LUR|ART#?)$/i.test(m) && !/^ART#/i.test(m));
+  if (i < 0) return "";
+  const r = [];
+  for (const m of mots.slice(i)){ if (/^\d/.test(m) && r.length) break; r.push(m); }
+  return r.join(" ").replace(/\s+[TR][1-4]?$/, "").replace(/^[*x](?=[A-Z])/, "").replace(/^\*+/, "").trim();
+}
+function lignesArticles(texte, total){
   const lignes = String(texte || "").split(/\r?\n/).map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   const r = []; let libelleEnAttente = "";
-  for (const brut of lignes){
+  for (const brut0 of lignes){
+    if (RE_DEBUT_RECAP.test(norm(brut0))) break;
+    const coeur = brut0.match(RE_COEUR_ARTICLE);
+    const brut = coeur ? coeur[1] : brut0;
     const N = norm(brut).toUpperCase();
     if (LIGNE_HORS_ARTICLE.test(N)){ libelleEnAttente = ""; continue; }
-    const code = (brut.match(/(?:EUR|€|\d)\s*[|]?\s*([ABCDÀ])\s*$/i) || [])[1] || (brut.match(/\(\s*([0-9])\s*\)\s*$/) || [])[1] || (brut.match(/\b[TR]([1-4])\s+\d/) || [])[1] || "";
-    const m = montantsLigne(brut.replace(/\(\s*[0-9]\s*\)\s*$/, ""));
-    const debutChiffres = brut.search(/\s\d|^\d/);
-    let libelle = (debutChiffres < 0 ? brut : brut.slice(0, debutChiffres)).replace(/\s+[TR][1-4]?\s*$/, "").replace(/^[*x](?=[A-Z])/, "").replace(/^ART#.*$/i, "").replace(/[^\p{L}\d ' .\-\/]/gu, " ").replace(/\s+/g, " ").trim();
+    // Code de TVA, même mal lu : « EUR A », « FUR À », « (3) », « (3 », « {3) », « (34) »
+    const code = (brut.match(/(?:EUR|FUR|LUR|£UR|€|\d)\s*[|]?\s*([ABCDÀ])\s*$/i) || [])[1] || (brut.match(/[({]\s*([0-9])\s*\d?\s*[)}]?\s*$/) || [])[1] || (brut.match(/\b[TR]([1-4])\s+\d/) || [])[1] || "";
+    const sansCode = brut.replace(/[({]\s*[0-9]\s*\d?\s*[)}]?\s*$/, "");
+    const m = montantsLigne(sansCode);
+    const iPrix = sansCode.search(/\d{1,4}[,.]\d{2}(?!\d)/);
+    let libelle = libelleArticle(iPrix < 0 ? brut : sansCode.slice(0, iPrix));
     if (!m.length){
       // Ligne de texte seule : libellé d'un article dont le prix suit, ou complément (« FRANCE », « MAP/BIO »)
       if (/[A-Za-z]{3}/.test(brut) && !/^ART#/i.test(brut) && !/^\d{8,}$/.test(brut.replace(/\s/g, ""))) libelleEnAttente = libelle;
@@ -74,9 +95,15 @@ function lignesArticles(texte){
     libelleEnAttente = "";
     const montant = m[m.length - 1];
     if (!libelle || !(montant > 0) || montant >= 1000) continue;
-    r.push({libelle, montant, code: code.toUpperCase().replace("À", "A")});
+    r.push({libelle, montant, code: code.toUpperCase().replace("À", "A"), rang: r.length});
   }
-  return r;
+  // Débris : sur un ticket dont les articles portent un code de TVA, une ligne sans code avant le premier article
+  // codé est l'en-tête (téléphone, « Vente ») ; et une ligne du montant du ticket est celui d'une facturette accolée.
+  // Le code se perd souvent à la lecture : une ligne sans code après le premier article codé est gardée.
+  const codees = r.filter(x => x.code);
+  const premier = codees.length >= 2 ? codees[0].rang : -1;
+  return r.filter(x => !(premier >= 0 && !x.code && x.rang < premier) && !(total && r.length > 1 && Math.abs(x.montant - total) < 0.015))
+    .map(({rang, ...x}) => x);
 }
 
 /* Récapitulatif de TVA : une ligne par taux, au plus huit lignes après l'en-tête (« RÉCAPITULATIF », « TAUX »,
@@ -150,7 +177,7 @@ function recapitulatifTva(texte, total){
 function propositionTicket(op, j){
   const total = Math.round(Math.abs(op.montant) * 100) / 100;
   const texte = j?.texteOCR || "";
-  let articles = lignesArticles(texte);
+  let articles = lignesArticles(texte, total);
   const recap = recapitulatifTva(texte, total);
   const somme = Math.round(articles.reduce((s, a) => s + a.montant, 0) * 100) / 100;
   let avertissement = "";
@@ -205,7 +232,7 @@ function apprendreLexique(lignes){
 /* Le ticket détaillé se reconnaît à son contenu, pas à son type : deux lignes d'articles au moins, ou un
    récapitulatif de TVA lisible. Une facturette de carte (montant seul) n'en a pas. */
 function texteDetaille(texte, total){
-  return lignesArticles(texte).length >= 2 || recapitulatifTva(texte, total).length >= 1;
+  return lignesArticles(texte, total).length >= 2 || recapitulatifTva(texte, total).length >= 1;
 }
 /* Pièce à lire pour une opération. Ticket et facturette photographiés à part donnent deux pièces du même
    montant : le ticket détaillé passe avant (29/11/2026 : la facturette était prise si elle venait en premier). */
