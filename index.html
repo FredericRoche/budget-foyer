@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Oqa/HyPIXQ3i/ZlzXeiNfmyAZq/oza7h21OlzgfDKhU=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ORKMCVBO/ci2+DmsjGGN4xEai7vKXfySU2/gq4UimO4=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1453";
+const VERSION_APP = "2026-11-29.1458";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -985,7 +985,11 @@ function deplacerSousCategorie(cat, ancien, cible, nouveau){
     cats[cat] = cats[cat].filter(s => !meme(s));
     cats[cible] = [...new Set([...(cats[cible] || []), nouveau])];
   }
-  modifierParametres({categories: cats});
+  // Libellés appris sur les tickets (réglage lexiqueTickets) : ils suivent la sous-catégorie déplacée ou renommée
+  // (29/11/2026 : un renommage laissait l'ancien nom, recréé en double au ticket suivant)
+  const lex = Object.assign({}, LIVRE.parametres.lexiqueTickets || {});
+  for (const [k, v] of Object.entries(lex)) if (v === cat + "|" + String(ancien)) lex[k] = cible + "|" + nouveau;
+  modifierParametres({categories: cats, lexiqueTickets: lex});
   if (typeof invaliderIndex === "function") invaliderIndex();
   return n;
 }
@@ -4758,7 +4762,7 @@ function sousCategorieDuLivre(cat, sous){
 function categorieArticle(libelle){
   const cle = cleArticle(libelle); if (!cle) return null;
   const appris = (LIVRE?.parametres?.lexiqueTickets || {})[cle];
-  if (appris){ const [categorie, sousCategorie] = appris.split("|"); return {categorie, sousCategorie, source: "appris"}; }
+  if (appris){ const [categorie, sousCategorie] = appris.split("|"); return {categorie, sousCategorie: sousCategorieDuLivre(categorie, sousCategorie), source: "appris"}; }
   const t = " " + norm(libelle).toUpperCase().replace(/[^A-Z0-9Œ ]+/g, " ") + " ";
   for (const [re, categorie, sousCategorie] of LEXIQUE_TICKETS){
     if (!re.test(t)) continue;
@@ -10922,6 +10926,14 @@ async function autotest(){
             const r = categorieArticle("MOUTARDE FORTE")?.sousCategorie;
             LIVRE.parametres.categories["Alimentation"] = avant;
             v("ticket : le lexique suit le nom de sous-catégorie choisi par l'utilisateur", r, "Condiments, huile et vinaigre, sel, cornichons etc.");
+            // Renommage : les libellés appris suivent
+            ajouterCategorie("Rayon essai", "Crèmerie essai");
+            const lexAvant = LIVRE.parametres.lexiqueTickets;
+            LIVRE.parametres.lexiqueTickets = Object.assign({}, lexAvant || {}, {"YAOURT ESSAI": "Rayon essai|Crèmerie essai"});
+            renommerSousCategorie("Rayon essai", "Crèmerie essai", "Crèmerie et œufs essai");
+            const apres = LIVRE.parametres.lexiqueTickets["YAOURT ESSAI"], prop = categorieArticle("YAOURT ESSAI")?.sousCategorie;
+            LIVRE.parametres.lexiqueTickets = lexAvant; delete LIVRE.parametres.categories["Rayon essai"];
+            v("ticket : un renommage de sous-catégorie met à jour les libellés appris", [apres, prop], ["Rayon essai|Crèmerie et œufs essai", "Crèmerie et œufs essai"]);
           }
           // Arrondi solidaire : débit rond supérieur au ticket de moins d'un euro, total confirmé par le récapitulatif
           const tArr = "BEURRE PAYS.BR T1 7.10Eur\nKLEENEX MOUCH. T2 2.95Eur\nTOTAL A PAYER 10.05Eur\nTaux-T-Tot.HT-Tot.TVA-Tot.TTC+\n5,5% | 6.73| 0.37| 7.10|\n20% | 2.46| 0.49| 2.95|";

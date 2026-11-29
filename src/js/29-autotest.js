@@ -633,6 +633,14 @@ async function autotest(){
             const r = categorieArticle("MOUTARDE FORTE")?.sousCategorie;
             LIVRE.parametres.categories["Alimentation"] = avant;
             v("ticket : le lexique suit le nom de sous-catégorie choisi par l'utilisateur", r, "Condiments, huile et vinaigre, sel, cornichons etc.");
+            // Renommage : les libellés appris suivent
+            ajouterCategorie("Rayon essai", "Crèmerie essai");
+            const lexAvant = LIVRE.parametres.lexiqueTickets;
+            LIVRE.parametres.lexiqueTickets = Object.assign({}, lexAvant || {}, {"YAOURT ESSAI": "Rayon essai|Crèmerie essai"});
+            renommerSousCategorie("Rayon essai", "Crèmerie essai", "Crèmerie et œufs essai");
+            const apres = LIVRE.parametres.lexiqueTickets["YAOURT ESSAI"], prop = categorieArticle("YAOURT ESSAI")?.sousCategorie;
+            LIVRE.parametres.lexiqueTickets = lexAvant; delete LIVRE.parametres.categories["Rayon essai"];
+            v("ticket : un renommage de sous-catégorie met à jour les libellés appris", [apres, prop], ["Rayon essai|Crèmerie et œufs essai", "Crèmerie et œufs essai"]);
           }
           // Arrondi solidaire : débit rond supérieur au ticket de moins d'un euro, total confirmé par le récapitulatif
           const tArr = "BEURRE PAYS.BR T1 7.10Eur\nKLEENEX MOUCH. T2 2.95Eur\nTOTAL A PAYER 10.05Eur\nTaux-T-Tot.HT-Tot.TVA-Tot.TTC+\n5,5% | 6.73| 0.37| 7.10|\n20% | 2.46| 0.49| 2.95|";

@@ -59,7 +59,7 @@ function sousCategorieDuLivre(cat, sous){
 function categorieArticle(libelle){
   const cle = cleArticle(libelle); if (!cle) return null;
   const appris = (LIVRE?.parametres?.lexiqueTickets || {})[cle];
-  if (appris){ const [categorie, sousCategorie] = appris.split("|"); return {categorie, sousCategorie, source: "appris"}; }
+  if (appris){ const [categorie, sousCategorie] = appris.split("|"); return {categorie, sousCategorie: sousCategorieDuLivre(categorie, sousCategorie), source: "appris"}; }
   const t = " " + norm(libelle).toUpperCase().replace(/[^A-Z0-9Œ ]+/g, " ") + " ";
   for (const [re, categorie, sousCategorie] of LEXIQUE_TICKETS){
     if (!re.test(t)) continue;

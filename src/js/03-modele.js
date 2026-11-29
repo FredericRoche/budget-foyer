@@ -186,7 +186,11 @@ function deplacerSousCategorie(cat, ancien, cible, nouveau){
     cats[cat] = cats[cat].filter(s => !meme(s));
     cats[cible] = [...new Set([...(cats[cible] || []), nouveau])];
   }
-  modifierParametres({categories: cats});
+  // Libellés appris sur les tickets (réglage lexiqueTickets) : ils suivent la sous-catégorie déplacée ou renommée
+  // (29/11/2026 : un renommage laissait l'ancien nom, recréé en double au ticket suivant)
+  const lex = Object.assign({}, LIVRE.parametres.lexiqueTickets || {});
+  for (const [k, v] of Object.entries(lex)) if (v === cat + "|" + String(ancien)) lex[k] = cible + "|" + nouveau;
+  modifierParametres({categories: cats, lexiqueTickets: lex});
   if (typeof invaliderIndex === "function") invaliderIndex();
   return n;
 }
