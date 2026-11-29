@@ -559,6 +559,22 @@ async function autotest(){
           supprimer("operations", on.id);
         }
         {
+          // Export de pièces : fournisseur et période, noms parlants départagés, texte lu et pieces.json dans le zip
+          const fe = enregistrer("commercants", {nom: "Épicerie Essai", alias: [], stats: {}, natures: {}});
+          const ja = enregistrer("justificatifs", {type: "ticket", date: "2027-02-03", montant: 12.5, commercant: fe.id, texteOCR: "EPICERIE ESSAI\nTOTAL 12,50"});
+          const jb = enregistrer("justificatifs", {type: "ticket", date: "2027-02-03", montant: 12.5, commercant: fe.id, texteOCR: "EPICERIE ESSAI BIS"});
+          const jc = enregistrer("justificatifs", {type: "ticket", date: "2027-03-15", montant: 4, commercant: fe.id});
+          const sel = piecesAExporter(fe.id, "2027-02-01", "2027-02-28");
+          const r = await exporterPieces(fe.id, "2027-02-01", "2027-02-28", false);
+          const z = extraireZip(await r.zip.arrayBuffer()), noms = Object.keys(z.entrees);
+          const js = JSON.parse(await lireDuZip(z, "pieces.json"));
+          const t1 = await lireDuZip(z, noms[0]);
+          v("export de pièces : sélection, noms départagés, texte lu, pieces.json",
+            [sel.length, r.n, noms.length, noms[0].startsWith("2027-02-03 Épicerie Essai 12,50"), noms[1].endsWith("(2).txt"), t1.includes("--- Texte lu ---") && t1.includes("TOTAL 12,50"), js.pieces.length, js.genre],
+            [2, 2, 3, true, true, true, 2, "analyse_lecture"]);
+          for (const x of [ja, jb, jc]) supprimer("justificatifs", x.id); supprimer("commercants", fe.id);
+        }
+        {
           const bl = {lignes: [{categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", annuel: 1200, repartition: {Ville: 0.5, Campagne: 0.5}, logement: true}]};
           const o1 = enregistrer("operations", {compte: "x", date: "2027-03-05", montant: -100, libelle: "ESSAI ASSURANCE", categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", lieu: ""});
           const o2 = enregistrer("operations", {compte: "x", date: "2027-03-06", montant: -30, libelle: "ESSAI ASSURANCE 2", categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", lieu: "Ville"});

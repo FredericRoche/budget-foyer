@@ -20,7 +20,8 @@ declarerEcran("justificatifs", {titre: "Justificatifs", rendre(c, etat){
     [h("button", {onclick: async () => { const f = await choisirFichier("image/*,application/pdf", true); if (f?.length){ for (const x of f) await importerJustificatifPc(await lireFichier(x)); rafraichirEcran(); } }}, "Ajouter des tickets ou factures…"),
      h("button", {onclick: async () => { const nj = await creerJustificatif({type: "facture", date: aujourdhui(), montant: 0, origine: "pc", sansPiece: true}); etat.choisi = nj.id; message("Saisie sans pièce : complétez-la, puis « Enregistrer la saisie ». La pièce se joindra à réception."); rafraichirEcran(); }}, "Saisie sans pièce"),
      h("button", {class: "discret", onclick: () => { const n = rapprocherTout(); message(n + " rapprochement(s) fait(s) d'office ; ceux qui changeraient fournisseur ou catégorie sont proposés, à confirmer."); rafraichirEcran(); }}, "Relancer le rapprochement"),
-     h("button", {class: "discret", onclick: () => dialogueFiabiliteLecture()}, "Fiabilité de la lecture…")]));
+     h("button", {class: "discret", onclick: () => dialogueFiabiliteLecture()}, "Fiabilité de la lecture…"),
+     h("button", {class: "discret", onclick: () => dialogueExporterPieces()}, "Exporter des pièces…")]));
   const anomalies = anomaliesRapprochement(), raisonDe = new Map(anomalies.filter(a => a.j && a.genre !== "fournisseur non reconnu").map(a => [a.j.id, a.raison]));
   const depuis = debutAnomalies();
   const champDepuis = champDate({value: depuis, onchange: e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)){ modifierParametres({anomaliesDepuis: e.target.value}); rafraichirEcran(); } }});
@@ -364,4 +365,78 @@ async function exporterAnalyseLecture(r, avecPhotos){
   telecharger(new Blob([JSON.stringify({genre: "analyse_lecture", le: aujourdhui(), pieces}, null, 1)], {type: "application/json"}),
     "analyse-lecture-" + aujourdhui() + (avecPhotos ? "-photos" : "") + ".json");
   message("Fichier d'analyse téléchargé" + (avecPhotos ? " (" + pieces.filter(p => p.photo).length + " photo(s))." : "."));
+}
+
+/* ---------- Export de pièces en clair (demande du 29/11/2026) ----------
+   Les photos et textes lus sont chiffrés dans le livre : pour les montrer à un tiers ou caler la lecture des tickets
+   (ventilation depuis un ticket de supermarché), on choisit un fournisseur et une période, et l'on obtient un zip :
+   chaque pièce (photo ou PDF) et son texte lu côte à côte, sous un nom parlant, plus « pieces.json » qui reprend
+   le format du fichier d'analyse de lecture. Rien n'est chiffré dans ce zip ; le dialogue le dit. */
+function piecesAExporter(ficheId, debut, fin){
+  return vivants("justificatifs").filter(j => (!ficheId || j.commercant === ficheId) && j.date && (!debut || j.date >= debut) && (!fin || j.date <= fin))
+    .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.montant || 0) - (b.montant || 0));
+}
+const EXT_PIECE = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "application/pdf": "pdf"};
+/* Nom d'une pièce dans le zip : « 2026-11-21 Fournisseur 84,30 € » ; un suffixe départage deux pièces homonymes */
+function nomsPieces(js){
+  const vus = new Map();
+  return js.map(j => {
+    const fiche = j.commercant ? obtenir("commercants", j.commercant) : null;
+    const base = (j.date + " " + (fiche?.nom || j.commercantNom || "Sans fournisseur") + " " + nombre(j.montant || 0) + " €").replace(/[\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+    const n = (vus.get(base) || 0) + 1; vus.set(base, n);
+    return n > 1 ? base + " (" + n + ")" : base;
+  });
+}
+function texteDePiece(j){
+  const fiche = j.commercant ? obtenir("commercants", j.commercant) : null;
+  const op = vivants("operations").find(o => (o.justificatifs || []).includes(j.id));
+  const parts = op ? partsDe(op).map(p => "  " + euros(p.montant) + " · " + categorieComplete(p) + " · " + (p.nature || "")).join("\n") : "";
+  return ["Fournisseur : " + (fiche?.nom || j.commercantNom || "—"), "Date : " + dateFr(j.date), "Montant : " + euros(j.montant || 0),
+    "Type : " + (TYPES_JUSTIF[j.type] || j.type || ""), "Classement : " + categorieComplete(j),
+    op ? "Opération : " + dateFr(op.date) + " · " + op.libelle + " · " + euros(op.montant) + (op.ventilation ? "\nVentilation :\n" + parts : "") : "Opération : non rapprochée",
+    "", "--- Texte lu ---", j.texteOCR || "(aucun texte lu)"].join("\n");
+}
+async function exporterPieces(ficheId, debut, fin, avecPhotos){
+  const js = piecesAExporter(ficheId, debut, fin), noms = nomsPieces(js);
+  const entrees = [], liste = []; let photos = 0;
+  for (const [i, j] of js.entries()){
+    entrees.push({nom: noms[i] + ".txt", contenu: texteDePiece(j)});
+    let fichier = "";
+    if (avecPhotos && !j.sansPiece){
+      const p = await lirePiece(j.id).catch(() => null);
+      if (p){ fichier = noms[i] + "." + (EXT_PIECE[p.mime] || "bin"); entrees.push({nom: fichier, contenu: new Uint8Array(p.octets)}); photos++; }
+    }
+    const fiche = j.commercant ? obtenir("commercants", j.commercant) : null;
+    liste.push({id: j.id, date: j.date, origine: j.origine || "", type: j.type, texte: j.texteOCR || "", montantValide: j.montant,
+      fournisseurValide: fiche ? {nom: fiche.nom, alias: fiche.alias || []} : null, categorie: j.categorie || "", sousCategorie: j.sousCategorie || "", fichier});
+  }
+  entrees.push({nom: "pieces.json", contenu: JSON.stringify({genre: "analyse_lecture", le: aujourdhui(), debut, fin, pieces: liste}, null, 1)});
+  return {zip: zipSansCompression(entrees, "application/zip"), n: js.length, photos};
+}
+async function dialogueExporterPieces(){
+  const compte = new Map(); for (const j of vivants("justificatifs")) if (j.commercant) compte.set(j.commercant, (compte.get(j.commercant) || 0) + 1);
+  const fiches = [...compte].map(([id, n]) => [obtenir("commercants", id), n]).filter(([f]) => f).sort((a, b) => a[0].nom.localeCompare(b[0].nom, "fr"));
+  const four = selection([["", "Tous les fournisseurs"], ...fiches.map(([f, n]) => [f.id, f.nom + " (" + n + ")"])], "");
+  const auj = aujourdhui();
+  const du = champDate({value: auj.slice(0, 4) + "-01-01"}), au = champDate({value: auj});
+  const photos = h("input", {type: "checkbox", checked: true});
+  const compteur = h("p", {class: "note"});
+  const maj = () => { const n = piecesAExporter(four.value, du.value, au.value).length; compteur.textContent = n + " pièce(s) dans la sélection."; };
+  for (const x of [four, du, au]) x.addEventListener("change", maj);
+  for (const x of [du, au]) x.addEventListener("blur", maj);
+  maj();
+  const ok = await dialogue({titre: "Exporter des pièces", corps: h("div", null,
+      champ("Fournisseur", four), champ("Du", du), champ("Au", au), h("label", null, photos, " avec les photos et PDF"), compteur,
+      h("p", {class: "note"}, "Un zip : chaque pièce et son texte lu, sous un nom « date fournisseur montant ». Attention : ce fichier n'est pas chiffré.")),
+    actions: [{libelle: "Annuler", classe: "discret", valeur: false}, {libelle: "Exporter", classe: "primaire", action: () => {
+      if (!du.value || !au.value){ message("Indiquez les deux dates (jj/mm/aaaa).", true); return false; }
+      if (!piecesAExporter(four.value, du.value, au.value).length){ message("Aucune pièce dans cette sélection.", true); return false; }
+      return true;
+    }}]});
+  if (!ok) return;
+  const fiche = four.value ? obtenir("commercants", four.value) : null;
+  const r = await exporterPieces(four.value, du.value, au.value, photos.checked);
+  const j = aujourdhui();
+  telecharger(r.zip, (j.slice(0, 4) + " Budget du foyer - Pièces " + (fiche ? fiche.nom : "tous fournisseurs") + " du " + dateFr(du.value) + " au " + dateFr(au.value) + " - " + j.slice(8, 10) + "-" + j.slice(5, 7)).replace(/[\/:*?"<>|]+/g, "-") + ".zip");
+  message(r.n + " pièce(s) exportée(s)" + (photos.checked ? ", dont " + r.photos + " avec photo ou PDF." : ", textes seuls."));
 }
