@@ -622,6 +622,13 @@ async function autotest(){
             LIVRE.parametres.categories["Alimentation"] = avant;
             v("ticket : le lexique suit le nom de sous-catégorie choisi par l'utilisateur", r, "Condiments, huile et vinaigre, sel, cornichons etc.");
           }
+          // Arrondi solidaire : débit rond supérieur au ticket de moins d'un euro, total confirmé par le récapitulatif
+          const tArr = "BEURRE PAYS.BR T1 7.10Eur\nKLEENEX MOUCH. T2 2.95Eur\nTOTAL A PAYER 10.05Eur\nTaux-T-Tot.HT-Tot.TVA-Tot.TTC+\n5,5% | 6.73| 0.37| 7.10|\n20% | 2.46| 0.49| 2.95|";
+          const pa = propositionTicket({montant: -11, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: tArr});
+          const pb = propositionTicket({montant: -10.05, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: tArr});
+          v("ticket : arrondi solidaire proposé en don, total exact ; rien sans écart",
+            [pa.lignes.filter(l => l.source === "arrondi").map(l => l.categorie + "=" + l.montant).join(), pa.reste, pa.recap.length, pb.lignes.some(l => l.source === "arrondi"), categorieArticle("ARRONDI SOLIDAIRE")?.categorie],
+            ["Dons=0.95", 0, 2, false, "Dons"]);
           // Taux du reste non lu : codes A/B rapprochés du récapitulatif ; rien si une ligne n'a pas de code
           const lr = [{montant: 1.57, code: "A"}, {montant: 3.49, code: "A"}, {montant: 3.45, code: "B"}, {montant: 3.36, code: "A"}, {montant: 1.39, code: "A"}];
           const rc = [{taux: 5.5, ttc: 9.81}, {taux: 20, ttc: 9.45}];

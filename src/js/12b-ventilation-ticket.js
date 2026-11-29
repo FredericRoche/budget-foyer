@@ -16,6 +16,7 @@
    confiserie avant le chocolat d'un biscuit, la crème de douche avant la crème fraîche). Les catégories visées
    qui n'existent pas encore dans le livre sont créées à l'enregistrement de la ventilation. */
 const LEXIQUE_TICKETS = [
+  [/\b(ARRONDI|ARRONDI SOLIDAIRE|MICRODON|MICRO DON)\b/, "Dons", "Arrondi solidaire"],
   [/\b(SHAMP|DOUCHE|DCHE|GEL DOUCHE|SAVON|DENTIF|PARODONT|BROSSE A DENT|DEODO|PROTEGE|SERV(IETTE)? HYG|TAMPON|COTON|MOUCHOIR|PAPIER TOIL|ESSUIE|LESSIVE|ADOUCISS|LIQ(UIDE)? VAISS|PASTILLE LAVE|EPONGE|JAVEL|NETTOY|SAC POUB|ALUMIN|FILM ETIR|RASOIR|COSMET|COLOGNE|PARFUM|MOUCH|KLEENEX|ESS.?TOUT|SPONTEX|ALLUM|PAPIER SULF|CEZAP|DECAP|CALGON|SOPALIN|ANTI.?CALC|DESTOP|AJAX|MIR\b|PAIC|SUN\b|FINISH)/, "Maison", "Droguerie, hygiène et entretien"],
   [/\b(CHRYSANTH|FLEUR|BOUQUET|PLANTE|ROSIER|TERREAU|ENGRAIS|BULBE|SEMENCE)/, "Maison", "Fleurs et plantes"],
   [/\b(VIN|VINS|CHAMPAGNE|CLAIRETTE|CREMANT|BIERE|CIDRE|WHISKY|RHUM|VODKA|PASTIS|PORTO|COGNAC|ARMAGNAC|LIQUEUR|AOP ROUGE|AOP BLANC)\b/, "Alimentation", "Vins et spiritueux"],
@@ -194,16 +195,28 @@ function propositionTicket(op, j){
   const total = Math.round(Math.abs(op.montant) * 100) / 100;
   const texte = j?.texteOCR || "";
   let articles = lignesArticles(texte, total);
-  const recap = recapitulatifTva(texte, total);
+  let recap = recapitulatifTva(texte, total);
+  /* Arrondi solidaire (demande du 29/11/2026 : en supérette, le règlement est souvent arrondi à l'euro supérieur
+     au profit d'une association) : le débit, rond, dépasse le total du ticket de moins d'un euro. Reconnu quand
+     le total lu sur le ticket est confirmé par le récapitulatif de TVA ou par la somme des lignes. */
+  let arrondi = 0;
+  const totalTicket = Math.round((extraireTicket(texte).montant || 0) * 100) / 100;
+  const ecartArrondi = Math.round((total - totalTicket) * 100) / 100;
+  if (totalTicket > 0 && ecartArrondi > 0.004 && ecartArrondi < 1 && !articles.some(a => /ARRONDI|MICRO ?DON/i.test(norm(a.libelle)))){
+    const r2 = recap.length ? [] : recapitulatifTva(texte, totalTicket);
+    const sommeLignes = Math.round(articles.reduce((s, a) => s + a.montant, 0) * 100) / 100;
+    if (r2.length || (Math.abs(total - Math.round(total)) < 0.005 && Math.abs(sommeLignes - totalTicket) < 0.015)){ if (r2.length) recap = r2; arrondi = ecartArrondi; }
+  }
   const somme = Math.round(articles.reduce((s, a) => s + a.montant, 0) * 100) / 100;
   let avertissement = "";
   if (somme > total + 0.01) avertissement = "Lignes lues : " + euros(somme) + " pour un total de " + euros(total) + ".";
   const base = {categorie: op.categorie, sousCategorie: op.sousCategorie};
   const lignes = articles.map(a => Object.assign({}, a, categorieArticle(a.libelle) || Object.assign({source: ""}, base)));
+  if (arrondi) lignes.push({libelle: "Arrondi solidaire (débit " + euros(total) + ", ticket " + euros(totalTicket) + ")", montant: arrondi, code: "", source: "arrondi", categorie: "Dons", sousCategorie: sousCategorieDuLivre("Dons", "Arrondi solidaire")});
   const lu = Math.round(lignes.reduce((s, a) => s + a.montant, 0) * 100) / 100;
   let reste = Math.round((total - lu) * 100) / 100;
   // Rien de lu en lignes, mais un récapitulatif : la part hors 5,5 % devient une ligne à préciser
-  if (!lignes.length && recap.length > 1){
+  if (!lignes.some(l => l.source !== "arrondi") && recap.length > 1){
     for (const x of recap.filter(x => x.taux !== 5.5 && x.ttc > 0)){
       lignes.push(Object.assign({libelle: "Produits à " + nombre(x.taux, x.taux % 1 ? 2 : 0).replace(/,00$/, "") + " % (à préciser)", montant: x.ttc, code: "", source: "tva"}, base));
     }
@@ -239,7 +252,7 @@ function apprendreLexique(lignes){
   const lex = Object.assign({}, LIVRE.parametres.lexiqueTickets || {}); let n = 0;
   for (const l of lignes){
     if (!l.corrigee || l.ajoutee) continue;
-    const cle = cleArticle(l.libelle); if (!cle || l.source === "tva") continue;
+    const cle = cleArticle(l.libelle); if (!cle || l.source === "tva" || l.source === "arrondi") continue;
     lex[cle] = l.categorie + "|" + l.sousCategorie; n++;
   }
   if (n) modifierParametres({lexiqueTickets: lex});
@@ -274,7 +287,7 @@ function etatTicket(op){
    sans qu'aucun taux ne soit dépassé. Rien si une ligne lue n'a pas de code, ou si deux lectures se valent. */
 const NATURE_TAUX = {5.5: "alimentaire", 10: "fleurs, plats préparés", 20: "non alimentaire, confiserie ou boisson", 2.1: "presse", 0: "presse ou hors taxe"};
 function tauxDuReste(lignes, recap){
-  const lues = lignes.filter(l => l.montant > 0);
+  const lues = lignes.filter(l => l.montant > 0 && l.source !== "arrondi");  // l'arrondi n'est pas sur le récapitulatif
   const total = Math.round(recap.reduce((s, x) => s + x.ttc, 0) * 100) / 100;
   const reste = Math.round((total - lues.reduce((s, l) => s + l.montant, 0)) * 100) / 100;
   if (!recap.length || reste < 0.01) return null;
