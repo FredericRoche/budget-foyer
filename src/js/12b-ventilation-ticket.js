@@ -12,7 +12,7 @@
    de TVA à défaut, et le reste non lu toujours dans la catégorie de l'opération pour que le total tombe juste. */
 
 /* ---------- Lexique par défaut ----------
-   Motifs sur le libellé normalisé (majuscules, sans accents). Ordre : du plus spécifique au plus général (le thé et le café avant la crèmerie, la crèmerie avant la poissonnerie pour « beurre moulé », la
+   Motifs sur le libellé normalisé (majuscules, sans accents). Ordre : du plus spécifique au plus général (le thé et le café, l'huile d'olive et les condiments avant la crèmerie, la crèmerie avant la poissonnerie pour « beurre moulé », la
    confiserie avant le chocolat d'un biscuit, la crème de douche avant la crème fraîche). Les catégories visées
    qui n'existent pas encore dans le livre sont créées à l'enregistrement de la ventilation. */
 const LEXIQUE_TICKETS = [
@@ -20,6 +20,8 @@ const LEXIQUE_TICKETS = [
   [/\b(CHRYSANTH|FLEUR|BOUQUET|PLANTE|ROSIER|TERREAU|ENGRAIS|BULBE|SEMENCE)/, "Maison", "Fleurs et plantes"],
   [/\b(VIN|VINS|CHAMPAGNE|CLAIRETTE|CREMANT|BIERE|CIDRE|WHISKY|RHUM|VODKA|PASTIS|PORTO|COGNAC|ARMAGNAC|LIQUEUR|AOP ROUGE|AOP BLANC)\b/, "Alimentation", "Vins et spiritueux"],
   [/\b(THE|THES|TWININGS|KUSMI|LIPTON|DAMMANN|MARIAGE FRERES|PALAIS DES THES|INFUSION|TISANE|VERVEINE|TILLEUL|ROOIBOS|CAFE|CAFES|EXPRESSO|ESPRESSO|NESPRESSO|CAPSULES?|DOSETTES?|LAVAZZA|MALONGO|CARTE NOIRE|CHICOREE|ARABICA|ROBUSTA|MOULU)\b/, "Alimentation", "Thé, café et infusions"],
+  [/\b(HUILE D OLIVE|HUILE OLIVE|H OLIVE|OLIVE VIERGE|VIERGE EXTRA|NYONS)\b/, "Alimentation", "Huile d'olive"],
+  [/\b(VINAIGRE|VINAIGRETTE|BALSAMIQUE|MOUTARDE|HUILE|HUILES|CORNICHONS?|CAPRES?|KETCHUP|MAYONNAISE|EPICES?|POIVRE|CURRY|PAPRIKA|CUMIN|CANNELLE|MUSCADE|SAFRAN|CURCUMA|FLEUR DE SEL|GROS SEL|SEL FIN|BALEINE|HARISSA|PESTO)\b/, "Alimentation", "Condiments, huiles et vinaigres"],
   [/\b(HARIBO|BONBON|CONFISERIE|NOUGAT|FREEDENT|FREED|CHEWING|SUCETTE|CARAMEL|GUIMAUVE|DRAGEE|CHOCOLAT NOIR|TABLETTE)/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
   [/\b(PAIN|BAGUETTE|CROISSANT|BRIOCHE|VIENNOIS|FOURNIL|TARTE|GATEAU|FOUGASSE|CHOUQUETTE|ECLAIR|FLAN)\b/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
   [/\b(FROMAGE|COMTE|EMMENTAL|BRIE|CAMEMBERT|CHEVRE|ROQUEFORT|MOZZA|MOZ7|PARMESAN|PARMIG|RACLETTE|REBLOCHON|TOMME|BLEU|FETA|RICOTTA|MASCARPONE|BEURRE|CREME|LAIT|YAOURT|YOG|FAISSELLE|FROMAGE BLANC|SKYR|OEUF|ŒUF|OEUFS|DANONE)/, "Alimentation", "Fromages et crèmerie"],
@@ -286,6 +288,13 @@ function tauxDuReste(lignes, recap){
 }
 const texteTauxDuReste = r => r && r.length ? r.map(x => euros(x.montant) + " à " + nombre(x.taux, x.taux % 1 ? 1 : 0) + " %" + (NATURE_TAUX[x.taux] ? " (" + NATURE_TAUX[x.taux] + ")" : "")).join(" ; ") : "";
 
+/* Sélectionne une catégorie dans une liste, en l'y ajoutant si elle n'existe pas encore (créée à l'enregistrement) */
+function choisirDansSelection(sel, cat, sous){
+  const v = cat + "|" + sous;
+  if (![...sel.options].some(o => o.value === v)) sel.insertBefore(h("option", {value: v}, cat + " › " + sous), sel.lastChild);
+  sel.value = v;
+}
+
 /* ---------- Dialogue ---------- */
 async function ventilerDepuisTicket(op){
   const j = ticketDeOperation(op);
@@ -309,11 +318,15 @@ async function ventilerDepuisTicket(op){
     ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " (remise non lue, ou montant mal lu) : l'écart est déduit de la catégorie choisie pour le reste. Corrigez un montant s'il est mal lu (0 pour écarter une ligne)." : ""; };
   const ligneReste = h("tr", null, h("td", {class: "note"}, "Reste non lu ou non détaillé"), resteTd, h("td"), tauxTd);
   const rendreLigne = l => {
-    const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
+    const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.choisie = true; l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
     // Montant modifiable : un chiffre mal lu (« 6,46 » pour 0,46) se corrige ici
     const mt = h("input", {type: "text", value: l.montant ? nombre(l.montant) : "", placeholder: "0,00", style: {width: "5.5rem"}, oninput: e => { l.montant = Math.max(0, lireMontant(e.target.value) || 0); majReste(); }});
     // Ligne ajoutée à la main (article que la lecture a manqué, lu sur la photo) : libellé saisi, pas retenu au lexique
-    const lib = l.ajoutee ? h("input", {type: "text", value: l.libelle, placeholder: "article", style: {width: "11rem"}, oninput: e => { l.libelle = e.target.value; }}) : l.libelle + (l.source === "appris" ? " ·" : "");
+    const lib = l.ajoutee ? h("input", {type: "text", value: l.libelle, placeholder: "article", style: {width: "11rem"}, oninput: e => {
+      l.libelle = e.target.value;
+      const c = !l.choisie && categorieArticle(l.libelle);
+      if (c){ Object.assign(l, {categorie: c.categorie, sousCategorie: c.sousCategorie}); choisirDansSelection(sc, c.categorie, c.sousCategorie); }
+    }}) : l.libelle + (l.source === "appris" ? " ·" : "");
     table.insertBefore(h("tr", null, h("td", null, lib), h("td", {class: "num"}, mt), h("td", null, l.code || ""), h("td", null, sc)), ligneReste);
     return mt;
   };

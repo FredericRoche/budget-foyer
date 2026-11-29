@@ -611,6 +611,9 @@ async function autotest(){
           v("ticket : thé, café et infusions reconnus, glace au café exclue",
             [categorieArticle("*TWININGS THE LADY ..")?.sousCategorie, categorieArticle("CN.CAFE GRAINS ESPRE")?.sousCategorie, categorieArticle("INFUSION VERVEINE")?.sousCategorie, categorieArticle("GLACE CAFE")],
             ["Thé, café et infusions", "Thé, café et infusions", "Thé, café et infusions", null]);
+          v("ticket : huile d'olive à part, condiments, épicerie non confondue avec les épices",
+            [categorieArticle("HUILE D OLIVE AOP NYONS")?.sousCategorie, categorieArticle("*MAILLE VINAIGRE VI..")?.sousCategorie, categorieArticle("MAILLE MOUTARDE FORT")?.sousCategorie, categorieArticle("PETITE EPICERIE"), categorieArticle("HUILE TOURNESOL")?.sousCategorie],
+            ["Huile d'olive", "Condiments, huiles et vinaigres", "Condiments, huiles et vinaigres", null, "Condiments, huiles et vinaigres"]);
           // Taux du reste non lu : codes A/B rapprochés du récapitulatif ; rien si une ligne n'a pas de code
           const lr = [{montant: 1.57, code: "A"}, {montant: 3.49, code: "A"}, {montant: 3.45, code: "B"}, {montant: 3.36, code: "A"}, {montant: 1.39, code: "A"}];
           const rc = [{taux: 5.5, ttc: 9.81}, {taux: 20, ttc: 9.45}];
