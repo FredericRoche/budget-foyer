@@ -235,11 +235,42 @@ function feuilleJustificatifs(){
       x.datePaiement || "", x.origine === "mobile" ? "téléphone" : x.origine === "depot" ? "dépôt" : x.sansPiece ? "sans pièce" : "PC", statutPiece(x),
       (x.operations || []).map(id => obtenir("operations", id)).filter(Boolean).map(o => dateFr(o.date) + " · " + libelleCompte(o.compte) + " · " + o.libelle + " · " + nombre(o.montant)).join(" ; ")])};
 }
-function exporterOperations(ops){
+/* Feuille « Budgets » de l'export en clair (29/11/2026 : l'écran annonçait « opérations, budget et bilan », le
+   classeur n'avait que les opérations et les justificatifs) : une ligne par ligne de budget, tous budgets confondus,
+   avec l'annuel, la répartition par mois, par lieu et par moyen de paiement, et le jour de prélèvement. */
+function feuilleBudgets(){
+  const lieux = LIVRE.parametres.lieux || [];
+  const pct = (o, k) => o && o[k] != null ? Math.round(o[k] * 100) / 100 : null;
+  const budgets = vivants("budgets").slice().sort((a, b) => a.annee - b.annee || String(a.nom).localeCompare(String(b.nom), "fr"));
+  const lignes = budgets.flatMap(b => (b.lignes || []).map(l => [b.annee, b.nom || "", b.fige ? "figé" : b.actif ? "actif" : "",
+    l.nature || "", l.categorie || "", l.sousCategorie || "", Math.round((l.annuel || 0) * 100) / 100,
+    ...Array.from({length: 12}, (_, i) => Math.round(budgetDuMois(l, i + 1) * 100) / 100),
+    ...lieux.map(x => l.repartition ? pct(l.repartition, x) : (x === "Autres" ? 1 : null)),
+    pct(l.paiement, "compte"), pct(l.paiement, "cartes"), pct(l.paiement, "amex"), l.jour || null, l.site || (l.logement ? "logement" : "")]));
+  return {nom: "Budgets", colonnes: [{titre: "Année", type: "nombre", largeur: 7}, {titre: "Budget", largeur: 28}, {titre: "État", largeur: 7}, {titre: "Nature", largeur: 14},
+    {titre: "Catégorie", largeur: 20}, {titre: "Sous-catégorie", largeur: 30}, {titre: "Annuel", type: "euros", largeur: 12},
+    ...MOIS_COURT.map(m => ({titre: m, type: "euros", largeur: 10})),
+    ...lieux.map(x => ({titre: "Part " + x, type: "pourcent", largeur: 9})),
+    {titre: "Part compte", type: "pourcent", largeur: 9}, {titre: "Part cartes", type: "pourcent", largeur: 9}, {titre: "Part Amex", type: "pourcent", largeur: 9},
+    {titre: "Jour", type: "nombre", largeur: 6}, {titre: "Type de site", largeur: 12}], lignes};
+}
+/* Feuille « Bilan » : postes du patrimoine au jour de l'export et au 31 décembre précédent */
+function feuilleBilan(){
+  const auj = aujourdhui(), b1 = bilan(auj), b0 = bilan(ajouterJours(auj.slice(0, 4) + "-01-01", -1));
+  const v0 = new Map(); for (const r of b0.rubriques) for (const l of r.lignes) v0.set(l.compte.id, l.valeur);
+  return {nom: "Bilan", colonnes: [{titre: "Rubrique", largeur: 24}, {titre: "Poste", largeur: 34}, {titre: "Source", largeur: 26}, {titre: "Au " + dateFr(auj), type: "euros", largeur: 16}, {titre: "Au " + dateFr(b0.date), type: "euros", largeur: 16}],
+    lignes: b1.rubriques.flatMap(r => r.lignes.map(l => [r.titre, l.compte.nom, l.source, l.valeur, v0.get(l.compte.id) ?? null]))};
+}
+/* Export en clair complet (Réglages) : opérations, justificatifs, budgets et bilan */
+function exporterToutEnClair(){
+  const ops = vivants("operations").sort((a, b) => a.date < b.date ? -1 : 1);
+  exporterOperations(ops, [feuilleBudgets(), feuilleBilan()], "donnees-en-clair-");
+}
+function exporterOperations(ops, feuillesEnPlus, prefixe){
   telecharger(ecrireClasseur([{nom: "Opérations", colonnes: [{titre: "Date d'achat", type: "date", largeur: 12}, {titre: "Débité le", type: "date", largeur: 12}, {titre: "Compte", largeur: 22},
     {titre: "Libellé bancaire", largeur: 40}, {titre: "Fournisseur", largeur: 24}, {titre: "Nature exacte", largeur: 30}, {titre: "Montant", type: "euros", largeur: 13},
     {titre: "Catégorie", largeur: 20}, {titre: "Sous-catégorie", largeur: 26}, {titre: "Nature", largeur: 14}, {titre: "Lieu", largeur: 10}, {titre: "Justificatifs", type: "nombre", largeur: 8}],
     lignes: ops.flatMap(o => partsDe(o).map(p => [o.date, o.dateDebit || "", libelleCompte(o.compte), o.libelle, obtenir("commercants", o.commercant)?.nom || "",
-      p.natureExacte || o.natureExacte || "", p.montant, p.categorie || "", p.sousCategorie || "", p.nature || "", p.lieu || "", (o.justificatifs || []).length]))}, feuilleJustificatifs()]),
-    "operations-" + aujourdhui() + ".xlsx");
+      p.natureExacte || o.natureExacte || "", p.montant, p.categorie || "", p.sousCategorie || "", p.nature || "", p.lieu || "", (o.justificatifs || []).length]))}, feuilleJustificatifs(), ...(feuillesEnPlus || [])]),
+    (prefixe || "operations-") + aujourdhui() + ".xlsx");
 }

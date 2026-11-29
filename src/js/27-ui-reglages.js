@@ -296,8 +296,8 @@ function reglagesSauvegarde(c){
     h("section", {class: "carte"}, h("h2", null, "Sauvegarde"), h("p", null, "Le livre se sauvegarde seul : une copie datée par jour dans « sauvegardes/ » du dossier partagé, plus une copie chiffrée dans ce navigateur."),
       h("button", {onclick: async () => { const o = await chiffrerLivre(LIVRE, SESSION.cle, SESSION.enveloppe); telecharger(new Blob([o], {type: "application/octet-stream"}), "budget-" + aujourdhui() + ".chiffre"); }}, "Télécharger une copie chiffrée"),
       h("p", {class: "note"}, "La copie reste chiffrée par votre mot de passe.")),
-    h("section", {class: "carte"}, h("h2", null, "Export en clair"), h("p", null, "Classeur Excel de toutes les opérations, du budget et du bilan. Attention : ce fichier n'est pas chiffré."),
-      h("button", {class: "discret", onclick: () => exporterOperations(vivants("operations").sort((a, b) => a.date < b.date ? -1 : 1))}, "Exporter les opérations"))));
+    h("section", {class: "carte"}, h("h2", null, "Export en clair"), h("p", null, "Classeur Excel de toutes les opérations, des justificatifs, des budgets (toutes années, avec leurs réglages) et du bilan. Attention : ce fichier n'est pas chiffré."),
+      h("button", {class: "discret", onclick: () => exporterToutEnClair()}, "Exporter en clair"))));
 }
 function reglagesAPropos(c){
   c.appendChild(h("section", {class: "carte"}, h("h2", null, "Budget du foyer"), h("p", null, "Version " + VERSION_APP + "."),

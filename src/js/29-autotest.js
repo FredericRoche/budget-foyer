@@ -1326,6 +1326,13 @@ async function autotest(){
         v("export : feuille Justificatifs, toutes les pièces, avec leur état", [fj.nom, fj.lignes.length === vivants("justificatifs").length, fj.colonnes.length === fj.lignes[0]?.length || !fj.lignes.length,
           statutPiece({aValider: true}), statutPiece({statut: "engagement"}), statutPiece({statut: "rapproche"})],
           ["Justificatifs", true, true, "à valider", "devis à l'étude", "rapprochée"]);
+        // Export en clair : budgets (une ligne par ligne de budget, annuel = somme des mois) et bilan
+        const fb = feuilleBudgets(), fbi = feuilleBilan();
+        const nbLignes = vivants("budgets").reduce((s, b) => s + (b.lignes || []).length, 0);
+        const l0 = fb.lignes[0] || [], somMois = Math.round(l0.slice(7, 19).reduce((s, x) => s + (x || 0), 0) * 100) / 100;
+        v("export en clair : feuilles Budgets et Bilan complètes, mois = annuel",
+          [fb.nom, fb.lignes.length === nbLignes, fb.colonnes.length === l0.length || !fb.lignes.length, !fb.lignes.length || Math.abs(somMois - l0[6]) < 0.05, fbi.nom, fbi.colonnes.length === (fbi.lignes[0]?.length ?? 5)],
+          ["Budgets", true, true, true, "Bilan", true]);
       }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);

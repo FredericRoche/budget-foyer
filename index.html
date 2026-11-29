@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ORKMCVBO/ci2+DmsjGGN4xEai7vKXfySU2/gq4UimO4=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-GKUF2OEw6GLw/fjKThrhxz0qXzbgk0sRkJ63nLEXrkA=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1458";
+const VERSION_APP = "2026-11-29.1532";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -6853,13 +6853,44 @@ function feuilleJustificatifs(){
       x.datePaiement || "", x.origine === "mobile" ? "téléphone" : x.origine === "depot" ? "dépôt" : x.sansPiece ? "sans pièce" : "PC", statutPiece(x),
       (x.operations || []).map(id => obtenir("operations", id)).filter(Boolean).map(o => dateFr(o.date) + " · " + libelleCompte(o.compte) + " · " + o.libelle + " · " + nombre(o.montant)).join(" ; ")])};
 }
-function exporterOperations(ops){
+/* Feuille « Budgets » de l'export en clair (29/11/2026 : l'écran annonçait « opérations, budget et bilan », le
+   classeur n'avait que les opérations et les justificatifs) : une ligne par ligne de budget, tous budgets confondus,
+   avec l'annuel, la répartition par mois, par lieu et par moyen de paiement, et le jour de prélèvement. */
+function feuilleBudgets(){
+  const lieux = LIVRE.parametres.lieux || [];
+  const pct = (o, k) => o && o[k] != null ? Math.round(o[k] * 100) / 100 : null;
+  const budgets = vivants("budgets").slice().sort((a, b) => a.annee - b.annee || String(a.nom).localeCompare(String(b.nom), "fr"));
+  const lignes = budgets.flatMap(b => (b.lignes || []).map(l => [b.annee, b.nom || "", b.fige ? "figé" : b.actif ? "actif" : "",
+    l.nature || "", l.categorie || "", l.sousCategorie || "", Math.round((l.annuel || 0) * 100) / 100,
+    ...Array.from({length: 12}, (_, i) => Math.round(budgetDuMois(l, i + 1) * 100) / 100),
+    ...lieux.map(x => l.repartition ? pct(l.repartition, x) : (x === "Autres" ? 1 : null)),
+    pct(l.paiement, "compte"), pct(l.paiement, "cartes"), pct(l.paiement, "amex"), l.jour || null, l.site || (l.logement ? "logement" : "")]));
+  return {nom: "Budgets", colonnes: [{titre: "Année", type: "nombre", largeur: 7}, {titre: "Budget", largeur: 28}, {titre: "État", largeur: 7}, {titre: "Nature", largeur: 14},
+    {titre: "Catégorie", largeur: 20}, {titre: "Sous-catégorie", largeur: 30}, {titre: "Annuel", type: "euros", largeur: 12},
+    ...MOIS_COURT.map(m => ({titre: m, type: "euros", largeur: 10})),
+    ...lieux.map(x => ({titre: "Part " + x, type: "pourcent", largeur: 9})),
+    {titre: "Part compte", type: "pourcent", largeur: 9}, {titre: "Part cartes", type: "pourcent", largeur: 9}, {titre: "Part Amex", type: "pourcent", largeur: 9},
+    {titre: "Jour", type: "nombre", largeur: 6}, {titre: "Type de site", largeur: 12}], lignes};
+}
+/* Feuille « Bilan » : postes du patrimoine au jour de l'export et au 31 décembre précédent */
+function feuilleBilan(){
+  const auj = aujourdhui(), b1 = bilan(auj), b0 = bilan(ajouterJours(auj.slice(0, 4) + "-01-01", -1));
+  const v0 = new Map(); for (const r of b0.rubriques) for (const l of r.lignes) v0.set(l.compte.id, l.valeur);
+  return {nom: "Bilan", colonnes: [{titre: "Rubrique", largeur: 24}, {titre: "Poste", largeur: 34}, {titre: "Source", largeur: 26}, {titre: "Au " + dateFr(auj), type: "euros", largeur: 16}, {titre: "Au " + dateFr(b0.date), type: "euros", largeur: 16}],
+    lignes: b1.rubriques.flatMap(r => r.lignes.map(l => [r.titre, l.compte.nom, l.source, l.valeur, v0.get(l.compte.id) ?? null]))};
+}
+/* Export en clair complet (Réglages) : opérations, justificatifs, budgets et bilan */
+function exporterToutEnClair(){
+  const ops = vivants("operations").sort((a, b) => a.date < b.date ? -1 : 1);
+  exporterOperations(ops, [feuilleBudgets(), feuilleBilan()], "donnees-en-clair-");
+}
+function exporterOperations(ops, feuillesEnPlus, prefixe){
   telecharger(ecrireClasseur([{nom: "Opérations", colonnes: [{titre: "Date d'achat", type: "date", largeur: 12}, {titre: "Débité le", type: "date", largeur: 12}, {titre: "Compte", largeur: 22},
     {titre: "Libellé bancaire", largeur: 40}, {titre: "Fournisseur", largeur: 24}, {titre: "Nature exacte", largeur: 30}, {titre: "Montant", type: "euros", largeur: 13},
     {titre: "Catégorie", largeur: 20}, {titre: "Sous-catégorie", largeur: 26}, {titre: "Nature", largeur: 14}, {titre: "Lieu", largeur: 10}, {titre: "Justificatifs", type: "nombre", largeur: 8}],
     lignes: ops.flatMap(o => partsDe(o).map(p => [o.date, o.dateDebit || "", libelleCompte(o.compte), o.libelle, obtenir("commercants", o.commercant)?.nom || "",
-      p.natureExacte || o.natureExacte || "", p.montant, p.categorie || "", p.sousCategorie || "", p.nature || "", p.lieu || "", (o.justificatifs || []).length]))}, feuilleJustificatifs()]),
-    "operations-" + aujourdhui() + ".xlsx");
+      p.natureExacte || o.natureExacte || "", p.montant, p.categorie || "", p.sousCategorie || "", p.nature || "", p.lieu || "", (o.justificatifs || []).length]))}, feuilleJustificatifs(), ...(feuillesEnPlus || [])]),
+    (prefixe || "operations-") + aujourdhui() + ".xlsx");
 }
 
 /* ===== 21-ui-import.js ===== */
@@ -9458,8 +9489,8 @@ function reglagesSauvegarde(c){
     h("section", {class: "carte"}, h("h2", null, "Sauvegarde"), h("p", null, "Le livre se sauvegarde seul : une copie datée par jour dans « sauvegardes/ » du dossier partagé, plus une copie chiffrée dans ce navigateur."),
       h("button", {onclick: async () => { const o = await chiffrerLivre(LIVRE, SESSION.cle, SESSION.enveloppe); telecharger(new Blob([o], {type: "application/octet-stream"}), "budget-" + aujourdhui() + ".chiffre"); }}, "Télécharger une copie chiffrée"),
       h("p", {class: "note"}, "La copie reste chiffrée par votre mot de passe.")),
-    h("section", {class: "carte"}, h("h2", null, "Export en clair"), h("p", null, "Classeur Excel de toutes les opérations, du budget et du bilan. Attention : ce fichier n'est pas chiffré."),
-      h("button", {class: "discret", onclick: () => exporterOperations(vivants("operations").sort((a, b) => a.date < b.date ? -1 : 1))}, "Exporter les opérations"))));
+    h("section", {class: "carte"}, h("h2", null, "Export en clair"), h("p", null, "Classeur Excel de toutes les opérations, des justificatifs, des budgets (toutes années, avec leurs réglages) et du bilan. Attention : ce fichier n'est pas chiffré."),
+      h("button", {class: "discret", onclick: () => exporterToutEnClair()}, "Exporter en clair"))));
 }
 function reglagesAPropos(c){
   c.appendChild(h("section", {class: "carte"}, h("h2", null, "Budget du foyer"), h("p", null, "Version " + VERSION_APP + "."),
@@ -11619,6 +11650,13 @@ async function autotest(){
         v("export : feuille Justificatifs, toutes les pièces, avec leur état", [fj.nom, fj.lignes.length === vivants("justificatifs").length, fj.colonnes.length === fj.lignes[0]?.length || !fj.lignes.length,
           statutPiece({aValider: true}), statutPiece({statut: "engagement"}), statutPiece({statut: "rapproche"})],
           ["Justificatifs", true, true, "à valider", "devis à l'étude", "rapprochée"]);
+        // Export en clair : budgets (une ligne par ligne de budget, annuel = somme des mois) et bilan
+        const fb = feuilleBudgets(), fbi = feuilleBilan();
+        const nbLignes = vivants("budgets").reduce((s, b) => s + (b.lignes || []).length, 0);
+        const l0 = fb.lignes[0] || [], somMois = Math.round(l0.slice(7, 19).reduce((s, x) => s + (x || 0), 0) * 100) / 100;
+        v("export en clair : feuilles Budgets et Bilan complètes, mois = annuel",
+          [fb.nom, fb.lignes.length === nbLignes, fb.colonnes.length === l0.length || !fb.lignes.length, !fb.lignes.length || Math.abs(somMois - l0[6]) < 0.05, fbi.nom, fbi.colonnes.length === (fbi.lignes[0]?.length ?? 5)],
+          ["Budgets", true, true, true, "Bilan", true]);
       }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
