@@ -151,22 +151,26 @@ function choisirFichier(accept, multiple){
   return new Promise(ok => { const i = h("input", {type: "file", accept, multiple: !!multiple, style: {display: "none"}}); i.addEventListener("change", () => { ok(multiple ? [...i.files] : i.files[0] || null); i.remove(); }); document.body.appendChild(i); i.click(); });
 }
 async function ventilerOperation(o){
-  const parts = (o.ventilation || [{montant: o.montant, categorie: o.categorie, sousCategorie: o.sousCategorie, lieu: o.lieu, natureExacte: o.natureExacte}]).map(x => Object.assign({}, x));
+  /* Chaque part porte sa nature (29/11/2026 : l'entretien d'une piscine, ventilé hors d'une facture de rénovation,
+     gardait la nature « Exceptionnelle » de l'opération). Elle suit la catégorie choisie, et peut être changée. */
+  const parts = (o.ventilation || [{montant: o.montant, categorie: o.categorie, sousCategorie: o.sousCategorie, lieu: o.lieu, natureExacte: o.natureExacte}])
+    .map(x => Object.assign({}, x, {nature: x.nature || o.nature || natureParDefaut(x.categorie || o.categorie)}));
   const corps = h("div"); const liste = h("div"); const reste = h("p", {class: "note"});
   const rendre = () => {
     vider(liste);
     parts.forEach((p, i) => {
       const m = h("input", {type: "text", value: nombre(Math.abs(p.montant)), style: {width: "7rem"}, oninput: e => { p.montant = -Math.abs(lireMontant(e.target.value) || 0); maj(); }});
-      const sc = selectionCategorie(p.categorie, p.sousCategorie, {onchange: e => Object.assign(p, valeurCategorie(e.target))});
+      const na = selectionNature(p.nature, {onchange: e => { p.nature = e.target.value; }});
+      const sc = selectionCategorie(p.categorie, p.sousCategorie, {onchange: e => { Object.assign(p, valeurCategorie(e.target)); p.nature = natureParDefaut(p.categorie); na.value = p.nature; }});
       const nx = h("input", {type: "text", value: p.natureExacte || "", placeholder: "nature exacte", oninput: e => { p.natureExacte = e.target.value; }});
       const lx = selectionLieu(p.lieu, {onchange: e => { p.lieu = e.target.value; }});
-      liste.appendChild(h("div", {class: "outils", style: {marginBottom: ".4rem"}}, m, sc, lx, nx, h("button", {class: "mini danger", onclick: () => { parts.splice(i, 1); rendre(); }}, "✕")));
+      liste.appendChild(h("div", {class: "outils", style: {marginBottom: ".4rem"}}, m, sc, na, lx, nx, h("button", {class: "mini danger", onclick: () => { parts.splice(i, 1); rendre(); }}, "✕")));
     });
     maj();
   };
   const maj = () => { const r = o.montant - somme(parts, p => p.montant); reste.textContent = Math.abs(r) < 0.005 ? "Ventilation complète." : "Reste à ventiler : " + euros(r); reste.className = "note" + (Math.abs(r) < 0.005 ? "" : " neg"); };
   corps.append(h("p", null, "Opération de " + euros(o.montant) + " : répartissez-la entre plusieurs postes."), liste,
-    h("button", {class: "mini", onclick: () => { parts.push({montant: 0, categorie: o.categorie, sousCategorie: o.sousCategorie, lieu: o.lieu}); rendre(); }}, "Ajouter une part"), reste);
+    h("button", {class: "mini", onclick: () => { parts.push({montant: 0, categorie: o.categorie, sousCategorie: o.sousCategorie, lieu: o.lieu, nature: o.nature || natureParDefaut(o.categorie)}); rendre(); }}, "Ajouter une part"), reste);
   rendre();
   const ok = await dialogue({titre: "Ventiler l'opération", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
     {libelle: "Retirer la ventilation", classe: "discret", action: () => { delete o.ventilation; enregistrer("operations", o); return true; }},

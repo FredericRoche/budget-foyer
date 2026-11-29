@@ -552,6 +552,13 @@ async function autotest(){
           supprimer("justificatifs", jd.id); supprimer("operations", od.id); delete LIVRE.parametres.categories["Arrivée essai"];
         }
         {
+          // Nature propre à une part ventilée (entretien tiré d'une facture de rénovation) ; sinon celle de l'opération
+          const on = enregistrer("operations", {compte: "x", date: "2027-01-09", montant: -150, libelle: "ESSAI NATURE PART", categorie: "Travaux essai", sousCategorie: "Rénovation", nature: "Exceptionnelle",
+            ventilation: [{montant: -100, categorie: "Travaux essai", sousCategorie: "Rénovation"}, {montant: -50, categorie: "Entretien essai", sousCategorie: "Courant", nature: "Courante"}]});
+          v("ventilation : chaque part garde sa nature, à défaut celle de l'opération", partsDe(obtenir("operations", on.id)).map(p => p.nature), ["Exceptionnelle", "Courante"]);
+          supprimer("operations", on.id);
+        }
+        {
           const bl = {lignes: [{categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", annuel: 1200, repartition: {Ville: 0.5, Campagne: 0.5}, logement: true}]};
           const o1 = enregistrer("operations", {compte: "x", date: "2027-03-05", montant: -100, libelle: "ESSAI ASSURANCE", categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", lieu: ""});
           const o2 = enregistrer("operations", {compte: "x", date: "2027-03-06", montant: -30, libelle: "ESSAI ASSURANCE 2", categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", lieu: "Ville"});
