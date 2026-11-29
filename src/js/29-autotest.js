@@ -601,7 +601,7 @@ async function autotest(){
           v("ticket : hypermarché et supérette (récapitulatif, codes T1/T2, libellé sur la ligne précédente)",
             [ph.recap.map(x => x.taux + "=" + x.ttc).join(" "), ph.lignes.map(l => l.libelle.slice(0, 12) + ">" + l.sousCategorie.split(",")[0]).join(" | "),
              pq.recap.map(x => x.taux + "=" + x.ttc).join(" "), pq.lignes.map(l => l.libelle + "[" + l.code + "]").join(" | "), pq.reste],
-            ["5.5=9.36 20=2.69", "BEURRE MOULE>Fromages et crèmerie | CRACKERS BIO>Courses | LPM DCHE AMA>Droguerie", "5.5=7.1 20=5", "KLEENEX MOUCH.[2] | BEURRE PAYS.BR[1] | CUBE COLLE[2]", 0]);
+            ["5.5=9.36 20=2.69", "BEURRE MOULE>Fromages et crèmerie | CRACKERS BIO>Apéritifs salés sucrés | LPM DCHE AMA>Droguerie", "5.5=7.1 20=5", "KLEENEX MOUCH.[2] | BEURRE PAYS.BR[1] | CUBE COLLE[2]", 0]);
           // Débris d'un ticket réel : en-tête (téléphone), facturette accolée, texte après le récapitulatif, ligne
           // commençant par un chiffre parasite, code de TVA mal lu (« FUR À »)
           const deb = "tfl 4.75 40.62.45\nVIENNOIS CHOC 1,57 EUR A\n29 CALGON ANT.C 4E1 48 3,45 EUR B Ps\nITM PAIN BLE COMPLET 1,39 EUR À American Express\nCAFE GRAINS 2,74 FUR À\nRECAPITULATIF TVA\nA 5,50% 5,40 0,30 5,70\nB 20,00% 2,88 0,57 3,45\nOTAL TVA 8,28 0,87 9,15\nFAR a DE 13.26\nVer:8.6.8.2-993 - 1,1.12,1";
@@ -617,7 +617,9 @@ async function autotest(){
           v("ticket : pâtes, semoule, riz ; charcuterie à part de la boucherie ; lasagnes au traiteur",
             [categorieArticle("SEMOUL.FINE BL")?.sousCategorie, categorieArticle("COQUIL.CUIS.RA")?.sousCategorie, categorieArticle("RIZ BASMATI")?.sousCategorie, categorieArticle("SAUCISSON SEC")?.sousCategorie, categorieArticle("SAUCISSE TOULOUSE")?.sousCategorie, categorieArticle("LASAGNES BOLOGNAISE")?.sousCategorie],
             ["Pâtes, semoule, riz", "Pâtes, semoule, riz", "Pâtes, semoule, riz", "Charcuterie, jambon", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
-          v("ticket : farines à part", [categorieArticle("FRANCINE FARINE BLE")?.sousCategorie, categorieArticle("MAIZENA 400G")?.sousCategorie], ["Farines", "Farines"]);
+          v("ticket : farines, sucre, confiture en pâtisserie ; confit de canard en boucherie ; apéritifs",
+            [categorieArticle("FRANCINE FARINE BLE")?.sousCategorie, categorieArticle("*BEGHIN SAY SUCRE P..")?.sousCategorie, categorieArticle("*BONNE MAMAN CONFIT..")?.sousCategorie, categorieArticle("CONFIT CANARD")?.sousCategorie, categorieArticle("CONFIT ANARD"), categorieArticle("*AUCHAN TORTILLA CH..")?.sousCategorie, categorieArticle("xKAMBLY FLUTES 3 GR.")?.sousCategorie, categorieArticle("NDIVE APERITIVE")],
+            ["Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Boucherie, charcuterie, volaille", null, "Apéritifs salés sucrés", "Apéritifs salés sucrés", null]);
           v("ticket : eau et boissons (eaux, jus, sodas), biscuit toujours exclu",
             [categorieArticle("VOLVIC 6X1,5L")?.sousCategorie, categorieArticle("COCA COLA ZERO")?.sousCategorie, categorieArticle("JUS ORANGE PRESSEE")?.sousCategorie, categorieArticle("BISCUITS FRAISE")],
             ["Eau et boissons", "Eau et boissons", "Eau et boissons", null]);
