@@ -14,7 +14,7 @@ function selecteurBudget(sel, an, budget){
 declarerEcran("budget", {titre: "Budget et réalisé", rendre(c, etat){
   const m = moisCourant(etat); const an = +m.slice(0, 4), mo = +m.slice(5, 7);
   const budget = budgetChoisi(etat, an);
-  const periode = etat.periode || (etat.periode = "mois"); const lieu = etat.lieu || "";
+  const periode = etat.periode || (etat.periode = "annee"); const lieu = etat.lieu || "";
   const [d1, d2] = periode === "mois" ? [mo, mo] : periode === "cumul" ? [1, mo] : [1, 12];
   c.appendChild(entete("Budget et réalisé", budget ? budget.nom + (budget.id === budgetActif(an)?.id ? " · budget actif" : budget.fige ? " · version figée" : " · version non active") + (budget.debut ? " · à partir du " + dateFr(budget.debut) : "") : "Aucun budget pour " + an, [
     segments([["", "Tous"], ...LIVRE.parametres.lieux.map(l => [l, l])], lieu, v => { etat.lieu = v; rafraichirEcran(); }),
@@ -117,14 +117,17 @@ function anneesDisponibles(){
   const min = Math.min(...ans), max = Math.max(...ans) + 1;
   return Array.from({length: max - min + 1}, (_, i) => String(max - i));
 }
+/* Période : l'année, puis « Année entière | Cumul | Un mois », puis le mois, seulement s'il sert.
+   Demande du 29/11/2026 : une seule liste de 25 choix mêlant années, cumuls et mois n'était pas lisible,
+   et l'écran restait sur un mois sans qu'on le voie. */
 function choixPeriode(etat, apres, sansMois){
   const m = moisCourant(etat), an = m.slice(0, 4), mo = m.slice(5, 7), periode = etat.periode || "annee";
-  const valeur = periode === "annee" ? "annee" : periode + ":" + mo;
   const annee = selection(anneesDisponibles(), an, {onchange: e => { etat.mois = e.target.value + "-" + moisCourant(etat).slice(5, 7); apres(); }});
-  const opts = [["annee", "Année entière"], ...MOIS_LONG.map((x, i) => ["cumul:" + pad2(i + 1), "Cumul au " + dateCourte(finDeMois(an + "-" + pad2(i + 1) + "-01"))]),
-    ...(sansMois ? [] : MOIS_LONG.map((x, i) => ["mois:" + pad2(i + 1), "Mois de " + x]))];
-  const per = selection(opts, valeur, {onchange: e => { const [p, mm] = e.target.value.split(":"); etat.periode = p; if (mm) etat.mois = moisCourant(etat).slice(0, 4) + "-" + mm; apres(); }});
-  return h("span", {class: "choix-periode"}, annee, per);
+  const types = [["annee", "Année entière"], ["cumul", "Cumul"], ...(sansMois ? [] : [["mois", "Un mois"]])];
+  const type = segments(types, periode, v => { etat.periode = v; apres(); });
+  const mois = periode === "annee" ? null : selection(MOIS_LONG.map((x, i) => [pad2(i + 1), periode === "cumul" ? "au " + dateCourte(finDeMois(an + "-" + pad2(i + 1) + "-01")) : x]), mo,
+    {onchange: e => { etat.mois = moisCourant(etat).slice(0, 4) + "-" + e.target.value; apres(); }});
+  return h("span", {class: "choix-periode"}, annee, type, mois);
 }
 function libellePeriode(an, d1, d2, periode){
   return periode === "annee" || (d1 === 1 && d2 === 12) ? "année " + an : periode === "cumul" ? "du 1er janvier au " + dateFr(finDeMois(an + "-" + pad2(d2) + "-01")) : MOIS_LONG[d1 - 1] + " " + an;

@@ -1076,8 +1076,11 @@ async function autotest(){
           supprimer("operations", oe.id); supprimer("operations", oa.id);
         }
         // Choix de période par listes : l'année et la période s'écrivent dans l'état de l'écran
-        const et = {mois: "2031-03", periode: "annee"}, cp = choixPeriode(et, () => {}), [sa, sp] = cp.querySelectorAll("select");
-        sp.value = "cumul:06"; sp.dispatchEvent(new Event("change")); sa.value = "2030"; sa.dispatchEvent(new Event("change"));
+        const et = {mois: "2031-03", periode: "annee"};
+        v("choix de période : année entière, pas de liste des mois", choixPeriode(et, () => {}).querySelectorAll("select").length, 1);
+        [...choixPeriode(et, () => {}).querySelectorAll("button")].find(x => x.textContent === "Cumul").click();
+        const [sa, sp] = choixPeriode(et, () => {}).querySelectorAll("select");
+        sp.value = "06"; sp.dispatchEvent(new Event("change")); sa.value = "2030"; sa.dispatchEvent(new Event("change"));
         v("choix de période : années disponibles (jusqu'à l'année suivante), cumul à fin juin puis changement d'année", [anneesDisponibles().includes("2032"), anneesDisponibles().includes("2030"), et.periode, et.mois], [true, true, "cumul", "2030-06"]);
         // État des projets imprimable : devis, facture, paiement d'un projet d'essai, sans erreur
         enregistrer("echeances", Object.assign(ep, {projet: "Projet essai réalisé"}));
