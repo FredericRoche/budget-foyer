@@ -613,7 +613,10 @@ async function autotest(){
             ["Thé, café et infusions", "Thé, café et infusions", "Thé, café et infusions", null]);
           v("ticket : œufs imprimés « +UFS », jambon torchon, aiguillettes de poulet, moussaka en traiteur",
             [categorieArticle("LNA +UFS LABEL")?.sousCategorie, categorieArticle("2TR JB TORCH S")?.sousCategorie, categorieArticle("AIGUILLET.POUL")?.sousCategorie, categorieArticle("MOUSSAKA BOEUF")?.sousCategorie],
-            ["Fromages et crèmerie", "Boucherie, charcuterie, volaille", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
+            ["Fromages et crèmerie", "Charcuterie, jambon", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
+          v("ticket : pâtes, semoule, riz ; charcuterie à part de la boucherie ; lasagnes au traiteur",
+            [categorieArticle("SEMOUL.FINE BL")?.sousCategorie, categorieArticle("COQUIL.CUIS.RA")?.sousCategorie, categorieArticle("RIZ BASMATI")?.sousCategorie, categorieArticle("SAUCISSON SEC")?.sousCategorie, categorieArticle("SAUCISSE TOULOUSE")?.sousCategorie, categorieArticle("LASAGNES BOLOGNAISE")?.sousCategorie],
+            ["Pâtes, semoule, riz", "Pâtes, semoule, riz", "Pâtes, semoule, riz", "Charcuterie, jambon", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
           v("ticket : eau et boissons (eaux, jus, sodas), biscuit toujours exclu",
             [categorieArticle("VOLVIC 6X1,5L")?.sousCategorie, categorieArticle("COCA COLA ZERO")?.sousCategorie, categorieArticle("JUS ORANGE PRESSEE")?.sousCategorie, categorieArticle("BISCUITS FRAISE")],
             ["Eau et boissons", "Eau et boissons", "Eau et boissons", null]);
