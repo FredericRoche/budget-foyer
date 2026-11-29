@@ -1061,6 +1061,19 @@ async function autotest(){
           [100, 50, 40, 10, 40, 10, 30, false, 20, "Sous essai"]);
         const rc = completerAvecPrecedent(realiseAnnee("2031"), pa), disp = rc.charges.find(x => x.categorie === "Essai disparu");
         v("réalisé de l'année : une catégorie de la seule année précédente figure à zéro (taxe disparue)", [disp?.total, disp?.sous.length, montantPrecedent(pa, "charges", "Essai disparu")], [0, 1, 15]);
+        // Repère : budget actif de l'année suivante, par masse ; un poste budgété sans réalisé figure à zéro
+        {
+          const bR = enregistrer("budgets", {annee: 2032, nom: "Budget essai repère", actif: true, lignes: [
+            {id: "lb-r1", categorie: "Essai charge", sousCategorie: "Sous essai", nature: "Courante", annuel: 120},
+            {id: "lb-r2", categorie: "Essai nouveau", sousCategorie: "Pension essai", nature: "Courante", annuel: 60},
+            {id: "lb-r3", categorie: "Essai revenu", sousCategorie: "Sous essai", nature: "Revenu", annuel: 300},
+            {id: "lb-r4", categorie: "Essai virement", sousCategorie: "Sous essai", nature: "Hors budget", annuel: 999}]});
+          const rp = repereBudget("2031"), rr = completerAvecBudget(realiseAnnee("2031"), rp), nv = rr.charges.find(x => x.categorie === "Essai nouveau");
+          v("réalisé, repère du budget de l'année suivante : masses, hors budget exclu, poste nouveau à zéro",
+            [rp?.annee, Math.round(rp?.val("charges", "Essai charge", "Sous essai")), Math.round(rp?.total("charges")), Math.round(rp?.total("produits")), nv?.total, nv?.sous[0]?.sousCategorie, repereBudget("2035")],
+            [2032, 120, 180, 300, 0, "Pension essai", null]);
+          supprimer("budgets", bR.id);
+        }
         // Période égale : l'année précédente arrêtée au même jour que la dernière opération de l'année montrée
         {
           const derniere = realiseAnnee("2031").derniere;
