@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-nkCDmE89Tco3+doqPb9lrsDSpxenvZpww5a11QnHdEk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-yLEo+e9YKkLLAQ7GKNbKz3L22QgBSFyXOTwOsyAhoOE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1830";
+const VERSION_APP = "2026-11-29.1832";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -8886,16 +8886,23 @@ function montantPrecedent(prec, masse, cat, sous){
 }
 /* ---------- Repère : le budget de l'année suivante (demande du 29/11/2026) ----------
    Pendant la clôture, le réalisé de l'année se lit à côté du budget actif de l'année suivante. Mêmes masses que le
-   réalisé : lignes « Revenu » en produits, lignes de projets (catégorie de projet, nature Exceptionnelle) en projets,
+   réalisé : en produits, les revenus attendus (échéances et produits de l'épargne estimés) ; lignes de projets (catégorie de projet, nature Exceptionnelle) en projets,
    le reste en charges ; lignes « Hors budget » exclues. Montants annuels, tous lieux. */
 function repereBudget(an){
   const a = +an + 1, b = budgetActif(a);
   if (!b || b.annee !== a) return null;
   const regP = reglesProjets(), m = {produits: new Map(), charges: new Map(), projets: new Map()};
+  // Produits : les revenus attendus, comme dans « Budget et réalisé » (échéances positives de l'année, produits de
+  // l'épargne estimés), et non les lignes de budget, qui n'en portent pas (constat du 29/11/2026 : colonne à zéro).
+  for (const x of donneesImpressionBudget(b, a, 1, 12, "").revenus){
+    if (Math.abs(x.prevu) < 0.5) continue;
+    const k = (x.categorie || "Revenus") + "|" + (x.poste || "");
+    m.produits.set(k, (m.produits.get(k) || 0) + x.prevu);
+  }
   for (const l of b.lignes || []){
-    if (NATURES_HORS_RESULTAT.includes(l.nature)) continue;
+    if (NATURES_HORS_RESULTAT.includes(l.nature) || l.nature === "Revenu") continue;
     let v = 0; for (let mo = 1; mo <= 12; mo++) v += budgetDuMois(l, mo);
-    const masse = l.nature === "Revenu" ? "produits" : estDepenseProjet(l, regP) ? "projets" : "charges";
+    const masse = estDepenseProjet(l, regP) ? "projets" : "charges";
     const k = (l.categorie || "") + "|" + (l.sousCategorie || "");
     m[masse].set(k, (m[masse].get(k) || 0) + v);
   }
@@ -11573,13 +11580,14 @@ async function autotest(){
           const bR = enregistrer("budgets", {annee: 2032, nom: "Budget essai repère", actif: true, lignes: [
             {id: "lb-r1", categorie: "Essai charge", sousCategorie: "Sous essai", nature: "Courante", annuel: 120},
             {id: "lb-r2", categorie: "Essai nouveau", sousCategorie: "Pension essai", nature: "Courante", annuel: 60},
-            {id: "lb-r3", categorie: "Essai revenu", sousCategorie: "Sous essai", nature: "Revenu", annuel: 300},
+            {id: "lb-r3", categorie: "Essai revenu", sousCategorie: "Sous essai", nature: "Revenu", annuel: 300},  // ignorée : les produits viennent des échéances
             {id: "lb-r4", categorie: "Essai virement", sousCategorie: "Sous essai", nature: "Hors budget", annuel: 999}]});
+          const eR = enregistrer("echeances", {libelle: "Pension essai repère", montant: 25, recurrence: "mensuelle", debut: "2032-01-10", fin: "2032-12-31", active: true, categorie: "Essai revenu", sousCategorie: "Sous essai"});
           const rp = repereBudget("2031"), rr = completerAvecBudget(realiseAnnee("2031"), rp), nv = rr.charges.find(x => x.categorie === "Essai nouveau");
           v("réalisé, repère du budget de l'année suivante : masses, hors budget exclu, poste nouveau à zéro",
-            [rp?.annee, Math.round(rp?.val("charges", "Essai charge", "Sous essai")), Math.round(rp?.total("charges")), Math.round(rp?.total("produits")), nv?.total, nv?.sous[0]?.sousCategorie, repereBudget("2035")],
+            [rp?.annee, Math.round(rp?.val("charges", "Essai charge", "Sous essai")), Math.round(rp?.total("charges")), Math.round(rp?.val("produits", "Essai revenu", "Sous essai")), nv?.total, nv?.sous[0]?.sousCategorie, repereBudget("2035")],
             [2032, 120, 180, 300, 0, "Pension essai", null]);
-          supprimer("budgets", bR.id);
+          supprimer("budgets", bR.id); supprimer("echeances", eR.id);
         }
         // Période égale : l'année précédente arrêtée au même jour que la dernière opération de l'année montrée
         {

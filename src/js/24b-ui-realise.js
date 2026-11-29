@@ -137,16 +137,23 @@ function montantPrecedent(prec, masse, cat, sous){
 }
 /* ---------- Repère : le budget de l'année suivante (demande du 29/11/2026) ----------
    Pendant la clôture, le réalisé de l'année se lit à côté du budget actif de l'année suivante. Mêmes masses que le
-   réalisé : lignes « Revenu » en produits, lignes de projets (catégorie de projet, nature Exceptionnelle) en projets,
+   réalisé : en produits, les revenus attendus (échéances et produits de l'épargne estimés) ; lignes de projets (catégorie de projet, nature Exceptionnelle) en projets,
    le reste en charges ; lignes « Hors budget » exclues. Montants annuels, tous lieux. */
 function repereBudget(an){
   const a = +an + 1, b = budgetActif(a);
   if (!b || b.annee !== a) return null;
   const regP = reglesProjets(), m = {produits: new Map(), charges: new Map(), projets: new Map()};
+  // Produits : les revenus attendus, comme dans « Budget et réalisé » (échéances positives de l'année, produits de
+  // l'épargne estimés), et non les lignes de budget, qui n'en portent pas (constat du 29/11/2026 : colonne à zéro).
+  for (const x of donneesImpressionBudget(b, a, 1, 12, "").revenus){
+    if (Math.abs(x.prevu) < 0.5) continue;
+    const k = (x.categorie || "Revenus") + "|" + (x.poste || "");
+    m.produits.set(k, (m.produits.get(k) || 0) + x.prevu);
+  }
   for (const l of b.lignes || []){
-    if (NATURES_HORS_RESULTAT.includes(l.nature)) continue;
+    if (NATURES_HORS_RESULTAT.includes(l.nature) || l.nature === "Revenu") continue;
     let v = 0; for (let mo = 1; mo <= 12; mo++) v += budgetDuMois(l, mo);
-    const masse = l.nature === "Revenu" ? "produits" : estDepenseProjet(l, regP) ? "projets" : "charges";
+    const masse = estDepenseProjet(l, regP) ? "projets" : "charges";
     const k = (l.categorie || "") + "|" + (l.sousCategorie || "");
     m[masse].set(k, (m[masse].get(k) || 0) + v);
   }

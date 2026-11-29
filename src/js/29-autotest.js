@@ -1066,13 +1066,14 @@ async function autotest(){
           const bR = enregistrer("budgets", {annee: 2032, nom: "Budget essai repère", actif: true, lignes: [
             {id: "lb-r1", categorie: "Essai charge", sousCategorie: "Sous essai", nature: "Courante", annuel: 120},
             {id: "lb-r2", categorie: "Essai nouveau", sousCategorie: "Pension essai", nature: "Courante", annuel: 60},
-            {id: "lb-r3", categorie: "Essai revenu", sousCategorie: "Sous essai", nature: "Revenu", annuel: 300},
+            {id: "lb-r3", categorie: "Essai revenu", sousCategorie: "Sous essai", nature: "Revenu", annuel: 300},  // ignorée : les produits viennent des échéances
             {id: "lb-r4", categorie: "Essai virement", sousCategorie: "Sous essai", nature: "Hors budget", annuel: 999}]});
+          const eR = enregistrer("echeances", {libelle: "Pension essai repère", montant: 25, recurrence: "mensuelle", debut: "2032-01-10", fin: "2032-12-31", active: true, categorie: "Essai revenu", sousCategorie: "Sous essai"});
           const rp = repereBudget("2031"), rr = completerAvecBudget(realiseAnnee("2031"), rp), nv = rr.charges.find(x => x.categorie === "Essai nouveau");
           v("réalisé, repère du budget de l'année suivante : masses, hors budget exclu, poste nouveau à zéro",
-            [rp?.annee, Math.round(rp?.val("charges", "Essai charge", "Sous essai")), Math.round(rp?.total("charges")), Math.round(rp?.total("produits")), nv?.total, nv?.sous[0]?.sousCategorie, repereBudget("2035")],
+            [rp?.annee, Math.round(rp?.val("charges", "Essai charge", "Sous essai")), Math.round(rp?.total("charges")), Math.round(rp?.val("produits", "Essai revenu", "Sous essai")), nv?.total, nv?.sous[0]?.sousCategorie, repereBudget("2035")],
             [2032, 120, 180, 300, 0, "Pension essai", null]);
-          supprimer("budgets", bR.id);
+          supprimer("budgets", bR.id); supprimer("echeances", eR.id);
         }
         // Période égale : l'année précédente arrêtée au même jour que la dernière opération de l'année montrée
         {
