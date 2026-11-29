@@ -617,6 +617,7 @@ async function autotest(){
           v("ticket : pâtes, semoule, riz ; charcuterie à part de la boucherie ; lasagnes au traiteur",
             [categorieArticle("SEMOUL.FINE BL")?.sousCategorie, categorieArticle("COQUIL.CUIS.RA")?.sousCategorie, categorieArticle("RIZ BASMATI")?.sousCategorie, categorieArticle("SAUCISSON SEC")?.sousCategorie, categorieArticle("SAUCISSE TOULOUSE")?.sousCategorie, categorieArticle("LASAGNES BOLOGNAISE")?.sousCategorie],
             ["Pâtes, semoule, riz", "Pâtes, semoule, riz", "Pâtes, semoule, riz", "Charcuterie, jambon", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
+          v("ticket : farines à part", [categorieArticle("FRANCINE FARINE BLE")?.sousCategorie, categorieArticle("MAIZENA 400G")?.sousCategorie], ["Farines", "Farines"]);
           v("ticket : eau et boissons (eaux, jus, sodas), biscuit toujours exclu",
             [categorieArticle("VOLVIC 6X1,5L")?.sousCategorie, categorieArticle("COCA COLA ZERO")?.sousCategorie, categorieArticle("JUS ORANGE PRESSEE")?.sousCategorie, categorieArticle("BISCUITS FRAISE")],
             ["Eau et boissons", "Eau et boissons", "Eau et boissons", null]);
