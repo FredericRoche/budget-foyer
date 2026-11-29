@@ -653,6 +653,8 @@ async function autotest(){
           const e1 = etatTicket(ot); ot.ventilation = [{montant: -12.1, categorie: "Alimentation", sousCategorie: "Courses"}, {montant: 0}];
           v("ticket détaillé préféré à la facturette ; filtre à ventiler, ventilé, facturette seule exclue",
             [ticketDeOperation(ot)?.id === jt.id, e1, etatTicket(ot), etatTicket(of)], [true, "a_ventiler", "ventile", ""]);
+          v("ticket : récapitulatif à un seul taux sans lignes, pas « détaillé » ; à deux taux, oui",
+            [texteDetaille("Taux-T-Tot.HT-Tot.TVA-Tot.TTC\n5,5% | 24.44| 1.34| 25.78|", 25.78), texteDetaille("RECAPITULATIF TVA\nA 5,50% 6,28 0,35 6,63\nB 20,00% 2,83 0,56 3,39\nTOTAL", 10.02)], [false, true]);
           for (const x of [ot, of]) supprimer("operations", x.id); for (const x of [jf, jt]) supprimer("justificatifs", x.id);
           // Remise non lue : les lignes dépassent le total, l'écart est déduit de la catégorie de l'opération
           const opr = {montant: -11, categorie: "Alimentation", sousCategorie: "Courses", lieu: ""};

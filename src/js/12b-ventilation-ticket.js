@@ -267,7 +267,8 @@ function apprendreLexique(lignes){
 /* Le ticket détaillé se reconnaît à son contenu, pas à son type : deux lignes d'articles au moins, ou un
    récapitulatif de TVA lisible. Une facturette de carte (montant seul) n'en a pas. */
 function texteDetaille(texte, total){
-  return lignesArticles(texte, total).length >= 2 || recapitulatifTva(texte, total).length >= 1;
+  // Un récapitulatif à un seul taux sans lignes ne permet aucune répartition (29/11/2026) : pas « détaillé »
+  return lignesArticles(texte, total).length >= 2 || recapitulatifTva(texte, total).length >= 2;
 }
 /* Pièce à lire pour une opération. Ticket et facturette photographiés à part donnent deux pièces du même
    montant : le ticket détaillé passe avant (29/11/2026 : la facturette était prise si elle venait en premier). */
@@ -331,11 +332,12 @@ async function ventilerDepuisTicket(op){
   const j = ticketDeOperation(op);
   if (!j) return message("Aucun ticket lu n'est rattaché à cette opération.", true);
   const p = propositionTicket(op, j);
-  if (!p.lignes.length) return message("Le texte lu ne donne ni lignes d'articles ni récapitulatif de TVA utilisable (facturette de carte seule, ou photo mal lue)." + (p.avertissement ? " " + p.avertissement : ""), true);
+  // Rien de lisible : la fenêtre s'ouvre quand même s'il y a une photo, pour saisir les articles en la lisant
+  if (!p.lignes.length && j.sansPiece) return message("Le texte lu ne donne ni lignes d'articles ni récapitulatif de TVA utilisable, et aucune photo n'est jointe.", true);
   const lignes = p.lignes.map(l => Object.assign({}, l, {propose: l.categorie + "|" + l.sousCategorie}));
   const corps = h("div");
   const recapTexte = p.recap.length ? "Récapitulatif de TVA lu : " + p.recap.map(x => nombre(x.taux, x.taux % 1 ? 1 : 0) + " % " + euros(x.ttc) + (x.deduit ? " (déduit du total)" : "")).join(" · ") : "Pas de récapitulatif de TVA lisible.";
-  corps.append(h("p", null, "Ticket de " + euros(p.total) + " : " + lignes.length + " ligne(s) lue(s). Corrigez la catégorie des lignes au besoin ; les lignes d'une même catégorie forment une part."),
+  corps.append(h("p", null, "Ticket de " + euros(p.total) + " : " + (lignes.length ? lignes.length + " ligne(s) lue(s). Corrigez la catégorie des lignes au besoin ; les lignes d'une même catégorie forment une part." : "la lecture n'a rien donné d'utilisable. Saisissez les articles d'après la photo avec « Ajouter une ligne » ; le reste ira dans la catégorie choisie.")),
     h("p", {class: "note"}, recapTexte + (p.avertissement ? " " + p.avertissement : "")));
   const table = h("table", {class: "serre"});
   table.appendChild(h("tr", null, h("th", null, "Ligne lue"), h("th", {class: "num"}, "Montant"), h("th", null, "TVA"), h("th", null, "Catégorie")));
