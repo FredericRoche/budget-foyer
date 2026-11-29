@@ -1,0 +1,242 @@
+/* ================= Ventilation depuis un ticket de caisse =================
+   Demande du 29/11/2026 : un passage dans un commerce mixte (supermarché, épicerie de producteurs) mêle des
+   rayons qu'on veut suivre à part (fruits et légumes, boucherie, crèmerie, droguerie…). Le texte lu sur le ticket
+   donne les lignes d'articles et, souvent, un récapitulatif par taux de TVA. On en tire une proposition de
+   ventilation, ligne par ligne, que l'utilisateur corrige et valide ; ses corrections enrichissent un lexique
+   (réglage « lexiqueTickets ») qui sert aux tickets suivants. Rien n'est enregistré sans lui.
+
+   Mesuré sur 18 tickets réels (6 d'un supermarché, 12 d'une épicerie de producteurs, oct.-nov. 2026) :
+   récapitulatif de TVA lisible sur 5 tickets sur 6 au supermarché (un chiffre à retrouver par différence avec le
+   total) ; lignes bien lues quand le ticket détaillé est photographié seul et droit, perdues sinon ; la moitié des
+   passages à l'épicerie n'ont que la facturette de carte (aucun détail). D'où : lignes d'abord, récapitulatif
+   de TVA à défaut, et le reste non lu toujours dans la catégorie de l'opération pour que le total tombe juste. */
+
+/* ---------- Lexique par défaut ----------
+   Motifs sur le libellé normalisé (majuscules, sans accents). Ordre : du plus spécifique au plus général (la
+   confiserie avant le chocolat d'un biscuit, la crème de douche avant la crème fraîche). Les catégories visées
+   qui n'existent pas encore dans le livre sont créées à l'enregistrement de la ventilation. */
+const LEXIQUE_TICKETS = [
+  [/\b(SHAMP|DOUCHE|DCHE|GEL DOUCHE|SAVON|DENTIF|PARODONT|BROSSE A DENT|DEODO|PROTEGE|SERV(IETTE)? HYG|TAMPON|COTON|MOUCHOIR|PAPIER TOIL|ESSUIE|LESSIVE|ADOUCISS|LIQ(UIDE)? VAISS|PASTILLE LAVE|EPONGE|JAVEL|NETTOY|SAC POUB|ALUMIN|FILM ETIR|RASOIR|COSMET|SPONTEX|ALLUM|PAPIER SULF|CEZAP|DECAP|CALGON|SOPALIN|ANTI.?CALC|DESTOP|AJAX|MIR|PAIC|SUN|FINISH)/, "Maison", "Droguerie, hygiène et entretien"],
+  [/\b(CHRYSANTH|FLEUR|BOUQUET|PLANTE|ROSIER|TERREAU|ENGRAIS|BULBE|SEMENCE)/, "Maison", "Fleurs et plantes"],
+  [/\b(VIN|VINS|CHAMPAGNE|CLAIRETTE|CREMANT|BIERE|CIDRE|WHISKY|RHUM|VODKA|PASTIS|PORTO|COGNAC|ARMAGNAC|LIQUEUR|AOP ROUGE|AOP BLANC)\b/, "Alimentation", "Vins et spiritueux"],
+  [/\b(HARIBO|BONBON|CONFISERIE|NOUGAT|FREEDENT|FREED|CHEWING|SUCETTE|CARAMEL|GUIMAUVE|DRAGEE|CHOCOLAT NOIR|TABLETTE)/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
+  [/\b(PAIN|BAGUETTE|CROISSANT|BRIOCHE|VIENNOIS|FOURNIL|TARTE|GATEAU|FOUGASSE|CHOUQUETTE|ECLAIR|FLAN)\b/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
+  [/\b(SAUMON|CABILLAUD|THON|CREVETTE|MOULE|HUITRE|POISSON|SURIMI|SARDINE|MAQUEREAU|DORADE|COLIN|MERLU|TRUITE|CALAMAR|SEICHE|ANCHOIS)/, "Alimentation", "Poissonnerie"],
+  [/\b(POITRIN|JAMBON|SAUCISS|SAUCISSON|BOEUF|BŒUF|VEAU|AGNEAU|PORC|POULET|VOLAILLE|DINDE|CANARD|LAPIN|ABATS|STEAK|BIFTECK|BOVIN|ROTI|CERVEL|LARDON|CHARCUT|TERRINE|RILLETTE|MERGUEZ|CHIPOLATA|ESCALOPE|FILET MIGNON|BLANC DE POULET|HACHE|BAVETTE|ENTRECOTE|GIGOT|PINTADE|CAILLE|FOIE)/, "Alimentation", "Boucherie, charcuterie, volaille"],
+  [/\b(FROMAGE|COMTE|EMMENTAL|BRIE|CAMEMBERT|CHEVRE|ROQUEFORT|MOZZA|MOZ7|PARMESAN|PARMIG|RACLETTE|REBLOCHON|TOMME|BLEU|FETA|RICOTTA|MASCARPONE|BEURRE|CREME|LAIT|YAOURT|YOG|FAISSELLE|FROMAGE BLANC|SKYR|OEUF|ŒUF|OEUFS|DANONE)/, "Alimentation", "Fromages et crèmerie"],
+  [/\b(POIRE|POMME|CITRON|POIREAU|PANAIS|EPINARD|AVOCAT|CAROTTE|HARICOT VERT|SALADE|LAITUE|MACHE|ROQUETTE|TOMATE|COURGETTE|AUBERGINE|POIVRON|OIGNON|ECHALOTE|AIL|BANANE|ORANGE|CLEMENTINE|MANDARINE|KIWI|RAISIN|FRAISE|FRAMBOISE|MYRTILLE|ABRICOT|PECHE|PRUNE|CERISE|MELON|PASTEQUE|ANANAS|MANGUE|CHAMPIGNON|CHANTERELLE|GIROLLE|CEPE|POTIRON|COURGE|POTIMARRON|BUTTERNUT|CELERI|FENOUIL|CHOU|BROCOLI|NAVET|BETTERAVE|RADIS|ENDIVE|ARTICHAUT|ASPERGE|CONCOMBRE|PATATE|POMME DE TERRE|PDT|HERBES|PERSIL|CIBOULETTE|BASILIC|CORIANDRE|MENTHE FRAICHE|GINGEMBRE|NOIX|NOISETTE|CHATAIGNE|MARRON)/, "Alimentation", "Fruits et légumes"],
+];
+// Mots qui annulent une correspondance trop large (« crème de douche » n'est pas de la crème, « pomme dauphine »
+// surgelée reste un plat préparé, un biscuit au chocolat reste de l'épicerie)
+const LEXIQUE_EXCLUS = /\b(BISCUIT|BISC|SPECULOO|GRESSIN|CEREAL|SAUCE|SOUPE|PUREE DE|CHIPS|BOISSON|JUS|NECTAR|SIROP|GLACE|SURGELE|PIZZA|QUICHE|LASAGNE|RAVIOLI|NUGGET|COMPOTE|CONFITURE|CREME DE|PATE A TARTINER)/;
+
+const cleArticle = lib => norm(lib).toUpperCase().replace(/[^A-Z0-9 ]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 24);
+
+/* Catégorie proposée pour une ligne : lexique appris (libellé exact), puis lexique par défaut ; null sinon. */
+function categorieArticle(libelle){
+  const cle = cleArticle(libelle); if (!cle) return null;
+  const appris = (LIVRE?.parametres?.lexiqueTickets || {})[cle];
+  if (appris){ const [categorie, sousCategorie] = appris.split("|"); return {categorie, sousCategorie, source: "appris"}; }
+  const t = " " + norm(libelle).toUpperCase().replace(/[^A-Z0-9Œ ]+/g, " ") + " ";
+  for (const [re, categorie, sousCategorie] of LEXIQUE_TICKETS){
+    if (!re.test(t)) continue;
+    // Un plat préparé ou un biscuit n'est pas un produit frais du rayon ; l'hygiène et la confiserie passent outre
+    if (categorie === "Alimentation" && !/confiserie|Vins/.test(sousCategorie) && LEXIQUE_EXCLUS.test(t)) return null;
+    return {categorie, sousCategorie, source: "lexique"};
+  }
+  return null;
+}
+
+/* ---------- Lecture du ticket ---------- */
+const RE_MONTANT_TICKET = /(\d{1,4})[,.](\d{2})(?!\d)/g;
+const montantsLigne = l => [...reparerMontantsOcr(l).matchAll(RE_MONTANT_TICKET)].map(m => +(m[1] + "." + m[2]));
+const LIGNE_HORS_ARTICLE = /TOTAL|MONTANT|TVA|IVA|ELIGIBLE|RENDRE|ESPECE|AMERICAN|EXPRESS|\bCB\b|CARTE|PAYE|BASE|TAUX|NB ARTICLES|NOMBRE D|ARTICLES VENDUS|SOUS.?TOTAL|REMISE|AVANTAGE|FIDELITE|CAGNOTTE|TICKET|CAISSE|CAISSIER|CLIENT|MERCI|SIRET|\bTEL\b|OUVERTURE|LUNDI|DIMANCHE|DEBIT|RECAP|CODE|HT\b|TTC/;
+
+/* Lignes d'articles : « LIBELLÉ … 1,77 EUR A » (code de TVA en lettre) ou « LIBELLÉ PU qté 4,11 (3) » (code
+   entre parenthèses). Le montant de la ligne est le dernier de la ligne. Une ligne sans libellé (« 6 X 0,74 EUR
+   4,44 EUR A ») reprend celui de la ligne précédente restée sans montant. */
+function lignesArticles(texte){
+  const lignes = String(texte || "").split(/\r?\n/).map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const r = []; let libelleEnAttente = "";
+  for (const brut of lignes){
+    const N = norm(brut).toUpperCase();
+    if (LIGNE_HORS_ARTICLE.test(N)){ libelleEnAttente = ""; continue; }
+    const code = (brut.match(/(?:EUR|€|\d)\s*[|]?\s*([ABCDÀ])\s*$/i) || [])[1] || (brut.match(/\(\s*([0-9])\s*\)\s*$/) || [])[1] || "";
+    const m = montantsLigne(brut.replace(/\(\s*[0-9]\s*\)\s*$/, ""));
+    const debutChiffres = brut.search(/\s\d|^\d/);
+    let libelle = (debutChiffres < 0 ? brut : brut.slice(0, debutChiffres)).replace(/^ART#.*$/i, "").replace(/[^\p{L}\d ' .\-\/]/gu, " ").replace(/\s+/g, " ").trim();
+    if (!m.length){
+      // Ligne de texte seule : libellé d'un article dont le prix suit, ou complément (« FRANCE », « MAP/BIO »)
+      if (/[A-Za-z]{3}/.test(brut) && !/^ART#/i.test(brut) && !/^\d{8,}$/.test(brut.replace(/\s/g, ""))) libelleEnAttente = libelle;
+      continue;
+    }
+    if (!/[A-Za-z]{3}/.test(libelle)) libelle = libelleEnAttente;
+    libelleEnAttente = "";
+    const montant = m[m.length - 1];
+    if (!libelle || !(montant > 0) || montant >= 1000) continue;
+    r.push({libelle, montant, code: code.toUpperCase().replace("À", "A")});
+  }
+  return r;
+}
+
+/* Récapitulatif de TVA : une ligne par taux, au plus huit lignes après l'en-tête (« RÉCAPITULATIF », « TAUX »,
+   « CODE TVA »), jusqu'au total. Une ligne est sûre quand deux de ses montants se répondent (HT × taux = TVA, ou
+   HT × (1 + taux) = TTC) ; le taux vient alors du calcul s'il est illisible (« 70,00% » pour 20 %). Les montants
+   sans virgule (« 4893 ») sont essayés en centimes. Une seule ligne douteuse ou manquante est retrouvée par
+   différence avec le total ; au-delà, rien (mieux vaut aucune proposition qu'une fausse). */
+const TAUX_TVA = [20, 10, 5.5, 2.1];
+function lireLigneRecap(l){
+  const N = norm(l).toUpperCase();
+  const jeton = N.replace(/O/g, "0").match(/(?:^|[\s(A-Z])(5[,.]?50?|10[,.]?0?0?|20[,.]?0?0?|2[,.]10?|0[,.]00)\s*[%X4]/) || N.match(/^\W*[A-D]?\W*(5[,.]50|20[,.]00|10[,.]00|2[,.]10)/);
+  let taux = null;
+  if (jeton){ const s = jeton[1].replace(",", "."); taux = s.startsWith("5") ? 5.5 : s.startsWith("10") ? 10 : s.startsWith("20") ? 20 : s.startsWith("2.1") ? 2.1 : 0; }
+  // Le taux imprimé (« 5,50 % », « 20,00 ») n'est pas un montant : retiré des candidats
+  const m = montantsLigne(l).filter((x, i) => !(i === 0 && taux != null && Math.abs(x - taux) < 0.005));
+  const reste = l;
+  const entiers = [...reste.matchAll(/(?<![\d,.])(\d{3,5})(?![\d,.])/g)].map(x => +x[1] / 100);
+  const cands = [...m, ...entiers];
+  const pres = (a, b) => Math.abs(a - b) <= 0.015;
+  for (const t of taux != null ? [taux, ...TAUX_TVA.filter(x => x !== taux)] : TAUX_TVA){
+    for (const ht of cands){
+      if (!(ht > 0)) continue;
+      const tva = Math.round(ht * t) / 100;
+      const xTva = tva >= 0.05 ? cands.find(x => x !== ht && pres(x, tva)) : undefined;
+      if (xTva !== undefined){
+        const ttc = Math.round((ht + xTva) * 100) / 100;
+        return {taux: t, ttc: cands.find(x => pres(x, ttc)) ?? ttc, sur: true};
+      }
+      const xTtc = cands.find(x => x > ht && pres(x, ht * (1 + t / 100)));
+      if (xTtc !== undefined) return {taux: t, ttc: xTtc, sur: true};
+    }
+  }
+  if (m.length >= 2 && pres(m[m.length - 1], m[m.length - 2])) return {taux: 0, ttc: m[m.length - 1], sur: true};
+  return {taux, ttc: m.length ? m[m.length - 1] : null, sur: false};
+}
+function recapitulatifTva(texte, total){
+  const lignes = String(texte || "").split(/\r?\n/);
+  const i0 = lignes.findIndex(l => /R[EÉ]CAP|TAUX|CODE ?[TI]VA|COCE ?TVA/i.test(norm(l)));
+  if (i0 < 0) return [];
+  const r = [];
+  for (const l of lignes.slice(i0 + 1, i0 + 9)){
+    const N = norm(l).toUpperCase();
+    if (/T0TAL|TOTAL|OTAL TVA|^TOTAT/.test(N)) break;
+    if (!/\d/.test(l)) continue;
+    const x = lireLigneRecap(l);
+    if (x.ttc == null && x.taux == null) continue;
+    if (x.taux != null && r.some(y => y.taux === x.taux)) continue;
+    r.push(x);
+  }
+  if (!r.length || !total) return [];
+  const douteux = r.filter(x => !x.sur);
+  const somme = Math.round(r.filter(x => x.sur).reduce((s, x) => s + x.ttc, 0) * 100) / 100;
+  const tout = Math.round(r.reduce((s, x) => s + (x.ttc || 0), 0) * 100) / 100;
+  const net = x => ({taux: x.taux, ttc: x.ttc, ...(x.deduit ? {deduit: true} : {})});
+  if (Math.abs(tout - total) < 0.015 && r.every(x => x.ttc != null && x.taux != null)) return r.map(net);
+  if (douteux.length === 1 && douteux[0].taux != null){
+    const d = Math.round((total - somme) * 100) / 100;
+    if (d > 0) return r.map(x => x === douteux[0] ? {taux: x.taux, ttc: d, deduit: true} : net(x));
+  }
+  return [];
+}
+
+/* ---------- Proposition ----------
+   Lignes classées par le lexique ; lignes non reconnues et reste non lu dans la catégorie de l'opération. Si les
+   lignes lues dépassent le total (lecture fautive), elles sont écartées et seul le récapitulatif de TVA sert :
+   la part à 20 % devient une part à préciser (droguerie, confiserie, boissons). */
+function propositionTicket(op, j){
+  const total = Math.round(Math.abs(op.montant) * 100) / 100;
+  const texte = j?.texteOCR || "";
+  let articles = lignesArticles(texte);
+  const recap = recapitulatifTva(texte, total);
+  const somme = Math.round(articles.reduce((s, a) => s + a.montant, 0) * 100) / 100;
+  let avertissement = "";
+  if (somme > total + 0.01) avertissement = "Lignes lues (" + euros(somme) + ") supérieures au total (" + euros(total) + ") : un montant est mal lu, corrigez-le.";
+  const base = {categorie: op.categorie, sousCategorie: op.sousCategorie};
+  const lignes = articles.map(a => Object.assign({}, a, categorieArticle(a.libelle) || Object.assign({source: ""}, base)));
+  const lu = Math.round(lignes.reduce((s, a) => s + a.montant, 0) * 100) / 100;
+  let reste = Math.round((total - lu) * 100) / 100;
+  // Rien de lu en lignes, mais un récapitulatif : la part hors 5,5 % devient une ligne à préciser
+  if (!lignes.length && recap.length > 1){
+    for (const x of recap.filter(x => x.taux !== 5.5 && x.ttc > 0)){
+      lignes.push(Object.assign({libelle: "Produits à " + nombre(x.taux, x.taux % 1 ? 2 : 0).replace(/,00$/, "") + " % (à préciser)", montant: x.ttc, code: "", source: "tva"}, base));
+    }
+    reste = Math.round((total - lignes.reduce((s, a) => s + a.montant, 0)) * 100) / 100;
+  }
+  return {total, lignes, reste, recap, avertissement};
+}
+
+/* Parts de ventilation : une par catégorie, nature de la catégorie, natures exactes = libellés (abrégés). */
+function partsDepuisLignes(op, lignes, reste){
+  const m = new Map();
+  const ajouter = (cat, sous, montant, libelle) => {
+    const k = cat + "|" + sous;
+    if (!m.has(k)) m.set(k, {montant: 0, categorie: cat, sousCategorie: sous, lieu: op.lieu, nature: natureParDefaut(cat), libelles: []});
+    const p = m.get(k); p.montant = Math.round((p.montant + montant) * 100) / 100; if (libelle) p.libelles.push(libelle);
+  };
+  for (const l of lignes) ajouter(l.categorie, l.sousCategorie, l.montant, l.libelle);
+  if (reste > 0.004) ajouter(op.categorie, op.sousCategorie, reste, "");
+  const parts = [...m.values()].map(p => {
+    const nx = p.libelles.map(x => x.toLowerCase()).join(", ");
+    return {montant: -p.montant, categorie: p.categorie, sousCategorie: p.sousCategorie, lieu: p.lieu, nature: p.nature, natureExacte: nx.length > 120 ? nx.slice(0, 117) + "…" : nx};
+  });
+  // Arrondis : la somme des parts égale exactement le montant de l'opération
+  const ecart = Math.round((op.montant - parts.reduce((s, p) => s + p.montant, 0)) * 100) / 100;
+  if (parts.length && Math.abs(ecart) >= 0.005) parts[parts.length - 1].montant = Math.round((parts[parts.length - 1].montant + ecart) * 100) / 100;
+  return parts;
+}
+
+/* Lexique appris : une ligne corrigée à la main retient sa catégorie pour ce libellé. */
+function apprendreLexique(lignes){
+  const lex = Object.assign({}, LIVRE.parametres.lexiqueTickets || {}); let n = 0;
+  for (const l of lignes){
+    if (!l.corrigee) continue;
+    const cle = cleArticle(l.libelle); if (!cle || l.source === "tva") continue;
+    lex[cle] = l.categorie + "|" + l.sousCategorie; n++;
+  }
+  if (n) modifierParametres({lexiqueTickets: lex});
+  return n;
+}
+
+function ticketDeOperation(op){
+  const js = (op.justificatifs || []).map(id => obtenir("justificatifs", id)).filter(j => j && j.texteOCR);
+  return js.find(j => Math.abs((j.montant || 0) - Math.abs(op.montant)) < 0.015) || js[0] || null;
+}
+
+/* ---------- Dialogue ---------- */
+async function ventilerDepuisTicket(op){
+  const j = ticketDeOperation(op);
+  if (!j) return message("Aucun ticket lu n'est rattaché à cette opération.", true);
+  const p = propositionTicket(op, j);
+  if (!p.lignes.length) return message("Le texte lu ne donne ni lignes d'articles ni récapitulatif de TVA utilisable (facturette de carte seule, ou photo mal lue)." + (p.avertissement ? " " + p.avertissement : ""), true);
+  const lignes = p.lignes.map(l => Object.assign({}, l, {propose: l.categorie + "|" + l.sousCategorie}));
+  const corps = h("div");
+  const recapTexte = p.recap.length ? "Récapitulatif de TVA lu : " + p.recap.map(x => nombre(x.taux, x.taux % 1 ? 1 : 0) + " % " + euros(x.ttc) + (x.deduit ? " (déduit du total)" : "")).join(" · ") : "Pas de récapitulatif de TVA lisible.";
+  corps.append(h("p", null, "Ticket de " + euros(p.total) + " : " + lignes.length + " ligne(s) lue(s). Corrigez la catégorie des lignes au besoin ; les lignes d'une même catégorie forment une part."),
+    h("p", {class: "note"}, recapTexte + (p.avertissement ? " " + p.avertissement : "")));
+  const table = h("table", {class: "serre"});
+  table.appendChild(h("tr", null, h("th", null, "Ligne lue"), h("th", {class: "num"}, "Montant"), h("th", null, "TVA"), h("th", null, "Catégorie")));
+  const resteTd = h("td", {class: "num"}), ecart = h("p", {class: "note"});
+  const reste = () => Math.round((p.total - lignes.reduce((s, l) => s + (l.montant || 0), 0)) * 100) / 100;
+  const majReste = () => { const r = reste(); resteTd.textContent = euros(r); resteTd.className = "num" + (r < -0.004 ? " neg" : "");
+    ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " : corrigez le montant mal lu (0 pour écarter une ligne)." : ""; };
+  for (const l of lignes){
+    const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
+    // Montant modifiable : un chiffre mal lu (« 6,46 » pour 0,46) se corrige ici
+    const mt = h("input", {type: "text", value: nombre(l.montant), style: {width: "5.5rem"}, oninput: e => { l.montant = Math.max(0, lireMontant(e.target.value) || 0); majReste(); }});
+    table.appendChild(h("tr", null, h("td", null, l.libelle + (l.source === "appris" ? " ·" : "")), h("td", {class: "num"}, mt), h("td", null, l.code || ""), h("td", null, sc)));
+  }
+  table.appendChild(h("tr", null, h("td", {class: "note"}, "Reste non lu ou non détaillé"), resteTd, h("td"), h("td", {class: "note"}, categorieComplete(op))));
+  majReste();
+  corps.append(table, ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Rien n'est enregistré avant « Ventiler »."));
+  const ok = await dialogue({titre: "Ventiler depuis le ticket", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
+    {libelle: "Ventiler", classe: "primaire", action: () => { if (reste() < -0.004){ message("Les lignes dépassent le total : corrigez un montant.", true); return false; } return true; }}]});
+  if (!ok) return;
+  const parts = partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste());
+  for (const x of parts) ajouterCategorieSilencieuse(x.categorie, x.sousCategorie);
+  op.ventilation = parts.length > 1 ? parts : undefined;
+  if (!op.ventilation){ delete op.ventilation; Object.assign(op, {categorie: parts[0].categorie, sousCategorie: parts[0].sousCategorie}); }
+  enregistrer("operations", op);
+  const n = apprendreLexique(lignes);
+  message("Ventilation enregistrée : " + parts.length + " part(s)" + (n ? " ; " + n + " libellé(s) retenu(s) pour les prochains tickets." : "."));
+  rafraichirEcran();
+}

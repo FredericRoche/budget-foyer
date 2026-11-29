@@ -575,6 +575,26 @@ async function autotest(){
           for (const x of [ja, jb, jc]) supprimer("justificatifs", x.id); supprimer("commercants", fe.id);
         }
         {
+          // Ventilation depuis un ticket : récapitulatif de TVA (taux mal lu, montant à retrouver), lignes, lexique
+          const superm = "SUPERMARCHE EXEMPLE\nGEL DOUCHE ARGILE 3,39 EUR B\nYAOURT NATURE 0,89 EUR A\nHARICOT VERT EXTRA 3,99 EUR A\nBISCUITS CHOCOLAT 1,75 EUR A\nMONTANT DU 10,02 EUR\nRECAPITULATIF TVA\nCODE TVA MT. HT MT. TVA MT. TTC\nA 5,50% 6,28 0,35 6,63\nB 70,00% 2,83 0,56 3,39\nTOTAL TVA 9,11 0,91 10,02";
+          const r1 = recapitulatifTva(superm, 10.02);
+          const r2 = recapitulatifTva("RECAPITULATIF TVA\nCODE TVA\n| 5,50 34,89 1:92 36,81\n20,004 2,54 0,51 3,\nOTAL TVA 37,43 2,43 39,86", 39.86);
+          const r3 = recapitulatifTva("TVA Taux Base TVA TTC\nTVA55% (3) 550 4893 2,69 51,6\nVA 10% (2) 1000 2727 2,73 30,0\nTotal HT 7620", 81.62);
+          const r4 = recapitulatifTva("RECAPITULATIF TVA\nA 5,50% 2,00 9,99 12,00\nB 20,00% 1,00 3,00 4,00\nTOTAL", 50);
+          v("ticket : récapitulatif de TVA (taux recalculé, montant sans virgule, rien si incohérent)",
+            [r1.map(x => x.taux + "=" + x.ttc).join(" "), r2.map(x => x.taux + "=" + x.ttc).join(" "), r3.map(x => x.taux + "=" + x.ttc).join(" "), r4.length],
+            ["5.5=6.63 20=3.39", "5.5=36.81 20=3.05", "5.5=51.62 10=30", 0]);
+          const epic = "Article PU Qté Total\nNAVET BLANC 2,50 0,898 kg 2,25 (3)\nPAIN COMPLET 3,50 1 un 3,50 (3)\nFOURNIL DU\nCONFIT CANARD 26,50 0,277 kg 7,35 (3)\nOEUF BIO 3,50 1 un 3,50 (3)\nCHRYSANTHEME 12,00 1 un 12,00 (2)\nTVA Taux Base TVA TTC\nTVA 5,5% (3) 5,50 15,73 0,87 16,60\nTVA 10% (2) 10,00 10,91 1,09 12,00\nTTC 28,60";
+          const op = {montant: -28.6, categorie: "Alimentation", sousCategorie: "Courses", lieu: ""};
+          const pr = propositionTicket(op, {texteOCR: epic});
+          const parts = partsDepuisLignes(op, pr.lignes, pr.reste);
+          v("ticket : lignes classées par le lexique, parts par catégorie, total exact",
+            [pr.lignes.map(l => l.sousCategorie).join(" | "), pr.reste, parts.length, Math.round(parts.reduce((s, x) => s + x.montant, 0) * 100) / 100, categorieArticle("CREME DE NOIX"), categorieArticle("LPO CREME DCHE EXTRA")?.sousCategorie],
+            ["Fruits et légumes | Boulangerie, pâtisserie, confiserie | Boucherie, charcuterie, volaille | Fromages et crèmerie | Fleurs et plantes", 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
+          const ps = propositionTicket({montant: -10.02, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: "MONTANT DU 10,02 EUR\nRECAPITULATIF TVA\nA 5,50% 6,28 0,35 6,63\nB 20,00% 2,83 0,56 3,39\nTOTAL"});
+          v("ticket sans lignes lues : la part hors 5,5 % est proposée à préciser", [ps.lignes.length, ps.lignes[0]?.montant, ps.reste], [1, 3.39, 6.63]);
+        }
+        {
           const bl = {lignes: [{categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", annuel: 1200, repartition: {Ville: 0.5, Campagne: 0.5}, logement: true}]};
           const o1 = enregistrer("operations", {compte: "x", date: "2027-03-05", montant: -100, libelle: "ESSAI ASSURANCE", categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", lieu: ""});
           const o2 = enregistrer("operations", {compte: "x", date: "2027-03-06", montant: -30, libelle: "ESSAI ASSURANCE 2", categorie: "Assurances essai", sousCategorie: "Habitation", nature: "Courante", lieu: "Ville"});

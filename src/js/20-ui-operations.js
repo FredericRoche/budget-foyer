@@ -172,12 +172,16 @@ async function ventilerOperation(o){
   corps.append(h("p", null, "Opération de " + euros(o.montant) + " : répartissez-la entre plusieurs postes."), liste,
     h("button", {class: "mini", onclick: () => { parts.push({montant: 0, categorie: o.categorie, sousCategorie: o.sousCategorie, lieu: o.lieu, nature: o.nature || natureParDefaut(o.categorie)}); rendre(); }}, "Ajouter une part"), reste);
   rendre();
+  // Ticket lu rattaché : proposition ligne par ligne (12b-ventilation-ticket), dans sa propre fenêtre
+  const ticket = o.montant < 0 && typeof ticketDeOperation === "function" ? ticketDeOperation(o) : null;
   const ok = await dialogue({titre: "Ventiler l'opération", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
+    ...(ticket ? [{libelle: "Depuis le ticket…", classe: "discret", valeur: "ticket"}] : []),
     {libelle: "Retirer la ventilation", classe: "discret", action: () => { delete o.ventilation; enregistrer("operations", o); return true; }},
     {libelle: "Enregistrer", classe: "primaire", action: () => {
       if (Math.abs(o.montant - somme(parts, p => p.montant)) >= 0.005){ message("La somme des parts doit égaler le montant.", true); return false; }
       o.ventilation = parts.length > 1 ? parts : undefined; if (!o.ventilation) delete o.ventilation; enregistrer("operations", o); return true;
     }}]});
+  if (ok === "ticket") return ventilerDepuisTicket(o);
   if (ok) rafraichirEcran();
 }
 async function nouvelleOperation(){
