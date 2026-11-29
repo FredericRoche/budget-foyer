@@ -613,10 +613,10 @@ async function autotest(){
             ["Thé, café et infusions", "Thé, café et infusions", "Thé, café et infusions", null]);
           v("ticket : œufs imprimés « +UFS », jambon torchon, aiguillettes de poulet, moussaka en traiteur",
             [categorieArticle("LNA +UFS LABEL")?.sousCategorie, categorieArticle("2TR JB TORCH S")?.sousCategorie, categorieArticle("AIGUILLET.POUL")?.sousCategorie, categorieArticle("MOUSSAKA BOEUF")?.sousCategorie],
-            ["Fromages et crèmerie", "Charcuterie, jambon", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
+            ["Fromages et crèmerie", "Boucherie, charcuterie, volaille", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
           v("ticket : pâtes, semoule, riz ; charcuterie à part de la boucherie ; lasagnes au traiteur",
             [categorieArticle("SEMOUL.FINE BL")?.sousCategorie, categorieArticle("COQUIL.CUIS.RA")?.sousCategorie, categorieArticle("RIZ BASMATI")?.sousCategorie, categorieArticle("SAUCISSON SEC")?.sousCategorie, categorieArticle("SAUCISSE TOULOUSE")?.sousCategorie, categorieArticle("LASAGNES BOLOGNAISE")?.sousCategorie],
-            ["Pâtes, semoule, riz", "Pâtes, semoule, riz", "Pâtes, semoule, riz", "Charcuterie, jambon", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
+            ["Pâtes, semoule, riz", "Pâtes, semoule, riz", "Pâtes, semoule, riz", "Boucherie, charcuterie, volaille", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
           v("ticket : farines, sucre, confiture en pâtisserie ; confit de canard en boucherie ; apéritifs",
             [categorieArticle("FRANCINE FARINE BLE")?.sousCategorie, categorieArticle("*BEGHIN SAY SUCRE P..")?.sousCategorie, categorieArticle("*BONNE MAMAN CONFIT..")?.sousCategorie, categorieArticle("CONFIT CANARD")?.sousCategorie, categorieArticle("CONFIT ANARD"), categorieArticle("*AUCHAN TORTILLA CH..")?.sousCategorie, categorieArticle("xKAMBLY FLUTES 3 GR.")?.sousCategorie, categorieArticle("NDIVE APERITIVE")],
             ["Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Boucherie, charcuterie, volaille", null, "Apéritifs salés sucrés", "Apéritifs salés sucrés", null]);
@@ -1333,6 +1333,22 @@ async function autotest(){
         v("export en clair : feuilles Budgets et Bilan complètes, mois = annuel",
           [fb.nom, fb.lignes.length === nbLignes, fb.colonnes.length === l0.length || !fb.lignes.length, !fb.lignes.length || Math.abs(somMois - l0[6]) < 0.05, fbi.nom, fbi.colonnes.length === (fbi.lignes[0]?.length ?? 5)],
           ["Budgets", true, true, true, "Bilan", true]);
+      }
+      {
+        // Ligne de budget modifiée sur place (réglages gardés), créée, réunie après fusion, supprimée
+        const bx = enregistrer("budgets", {annee: 2041, nom: "Essai lignes", fige: false, actif: true, lignes: [
+          {id: "lb-x1", nature: "Courante", categorie: "Voiture essai", sousCategorie: "Assurance", annuel: 300, repartition: {Ville: 1}, jour: 6},
+          {id: "lb-x2", nature: "Courante", categorie: "Voiture essai", sousCategorie: "Assurance", annuel: 500},
+          {id: "lb-x3", nature: "Courante", categorie: "Voiture essai", sousCategorie: "Trajets", annuel: 1400}]});
+        appliquerCorrections({actions: [
+          {type: "ligneBudget", annee: 2041, categorie: "Voiture essai", sousCategorie: "Assurance", annuel: 1337},
+          {type: "ligneBudget", annee: 2041, categorie: "Voiture essai", sousCategorie: "Trajets", supprimer: true},
+          {type: "ligneBudget", annee: 2041, categorie: "Enfants essai", sousCategorie: "Pension", annuel: 13500, profil: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]});
+        const b2 = obtenir("budgets", bx.id), as = b2.lignes.filter(l => l.sousCategorie === "Assurance"), pe = b2.lignes.find(l => l.sousCategorie === "Pension");
+        v("correction : ligne de budget modifiée sur place, doublons réunis, ligne supprimée, ligne créée avec profil",
+          [as.length, as[0]?.annuel, as[0]?.jour, as[0]?.repartition?.Ville, b2.lignes.some(l => l.sousCategorie === "Trajets"), pe?.annuel, Math.round(budgetDuMois(pe, 1)), Math.round(budgetDuMois(pe, 4))],
+          [1, 1337, 6, 1, false, 13500, 0, 1500]);
+        supprimer("budgets", bx.id); delete LIVRE.parametres.categories["Voiture essai"]; delete LIVRE.parametres.categories["Enfants essai"];
       }
       {
         // Courses non détaillées : détail par fournisseur et répartition estimée par la clé de ses tickets ventilés

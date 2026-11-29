@@ -13,7 +13,16 @@
      (de: ["", ""] vise ses opérations encore sans catégorie)
    - categorieFiche {fiche, categorie, sousCategorie} : classement par défaut fixé, sans toucher au passé
    - natureCategorie {categorie, sousCategorie?, nature} : nature (Courante, Exceptionnelle, Hors budget…) de toutes
-     les opérations, et parts ventilées, de cette catégorie */
+     les opérations, et parts ventilées, de cette catégorie
+   - ligneBudget {annee, categorie, sousCategorie, annuel?, profil?, nature?, supprimer?} : une ligne du budget actif
+     de l'année, modifiée sur place (les autres réglages restent : répartition par lieu, paiement, jour, type de
+     site), créée si elle n'existe pas, ou supprimée. Plusieurs lignes de même catégorie (après une fusion de
+     sous-catégories) sont réunies en une seule. Demande du 29/11/2026 : reporter une revue du budget ligne à
+     ligne, sans jamais réécrire le budget (règle du 05/11/2026). */
+function lignesBudgetDe(b, cat, sous){ return (b?.lignes || []).filter(l => l.categorie === cat && (l.sousCategorie || "") === (sous || "")); }
+function texteLigneBudget(a){
+  return a.annee + " · " + a.categorie + " › " + (a.sousCategorie || "") + " : " + (a.supprimer ? "supprimée" : (a.annuel != null ? euros(a.annuel, 0) + " par an" : "") + (a.profil ? " (profil " + a.profil.join(" ") + ")" : "") + (a.nature ? " · " + a.nature : ""));
+}
 const partsNatureAChanger = a => vivants("operations").flatMap(o => {
   const r = [];
   const vise = (cat, sous) => cat === a.categorie && (!a.sousCategorie || (sous || "") === a.sousCategorie);
@@ -84,6 +93,15 @@ function preparerCorrections(lu){
         return f ? {ok: true, n: 0, texte: "« " + a.fiche + " » : classement par défaut " + a.categorie + " › " + (a.sousCategorie || "") + " (opérations passées inchangées)"}
           : {ok: false, texte: "Fiche « " + a.fiche + " » introuvable : ignorée"};
       }
+      if (a.type === "ligneBudget"){
+        const b = budgetActif(a.annee);
+        if (!b) return {ok: false, texte: "Aucun budget " + a.annee + " : ligne ignorée"};
+        // Une sous-catégorie déplacée plus haut dans le lot compte comme la ligne visée
+        const n = lignesBudgetDe(b, a.categorie, a.sousCategorie).length + lu.actions.filter(x => x.type === "deplacerSousCategorie" && x.vers[0] === a.categorie && x.vers[1] === a.sousCategorie)
+          .reduce((s, x) => s + lignesBudgetDe(b, x.de[0], x.de[1]).length, 0);
+        const etat = a.supprimer ? (n ? "" : " (déjà absente)") : n > 1 ? " (" + n + " lignes réunies)" : n ? " (modifiée)" : " (créée)";
+        return {ok: true, n: n || (a.supprimer ? 0 : 1), texte: "Budget " + texteLigneBudget(a) + etat};
+      }
       if (a.type === "natureCategorie"){
         const n = partsNatureAChanger(a).length;
         return {ok: true, n, texte: [a.categorie, a.sousCategorie].filter(Boolean).join(" › ") + " : nature « " + a.nature + " » pour " + n + " opération(s) ou part(s)"};
@@ -126,6 +144,25 @@ function appliquerCorrections(lu){
         enregistrer("operations", Object.assign(o, {categorie: a.vers[0], sousCategorie: a.vers[1], nature: natureParDefaut(a.vers[0]), statut: "classe", verrou: true}));
       if (a.ficheParDefaut){ Object.assign(f, {categorie: a.vers[0], sousCategorie: a.vers[1], fixe: true}); enregistrer("commercants", f); }
       faites++;
+    } else if (a.type === "ligneBudget"){
+      const b = budgetActif(a.annee); if (!b) continue;
+      const ls = lignesBudgetDe(b, a.categorie, a.sousCategorie);
+      if (a.supprimer){ b.lignes = b.lignes.filter(l => !ls.includes(l)); enregistrer("budgets", b); faites++; continue; }
+      let l = ls[0];
+      if (!l){
+        ajouterCategorieSilencieuse(a.categorie, a.sousCategorie || "");
+        l = {id: "lb-" + idAleatoire(8), categorie: a.categorie, sousCategorie: a.sousCategorie || "", nature: a.nature || natureParDefaut(a.categorie), annuel: 0};
+        b.lignes.push(l);
+      }
+      // Lignes en double (sous-catégories fusionnées) : la première garde ses réglages, les autres disparaissent
+      if (ls.length > 1){
+        if (a.annuel == null) l.annuel = somme(ls, x => x.annuel || 0);
+        b.lignes = b.lignes.filter(x => !ls.slice(1).includes(x));
+      }
+      if (a.annuel != null) l.annuel = a.annuel;
+      if (a.profil) l.profil = a.profil;
+      if (a.nature) l.nature = a.nature;
+      enregistrer("budgets", b); faites++;
     } else if (a.type === "natureCategorie"){
       for (const {o, i} of partsNatureAChanger(a)){
         if (i >= 0) o.ventilation[i].nature = a.nature; else o.nature = a.nature;

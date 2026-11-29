@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-MmL9eF3zEPmWqvZoskEYwbxL2CuOErvVWibbW8l8/EY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-3MSK1wD7MEwMOastwfeQPQI/TFyMORoENsyNsV5VqMk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1541";
+const VERSION_APP = "2026-11-29.1735";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -3130,7 +3130,16 @@ function appliquerRegles(contenu){
      (de: ["", ""] vise ses opérations encore sans catégorie)
    - categorieFiche {fiche, categorie, sousCategorie} : classement par défaut fixé, sans toucher au passé
    - natureCategorie {categorie, sousCategorie?, nature} : nature (Courante, Exceptionnelle, Hors budget…) de toutes
-     les opérations, et parts ventilées, de cette catégorie */
+     les opérations, et parts ventilées, de cette catégorie
+   - ligneBudget {annee, categorie, sousCategorie, annuel?, profil?, nature?, supprimer?} : une ligne du budget actif
+     de l'année, modifiée sur place (les autres réglages restent : répartition par lieu, paiement, jour, type de
+     site), créée si elle n'existe pas, ou supprimée. Plusieurs lignes de même catégorie (après une fusion de
+     sous-catégories) sont réunies en une seule. Demande du 29/11/2026 : reporter une revue du budget ligne à
+     ligne, sans jamais réécrire le budget (règle du 05/11/2026). */
+function lignesBudgetDe(b, cat, sous){ return (b?.lignes || []).filter(l => l.categorie === cat && (l.sousCategorie || "") === (sous || "")); }
+function texteLigneBudget(a){
+  return a.annee + " · " + a.categorie + " › " + (a.sousCategorie || "") + " : " + (a.supprimer ? "supprimée" : (a.annuel != null ? euros(a.annuel, 0) + " par an" : "") + (a.profil ? " (profil " + a.profil.join(" ") + ")" : "") + (a.nature ? " · " + a.nature : ""));
+}
 const partsNatureAChanger = a => vivants("operations").flatMap(o => {
   const r = [];
   const vise = (cat, sous) => cat === a.categorie && (!a.sousCategorie || (sous || "") === a.sousCategorie);
@@ -3201,6 +3210,15 @@ function preparerCorrections(lu){
         return f ? {ok: true, n: 0, texte: "« " + a.fiche + " » : classement par défaut " + a.categorie + " › " + (a.sousCategorie || "") + " (opérations passées inchangées)"}
           : {ok: false, texte: "Fiche « " + a.fiche + " » introuvable : ignorée"};
       }
+      if (a.type === "ligneBudget"){
+        const b = budgetActif(a.annee);
+        if (!b) return {ok: false, texte: "Aucun budget " + a.annee + " : ligne ignorée"};
+        // Une sous-catégorie déplacée plus haut dans le lot compte comme la ligne visée
+        const n = lignesBudgetDe(b, a.categorie, a.sousCategorie).length + lu.actions.filter(x => x.type === "deplacerSousCategorie" && x.vers[0] === a.categorie && x.vers[1] === a.sousCategorie)
+          .reduce((s, x) => s + lignesBudgetDe(b, x.de[0], x.de[1]).length, 0);
+        const etat = a.supprimer ? (n ? "" : " (déjà absente)") : n > 1 ? " (" + n + " lignes réunies)" : n ? " (modifiée)" : " (créée)";
+        return {ok: true, n: n || (a.supprimer ? 0 : 1), texte: "Budget " + texteLigneBudget(a) + etat};
+      }
       if (a.type === "natureCategorie"){
         const n = partsNatureAChanger(a).length;
         return {ok: true, n, texte: [a.categorie, a.sousCategorie].filter(Boolean).join(" › ") + " : nature « " + a.nature + " » pour " + n + " opération(s) ou part(s)"};
@@ -3243,6 +3261,25 @@ function appliquerCorrections(lu){
         enregistrer("operations", Object.assign(o, {categorie: a.vers[0], sousCategorie: a.vers[1], nature: natureParDefaut(a.vers[0]), statut: "classe", verrou: true}));
       if (a.ficheParDefaut){ Object.assign(f, {categorie: a.vers[0], sousCategorie: a.vers[1], fixe: true}); enregistrer("commercants", f); }
       faites++;
+    } else if (a.type === "ligneBudget"){
+      const b = budgetActif(a.annee); if (!b) continue;
+      const ls = lignesBudgetDe(b, a.categorie, a.sousCategorie);
+      if (a.supprimer){ b.lignes = b.lignes.filter(l => !ls.includes(l)); enregistrer("budgets", b); faites++; continue; }
+      let l = ls[0];
+      if (!l){
+        ajouterCategorieSilencieuse(a.categorie, a.sousCategorie || "");
+        l = {id: "lb-" + idAleatoire(8), categorie: a.categorie, sousCategorie: a.sousCategorie || "", nature: a.nature || natureParDefaut(a.categorie), annuel: 0};
+        b.lignes.push(l);
+      }
+      // Lignes en double (sous-catégories fusionnées) : la première garde ses réglages, les autres disparaissent
+      if (ls.length > 1){
+        if (a.annuel == null) l.annuel = somme(ls, x => x.annuel || 0);
+        b.lignes = b.lignes.filter(x => !ls.slice(1).includes(x));
+      }
+      if (a.annuel != null) l.annuel = a.annuel;
+      if (a.profil) l.profil = a.profil;
+      if (a.nature) l.nature = a.nature;
+      enregistrer("budgets", b); faites++;
     } else if (a.type === "natureCategorie"){
       for (const {o, i} of partsNatureAChanger(a)){
         if (i >= 0) o.ventilation[i].nature = a.nature; else o.nature = a.nature;
@@ -4735,7 +4772,7 @@ const LEXIQUE_TICKETS = [
   [/\b(FROMAGE|COMTE|EMMENTAL|BRIE|CAMEMBERT|CHEVRE|ROQUEFORT|MOZZA|MOZ7|PARMESAN|PARMIG|RACLETTE|REBLOCHON|TOMME|BLEU|FETA|RICOTTA|MASCARPONE|BEURRE|CREME|LAIT|YAOURT|YOG|FAISSELLE|FROMAGE BLANC|SKYR|OEUF|ŒUF|OEUFS|UFS|DANONE|PETIT SUISSE|MARONSUIS)/, "Alimentation", "Fromages et crèmerie"],
   [/\b(SAUMON|CABILLAUD|THON|CREVETTE|MOULE|HUITRE|POISSON|SURIMI|SARDINE|MAQUEREAU|DORADE|COLIN|MERLU|TRUITE|CALAMAR|SEICHE|ANCHOIS)/, "Alimentation", "Poissonnerie"],
   [/\b(PATES|SPAGHETTI|TAGLIATELLE|LINGUINE|PENNE|FUSILLI|FARFALLE|COQUILLETTES?|COQUIL|MACARONI|TORTIGLIONI|NOUILLES|VERMICELLE|SEMOULE|SEMOUL|RIZ|RISOTTO|QUINOA|BOULGOUR|EBLY|LENTILLES?|POIS CHICHES|FLAGEOLETS|HARICOTS SECS|POLENTA|GNOCCHI)\b/, "Alimentation", "Pâtes, semoule, riz"],
-  [/\b(JAMBON|JB|TORCHON|TORCH|SAUCISSON|SALAMI|CHORIZO|COPPA|BRESAOLA|MORTADELLE|PANCETTA|LARDONS?|POITRIN|CHARCUT|TERRINE|RILLETTES?|PATE DE CAMPAGNE|PATE EN CROUTE|BOUDIN|ANDOUILLE|FOIE GRAS|GALANTINE)/, "Alimentation", "Charcuterie, jambon"],
+  [/\b(JAMBON|JB|TORCHON|TORCH|SAUCISSON|SALAMI|CHORIZO|COPPA|BRESAOLA|MORTADELLE|PANCETTA|LARDONS?|POITRIN|CHARCUT|TERRINE|RILLETTES?|PATE DE CAMPAGNE|PATE EN CROUTE|BOUDIN|ANDOUILLE|FOIE GRAS|GALANTINE)/, "Alimentation", "Boucherie, charcuterie, volaille"],  // fusion décidée le 29/11/2026
   [/\b(AIGUILLET|POUL|SAUCISS|BOEUF|BŒUF|VEAU|AGNEAU|PORC|POULET|VOLAILLE|DINDE|CANARD|LAPIN|ABATS|STEAK|BIFTECK|BOVIN|ROTI|CERVEL|MERGUEZ|CHIPOLATA|ESCALOPE|FILET MIGNON|BLANC DE POULET|HACHE|BAVETTE|ENTRECOTE|GIGOT|PINTADE|CAILLE|FOIE)/, "Alimentation", "Boucherie, charcuterie, volaille"],
   [/\b(POIRE|POMME|CITRON|POIREAU|PANAIS|EPINARD|AVOCAT|CAROTTE|HARICOT VERT|SALADE|LAITUE|MACHE|ROQUETTE|TOMATE|COURGETTE|AUBERGINE|POIVRON|OIGNON|ECHALOTE|AIL|BANANE|ORANGE|CLEMENTINE|MANDARINE|KIWI|RAISIN|FRAISE|FRAMBOISE|MYRTILLE|ABRICOT|PECHE|PRUNE|CERISE|MELON|PASTEQUE|ANANAS|MANGUE|CHAMPIGNON|CHANTERELLE|GIROLLE|CEPE|POTIRON|COURGE|POTIMARRON|BUTTERNUT|CELERI|FENOUIL|CHOU|BROCOLI|NAVET|BETTERAVE|RADIS|ENDIVE|ARTICHAUT|ASPERGE|CONCOMBRE|PATATE|POMME DE TERRE|PDT|HERBES|PERSIL|CIBOULETTE|BASILIC|CORIANDRE|MENTHE FRAICHE|GINGEMBRE|NOIX|NOISETTE|CHATAIGNE|MARRON)/, "Alimentation", "Fruits et légumes"],
 ];
@@ -11012,10 +11049,10 @@ async function autotest(){
             ["Thé, café et infusions", "Thé, café et infusions", "Thé, café et infusions", null]);
           v("ticket : œufs imprimés « +UFS », jambon torchon, aiguillettes de poulet, moussaka en traiteur",
             [categorieArticle("LNA +UFS LABEL")?.sousCategorie, categorieArticle("2TR JB TORCH S")?.sousCategorie, categorieArticle("AIGUILLET.POUL")?.sousCategorie, categorieArticle("MOUSSAKA BOEUF")?.sousCategorie],
-            ["Fromages et crèmerie", "Charcuterie, jambon", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
+            ["Fromages et crèmerie", "Boucherie, charcuterie, volaille", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
           v("ticket : pâtes, semoule, riz ; charcuterie à part de la boucherie ; lasagnes au traiteur",
             [categorieArticle("SEMOUL.FINE BL")?.sousCategorie, categorieArticle("COQUIL.CUIS.RA")?.sousCategorie, categorieArticle("RIZ BASMATI")?.sousCategorie, categorieArticle("SAUCISSON SEC")?.sousCategorie, categorieArticle("SAUCISSE TOULOUSE")?.sousCategorie, categorieArticle("LASAGNES BOLOGNAISE")?.sousCategorie],
-            ["Pâtes, semoule, riz", "Pâtes, semoule, riz", "Pâtes, semoule, riz", "Charcuterie, jambon", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
+            ["Pâtes, semoule, riz", "Pâtes, semoule, riz", "Pâtes, semoule, riz", "Boucherie, charcuterie, volaille", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
           v("ticket : farines, sucre, confiture en pâtisserie ; confit de canard en boucherie ; apéritifs",
             [categorieArticle("FRANCINE FARINE BLE")?.sousCategorie, categorieArticle("*BEGHIN SAY SUCRE P..")?.sousCategorie, categorieArticle("*BONNE MAMAN CONFIT..")?.sousCategorie, categorieArticle("CONFIT CANARD")?.sousCategorie, categorieArticle("CONFIT ANARD"), categorieArticle("*AUCHAN TORTILLA CH..")?.sousCategorie, categorieArticle("xKAMBLY FLUTES 3 GR.")?.sousCategorie, categorieArticle("NDIVE APERITIVE")],
             ["Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Boucherie, charcuterie, volaille", null, "Apéritifs salés sucrés", "Apéritifs salés sucrés", null]);
@@ -11732,6 +11769,22 @@ async function autotest(){
         v("export en clair : feuilles Budgets et Bilan complètes, mois = annuel",
           [fb.nom, fb.lignes.length === nbLignes, fb.colonnes.length === l0.length || !fb.lignes.length, !fb.lignes.length || Math.abs(somMois - l0[6]) < 0.05, fbi.nom, fbi.colonnes.length === (fbi.lignes[0]?.length ?? 5)],
           ["Budgets", true, true, true, "Bilan", true]);
+      }
+      {
+        // Ligne de budget modifiée sur place (réglages gardés), créée, réunie après fusion, supprimée
+        const bx = enregistrer("budgets", {annee: 2041, nom: "Essai lignes", fige: false, actif: true, lignes: [
+          {id: "lb-x1", nature: "Courante", categorie: "Voiture essai", sousCategorie: "Assurance", annuel: 300, repartition: {Ville: 1}, jour: 6},
+          {id: "lb-x2", nature: "Courante", categorie: "Voiture essai", sousCategorie: "Assurance", annuel: 500},
+          {id: "lb-x3", nature: "Courante", categorie: "Voiture essai", sousCategorie: "Trajets", annuel: 1400}]});
+        appliquerCorrections({actions: [
+          {type: "ligneBudget", annee: 2041, categorie: "Voiture essai", sousCategorie: "Assurance", annuel: 1337},
+          {type: "ligneBudget", annee: 2041, categorie: "Voiture essai", sousCategorie: "Trajets", supprimer: true},
+          {type: "ligneBudget", annee: 2041, categorie: "Enfants essai", sousCategorie: "Pension", annuel: 13500, profil: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]});
+        const b2 = obtenir("budgets", bx.id), as = b2.lignes.filter(l => l.sousCategorie === "Assurance"), pe = b2.lignes.find(l => l.sousCategorie === "Pension");
+        v("correction : ligne de budget modifiée sur place, doublons réunis, ligne supprimée, ligne créée avec profil",
+          [as.length, as[0]?.annuel, as[0]?.jour, as[0]?.repartition?.Ville, b2.lignes.some(l => l.sousCategorie === "Trajets"), pe?.annuel, Math.round(budgetDuMois(pe, 1)), Math.round(budgetDuMois(pe, 4))],
+          [1, 1337, 6, 1, false, 13500, 0, 1500]);
+        supprimer("budgets", bx.id); delete LIVRE.parametres.categories["Voiture essai"]; delete LIVRE.parametres.categories["Enfants essai"];
       }
       {
         // Courses non détaillées : détail par fournisseur et répartition estimée par la clé de ses tickets ventilés
