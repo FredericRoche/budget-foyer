@@ -608,6 +608,9 @@ async function autotest(){
           v("ticket : débris écartés (en-tête, facturette accolée, après le récapitulatif), libellé après un chiffre parasite",
             lignesArticles(deb, 9.15).map(l => l.libelle + " " + l.montant + l.code).join(" | "),
             "VIENNOIS CHOC 1.57A | CALGON ANT.C 3.45B | ITM PAIN BLE COMPLET 1.39A | CAFE GRAINS 2.74A");
+          v("ticket : thé, café et infusions reconnus, glace au café exclue",
+            [categorieArticle("*TWININGS THE LADY ..")?.sousCategorie, categorieArticle("CN.CAFE GRAINS ESPRE")?.sousCategorie, categorieArticle("INFUSION VERVEINE")?.sousCategorie, categorieArticle("GLACE CAFE")],
+            ["Thé, café et infusions", "Thé, café et infusions", "Thé, café et infusions", null]);
           // Taux du reste non lu : codes A/B rapprochés du récapitulatif ; rien si une ligne n'a pas de code
           const lr = [{montant: 1.57, code: "A"}, {montant: 3.49, code: "A"}, {montant: 3.45, code: "B"}, {montant: 3.36, code: "A"}, {montant: 1.39, code: "A"}];
           const rc = [{taux: 5.5, ttc: 9.81}, {taux: 20, ttc: 9.45}];

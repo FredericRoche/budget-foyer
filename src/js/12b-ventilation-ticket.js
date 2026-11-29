@@ -12,13 +12,14 @@
    de TVA à défaut, et le reste non lu toujours dans la catégorie de l'opération pour que le total tombe juste. */
 
 /* ---------- Lexique par défaut ----------
-   Motifs sur le libellé normalisé (majuscules, sans accents). Ordre : du plus spécifique au plus général (la crèmerie avant la poissonnerie pour « beurre moulé », la
+   Motifs sur le libellé normalisé (majuscules, sans accents). Ordre : du plus spécifique au plus général (le thé et le café avant la crèmerie, la crèmerie avant la poissonnerie pour « beurre moulé », la
    confiserie avant le chocolat d'un biscuit, la crème de douche avant la crème fraîche). Les catégories visées
    qui n'existent pas encore dans le livre sont créées à l'enregistrement de la ventilation. */
 const LEXIQUE_TICKETS = [
   [/\b(SHAMP|DOUCHE|DCHE|GEL DOUCHE|SAVON|DENTIF|PARODONT|BROSSE A DENT|DEODO|PROTEGE|SERV(IETTE)? HYG|TAMPON|COTON|MOUCHOIR|PAPIER TOIL|ESSUIE|LESSIVE|ADOUCISS|LIQ(UIDE)? VAISS|PASTILLE LAVE|EPONGE|JAVEL|NETTOY|SAC POUB|ALUMIN|FILM ETIR|RASOIR|COSMET|COLOGNE|PARFUM|MOUCH|KLEENEX|ESS.?TOUT|SPONTEX|ALLUM|PAPIER SULF|CEZAP|DECAP|CALGON|SOPALIN|ANTI.?CALC|DESTOP|AJAX|MIR\b|PAIC|SUN\b|FINISH)/, "Maison", "Droguerie, hygiène et entretien"],
   [/\b(CHRYSANTH|FLEUR|BOUQUET|PLANTE|ROSIER|TERREAU|ENGRAIS|BULBE|SEMENCE)/, "Maison", "Fleurs et plantes"],
   [/\b(VIN|VINS|CHAMPAGNE|CLAIRETTE|CREMANT|BIERE|CIDRE|WHISKY|RHUM|VODKA|PASTIS|PORTO|COGNAC|ARMAGNAC|LIQUEUR|AOP ROUGE|AOP BLANC)\b/, "Alimentation", "Vins et spiritueux"],
+  [/\b(THE|THES|TWININGS|KUSMI|LIPTON|DAMMANN|MARIAGE FRERES|PALAIS DES THES|INFUSION|TISANE|VERVEINE|TILLEUL|ROOIBOS|CAFE|CAFES|EXPRESSO|ESPRESSO|NESPRESSO|CAPSULES?|DOSETTES?|LAVAZZA|MALONGO|CARTE NOIRE|CHICOREE|ARABICA|ROBUSTA|MOULU)\b/, "Alimentation", "Thé, café et infusions"],
   [/\b(HARIBO|BONBON|CONFISERIE|NOUGAT|FREEDENT|FREED|CHEWING|SUCETTE|CARAMEL|GUIMAUVE|DRAGEE|CHOCOLAT NOIR|TABLETTE)/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
   [/\b(PAIN|BAGUETTE|CROISSANT|BRIOCHE|VIENNOIS|FOURNIL|TARTE|GATEAU|FOUGASSE|CHOUQUETTE|ECLAIR|FLAN)\b/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
   [/\b(FROMAGE|COMTE|EMMENTAL|BRIE|CAMEMBERT|CHEVRE|ROQUEFORT|MOZZA|MOZ7|PARMESAN|PARMIG|RACLETTE|REBLOCHON|TOMME|BLEU|FETA|RICOTTA|MASCARPONE|BEURRE|CREME|LAIT|YAOURT|YOG|FAISSELLE|FROMAGE BLANC|SKYR|OEUF|ŒUF|OEUFS|DANONE)/, "Alimentation", "Fromages et crèmerie"],
