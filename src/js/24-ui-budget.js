@@ -7,14 +7,16 @@ function selectionBudget(){ return ETAT_ECRAN.budget || (ETAT_ECRAN.budget = {})
 function budgetChoisi(sel, an){ return (sel.budget && obtenir("budgets", sel.budget)?.annee === an) ? obtenir("budgets", sel.budget) : budgetActif(an); }
 function selecteurBudget(sel, an, budget){
   const budgets = vivants("budgets").filter(b => b.annee === an);
-  return budgets.length > 1 ? selection(budgets.map(b => [b.id, b.nom]), budget?.id, {onchange: e => { sel.budget = e.target.value; rafraichirEcran(); }}) : null;
+  // Demande du 29/11/2026 : dire dans la liste quel budget est actif (celui que modifient les lots de corrections)
+  const actif = budgetActif(an);
+  return budgets.length > 1 ? selection(budgets.map(b => [b.id, b.nom + (b.id === actif?.id ? " · actif" : b.fige ? " · figée" : "")]), budget?.id, {onchange: e => { sel.budget = e.target.value; rafraichirEcran(); }}) : null;
 }
 declarerEcran("budget", {titre: "Budget et réalisé", rendre(c, etat){
   const m = moisCourant(etat); const an = +m.slice(0, 4), mo = +m.slice(5, 7);
   const budget = budgetChoisi(etat, an);
   const periode = etat.periode || (etat.periode = "mois"); const lieu = etat.lieu || "";
   const [d1, d2] = periode === "mois" ? [mo, mo] : periode === "cumul" ? [1, mo] : [1, 12];
-  c.appendChild(entete("Budget et réalisé", budget ? budget.nom + (budget.fige ? " · version figée" : "") + (budget.debut ? " · à partir du " + dateFr(budget.debut) : "") : "Aucun budget pour " + an, [
+  c.appendChild(entete("Budget et réalisé", budget ? budget.nom + (budget.id === budgetActif(an)?.id ? " · budget actif" : budget.fige ? " · version figée" : " · version non active") + (budget.debut ? " · à partir du " + dateFr(budget.debut) : "") : "Aucun budget pour " + an, [
     segments([["", "Tous"], ...LIVRE.parametres.lieux.map(l => [l, l])], lieu, v => { etat.lieu = v; rafraichirEcran(); }),
     choixPeriode(etat, rafraichirEcran),
     selecteurBudget(etat, an, budget),
