@@ -434,7 +434,7 @@ async function autotest(){
             const fb = enregistrer("commercants", {nom: "Doublon Essai A", alias: ["DOUBLON A"], stats: {}, natures: {}});
             const fc2 = enregistrer("commercants", {nom: "Doublon Essai B", alias: ["DOUBLON B"], stats: {}, natures: {}});
             const o1 = enregistrer("operations", {compte: cc.id, date: "2027-02-01", montant: -500, libelle: "VIR DEMENAGEUR ESSAI", commercant: fa.id, categorie: "Logement", sousCategorie: "Entretien"});
-            const o2 = enregistrer("operations", {compte: cc.id, date: "2027-02-02", montant: -5, libelle: "DOUBLON B", commercant: fc2.id, categorie: "Culture et loisirs", sousCategorie: "Livres, presse, sorties, jeux"});
+            const o2 = enregistrer("operations", {compte: cc.id, date: "2027-02-02", montant: -5, libelle: "DOUBLON B", commercant: fc2.id, categorie: "Culture et loisirs", sousCategorie: "Livres, presse, sorties, jeux", nature: "Ponctuelle"});
             const jd = enregistrer("justificatifs", {type: "devis", date: "2027-02-01", montant: 99, commercant: fa.id, commercantNom: fa.nom, natureExacte: "Étude de sol essai", statut: "a_rapprocher", operations: []});
             const lot = lireJson("c.json", JSON.stringify({format: "budget-foyer-corrections", actions: [
               {type: "renommerFiche", de: "Etude Essai", vers: "Demenageur Essai"}, {type: "creerFiche", nom: "Etude Essai", depuis: "Demenageur Essai", natureJustificatifs: "sol"},
@@ -453,6 +453,10 @@ async function autotest(){
             v("lot de corrections : renommage, fiche recréée avec son devis, fusion, reclassement", [obtenir("commercants", fa.id).nom, obtenir("justificatifs", jd.id).commercant === etude?.id, obtenir("operations", o1.id).commercant === fa.id,
               obtenir("operations", o2.id).commercant === fb.id, !obtenir("commercants", fc2.id), obtenir("operations", o2.id).categorie, obtenir("commercants", fb.id).categorie],
               ["Demenageur Essai", true, true, true, true, "Abonnements", "Abonnements"]);
+            v("lot de corrections : un reclassement garde la nature Ponctuelle choisie à la main", obtenir("operations", o2.id).nature, "Ponctuelle");
+            const ln = {actions: [{type: "natureOperation", fournisseur: "Doublon Essai A", date: "2027-02-02", montant: -5, nature: "Exceptionnelle"}]};
+            const apn = preparerCorrections(ln); appliquerCorrections(ln);
+            v("lot de corrections : nature d'une opération désignée par fiche, date et montant", [apn.lignes[0].ok, apn.lignes[0].n, obtenir("operations", o2.id).nature], [true, 1, "Exceptionnelle"]);
             for (const x of [o1, o2]) supprimer("operations", x.id); supprimer("justificatifs", jd.id);
             for (const f of [fa, fb, etude].filter(Boolean)) supprimer("commercants", f.id);
           }

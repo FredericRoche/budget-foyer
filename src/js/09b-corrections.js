@@ -18,7 +18,16 @@
      de l'année, modifiée sur place (les autres réglages restent : répartition par lieu, paiement, jour, type de
      site), créée si elle n'existe pas, ou supprimée. Plusieurs lignes de même catégorie (après une fusion de
      sous-catégories) sont réunies en une seule. Demande du 29/11/2026 : reporter une revue du budget ligne à
-     ligne, sans jamais réécrire le budget (règle du 05/11/2026). */
+     ligne, sans jamais réécrire le budget (règle du 05/11/2026).
+   - natureOperation {fournisseur, date, montant, nature} : nature d'une seule opération, désignée par sa fiche,
+     sa date d'achat et son montant (constat du 29/11/2026 : « reclasser » avait remis en Courante des achats
+     ponctuels ; il garde désormais Ponctuelle et Exceptionnelle). */
+// Nature après un reclassement : celle que la catégorie impose (Hors budget, projet…), sinon celle choisie à la main
+function natureApresReclassement(o, cat){
+  const d = natureParDefaut(cat);
+  return d === "Courante" && ["Ponctuelle", "Exceptionnelle"].includes(o.nature) ? o.nature : d;
+}
+const opsNatureOperation = (a, f) => opsDeFiche(f).filter(o => o.date === a.date && Math.abs(Math.abs(o.montant) - Math.abs(a.montant)) < 0.005 && (o.montant < 0) === (a.montant < 0));
 function lignesBudgetDe(b, cat, sous){ return (b?.lignes || []).filter(l => l.categorie === cat && (l.sousCategorie || "") === (sous || "")); }
 function texteLigneBudget(a){
   return a.annee + " · " + a.categorie + " › " + (a.sousCategorie || "") + " : " + (a.supprimer ? "supprimée" : (a.annuel != null ? euros(a.annuel, 0) + " par an" : "") + (a.profil ? " (profil " + a.profil.join(" ") + ")" : "") + (a.nature ? " · " + a.nature : ""));
@@ -102,6 +111,10 @@ function preparerCorrections(lu){
         const etat = a.supprimer ? (n ? "" : " (déjà absente)") : n > 1 ? " (" + n + " lignes réunies)" : n ? " (modifiée)" : " (créée)";
         return {ok: true, n: n || (a.supprimer ? 0 : 1), texte: "Budget " + texteLigneBudget(a) + etat};
       }
+      if (a.type === "natureOperation"){
+        const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
+        return {ok: ops.length === 1, n: ops.length, texte: "« " + a.fournisseur + " » " + a.date + ", " + euros(a.montant) + " : " + (ops.length === 1 ? "nature « " + ops[0].nature + " » → « " + a.nature + " »" : ops.length ? ops.length + " opérations possibles : ignorée" : "opération introuvable : ignorée")};
+      }
       if (a.type === "natureCategorie"){
         const n = partsNatureAChanger(a).length;
         return {ok: true, n, texte: [a.categorie, a.sousCategorie].filter(Boolean).join(" › ") + " : nature « " + a.nature + " » pour " + n + " opération(s) ou part(s)"};
@@ -141,9 +154,13 @@ function appliquerCorrections(lu){
       const f = ficheNommee(a.fournisseur); if (!f) continue;
       ajouterCategorieSilencieuse(a.vers[0], a.vers[1]);
       for (const o of opsDeFiche(f).filter(o => deCategorie(o, a.de)))
-        enregistrer("operations", Object.assign(o, {categorie: a.vers[0], sousCategorie: a.vers[1], nature: natureParDefaut(a.vers[0]), statut: "classe", verrou: true}));
+        enregistrer("operations", Object.assign(o, {categorie: a.vers[0], sousCategorie: a.vers[1], nature: natureApresReclassement(o, a.vers[0]), statut: "classe", verrou: true}));
       if (a.ficheParDefaut){ Object.assign(f, {categorie: a.vers[0], sousCategorie: a.vers[1], fixe: true}); enregistrer("commercants", f); }
       faites++;
+    } else if (a.type === "natureOperation"){
+      const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
+      if (ops.length !== 1) continue;
+      enregistrer("operations", Object.assign(ops[0], {nature: a.nature})); faites++;
     } else if (a.type === "ligneBudget"){
       const b = budgetActif(a.annee); if (!b) continue;
       const ls = lignesBudgetDe(b, a.categorie, a.sousCategorie);
