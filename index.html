@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ui5xkd+iMc78cmSzfS1H0X9qpYyNa0Sb+AqhYxYMSB0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-w6NgwJkHyCirGlEXPZGSvTWrDQA9XElCKHXzQx9pomg=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1345";
+const VERSION_APP = "2026-11-29.1349";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4948,6 +4948,41 @@ function etatTicket(op){
   return op.ventilation && op.ventilation.length ? "ventile" : "a_ventiler";
 }
 
+/* ---------- Taux du reste non lu ----------
+   Demande du 29/11/2026 : le récapitulatif de TVA dit de quel côté tombe ce qui n'a pas été lu (ticket de 19,26 € :
+   les articles à 5,5 % lus font exactement 9,81 €, il manque 6,00 € à 20 %, donc un produit non alimentaire ou de la
+   confiserie). Les codes de TVA des lignes (A, B ; (3), (2) ; T1, T2) n'ont pas le même sens d'une enseigne à
+   l'autre : on essaie chaque correspondance code → taux et l'on garde celle qui laisse le reste sur le moins de taux,
+   sans qu'aucun taux ne soit dépassé. Rien si une ligne lue n'a pas de code, ou si deux lectures se valent. */
+const NATURE_TAUX = {5.5: "alimentaire", 10: "fleurs, plats préparés", 20: "non alimentaire, confiserie ou boisson", 2.1: "presse", 0: "presse ou hors taxe"};
+function tauxDuReste(lignes, recap){
+  const lues = lignes.filter(l => l.montant > 0);
+  const total = Math.round(recap.reduce((s, x) => s + x.ttc, 0) * 100) / 100;
+  const reste = Math.round((total - lues.reduce((s, l) => s + l.montant, 0)) * 100) / 100;
+  if (!recap.length || reste < 0.01) return null;
+  if (recap.length === 1) return [{taux: recap[0].taux, montant: reste}];
+  if (lues.some(l => !l.code)) return null;
+  const codes = [...new Set(lues.map(l => l.code))];
+  if (codes.length > recap.length) return null;
+  const somme = {}; for (const l of lues) somme[l.code] = Math.round(((somme[l.code] || 0) + l.montant) * 100) / 100;
+  let meilleur = null, egalite = false;
+  const essayer = (i, pris, attrib) => {
+    if (i === codes.length){
+      const ecarts = recap.map((x, k) => Math.round((x.ttc - codes.filter((c, j) => attrib[j] === k).reduce((s, c) => s + somme[c], 0)) * 100) / 100);
+      if (ecarts.some(e => e < -0.02)) return;
+      const score = ecarts.filter(e => e > 0.01).length, cle = ecarts.join("|");
+      if (!meilleur || score < meilleur.score){ meilleur = {score, ecarts, cle}; egalite = false; }
+      else if (score === meilleur.score && cle !== meilleur.cle) egalite = true;
+      return;
+    }
+    for (let k = 0; k < recap.length; k++) if (!pris.has(k)){ pris.add(k); attrib[i] = k; essayer(i + 1, pris, attrib); pris.delete(k); }
+  };
+  essayer(0, new Set(), []);
+  if (!meilleur || egalite) return null;
+  return recap.map((x, k) => ({taux: x.taux, montant: meilleur.ecarts[k]})).filter(x => x.montant > 0.01);
+}
+const texteTauxDuReste = r => r && r.length ? r.map(x => euros(x.montant) + " à " + nombre(x.taux, x.taux % 1 ? 1 : 0) + " %" + (NATURE_TAUX[x.taux] ? " (" + NATURE_TAUX[x.taux] + ")" : "")).join(" ; ") : "";
+
 /* ---------- Dialogue ---------- */
 async function ventilerDepuisTicket(op){
   const j = ticketDeOperation(op);
@@ -4963,7 +4998,9 @@ async function ventilerDepuisTicket(op){
   table.appendChild(h("tr", null, h("th", null, "Ligne lue"), h("th", {class: "num"}, "Montant"), h("th", null, "TVA"), h("th", null, "Catégorie")));
   const resteTd = h("td", {class: "num"}), ecart = h("p", {class: "note"});
   const reste = () => Math.round((p.total - lignes.reduce((s, l) => s + (l.montant || 0), 0)) * 100) / 100;
+  const tauxTd = h("td", {class: "note"});
   const majReste = () => { const r = reste(); resteTd.textContent = euros(r); resteTd.className = "num" + (r < -0.004 ? " neg" : "");
+    const tr = texteTauxDuReste(tauxDuReste(lignes, p.recap)); tauxTd.textContent = categorieComplete(op) + (tr ? " · dont " + tr : "");
     ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " (remise non lue, ou montant mal lu) : l'écart est déduit de " + categorieComplete(op) + ". Corrigez un montant s'il est mal lu (0 pour écarter une ligne)." : ""; };
   for (const l of lignes){
     const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
@@ -4971,7 +5008,7 @@ async function ventilerDepuisTicket(op){
     const mt = h("input", {type: "text", value: nombre(l.montant), style: {width: "5.5rem"}, oninput: e => { l.montant = Math.max(0, lireMontant(e.target.value) || 0); majReste(); }});
     table.appendChild(h("tr", null, h("td", null, l.libelle + (l.source === "appris" ? " ·" : "")), h("td", {class: "num"}, mt), h("td", null, l.code || ""), h("td", null, sc)));
   }
-  table.appendChild(h("tr", null, h("td", {class: "note"}, "Reste non lu ou non détaillé"), resteTd, h("td"), h("td", {class: "note"}, categorieComplete(op))));
+  table.appendChild(h("tr", null, h("td", {class: "note"}, "Reste non lu ou non détaillé"), resteTd, h("td"), tauxTd));
   majReste();
   corps.append(table, ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Rien n'est enregistré avant « Ventiler »."));
   const ok = await dialogue({titre: "Ventiler depuis le ticket", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
@@ -10780,6 +10817,12 @@ async function autotest(){
           v("ticket : débris écartés (en-tête, facturette accolée, après le récapitulatif), libellé après un chiffre parasite",
             lignesArticles(deb, 9.15).map(l => l.libelle + " " + l.montant + l.code).join(" | "),
             "VIENNOIS CHOC 1.57A | CALGON ANT.C 3.45B | ITM PAIN BLE COMPLET 1.39A | CAFE GRAINS 2.74A");
+          // Taux du reste non lu : codes A/B rapprochés du récapitulatif ; rien si une ligne n'a pas de code
+          const lr = [{montant: 1.57, code: "A"}, {montant: 3.49, code: "A"}, {montant: 3.45, code: "B"}, {montant: 3.36, code: "A"}, {montant: 1.39, code: "A"}];
+          const rc = [{taux: 5.5, ttc: 9.81}, {taux: 20, ttc: 9.45}];
+          v("ticket : taux du reste non lu déduit du récapitulatif de TVA",
+            [JSON.stringify(tauxDuReste(lr, rc)), tauxDuReste(lr.concat([{montant: 1, code: ""}]), rc), JSON.stringify(tauxDuReste([{montant: 2, code: ""}], [{taux: 5.5, ttc: 5}])), tauxDuReste(lr, [{taux: 5.5, ttc: 9.81}, {taux: 20, ttc: 3.45}])],
+            ['[{"taux":20,"montant":6}]', null, '[{"taux":5.5,"montant":3}]', null]);
           // Ticket et facturette photographiés à part : le ticket détaillé est choisi ; filtre « à ventiler »
           const jf = enregistrer("justificatifs", {type: "facturette", date: "2027-02-10", montant: 12.1, texteOCR: "CARTE BANCAIRE\nSANS CONTACT\nMONTANT 12,10 EUR\nTICKET CLIENT"});
           const jt = enregistrer("justificatifs", {type: "ticket", date: "2027-02-10", montant: 12.1, texteOCR: supe});

@@ -249,6 +249,41 @@ function etatTicket(op){
   return op.ventilation && op.ventilation.length ? "ventile" : "a_ventiler";
 }
 
+/* ---------- Taux du reste non lu ----------
+   Demande du 29/11/2026 : le récapitulatif de TVA dit de quel côté tombe ce qui n'a pas été lu (ticket de 19,26 € :
+   les articles à 5,5 % lus font exactement 9,81 €, il manque 6,00 € à 20 %, donc un produit non alimentaire ou de la
+   confiserie). Les codes de TVA des lignes (A, B ; (3), (2) ; T1, T2) n'ont pas le même sens d'une enseigne à
+   l'autre : on essaie chaque correspondance code → taux et l'on garde celle qui laisse le reste sur le moins de taux,
+   sans qu'aucun taux ne soit dépassé. Rien si une ligne lue n'a pas de code, ou si deux lectures se valent. */
+const NATURE_TAUX = {5.5: "alimentaire", 10: "fleurs, plats préparés", 20: "non alimentaire, confiserie ou boisson", 2.1: "presse", 0: "presse ou hors taxe"};
+function tauxDuReste(lignes, recap){
+  const lues = lignes.filter(l => l.montant > 0);
+  const total = Math.round(recap.reduce((s, x) => s + x.ttc, 0) * 100) / 100;
+  const reste = Math.round((total - lues.reduce((s, l) => s + l.montant, 0)) * 100) / 100;
+  if (!recap.length || reste < 0.01) return null;
+  if (recap.length === 1) return [{taux: recap[0].taux, montant: reste}];
+  if (lues.some(l => !l.code)) return null;
+  const codes = [...new Set(lues.map(l => l.code))];
+  if (codes.length > recap.length) return null;
+  const somme = {}; for (const l of lues) somme[l.code] = Math.round(((somme[l.code] || 0) + l.montant) * 100) / 100;
+  let meilleur = null, egalite = false;
+  const essayer = (i, pris, attrib) => {
+    if (i === codes.length){
+      const ecarts = recap.map((x, k) => Math.round((x.ttc - codes.filter((c, j) => attrib[j] === k).reduce((s, c) => s + somme[c], 0)) * 100) / 100);
+      if (ecarts.some(e => e < -0.02)) return;
+      const score = ecarts.filter(e => e > 0.01).length, cle = ecarts.join("|");
+      if (!meilleur || score < meilleur.score){ meilleur = {score, ecarts, cle}; egalite = false; }
+      else if (score === meilleur.score && cle !== meilleur.cle) egalite = true;
+      return;
+    }
+    for (let k = 0; k < recap.length; k++) if (!pris.has(k)){ pris.add(k); attrib[i] = k; essayer(i + 1, pris, attrib); pris.delete(k); }
+  };
+  essayer(0, new Set(), []);
+  if (!meilleur || egalite) return null;
+  return recap.map((x, k) => ({taux: x.taux, montant: meilleur.ecarts[k]})).filter(x => x.montant > 0.01);
+}
+const texteTauxDuReste = r => r && r.length ? r.map(x => euros(x.montant) + " à " + nombre(x.taux, x.taux % 1 ? 1 : 0) + " %" + (NATURE_TAUX[x.taux] ? " (" + NATURE_TAUX[x.taux] + ")" : "")).join(" ; ") : "";
+
 /* ---------- Dialogue ---------- */
 async function ventilerDepuisTicket(op){
   const j = ticketDeOperation(op);
@@ -264,7 +299,9 @@ async function ventilerDepuisTicket(op){
   table.appendChild(h("tr", null, h("th", null, "Ligne lue"), h("th", {class: "num"}, "Montant"), h("th", null, "TVA"), h("th", null, "Catégorie")));
   const resteTd = h("td", {class: "num"}), ecart = h("p", {class: "note"});
   const reste = () => Math.round((p.total - lignes.reduce((s, l) => s + (l.montant || 0), 0)) * 100) / 100;
+  const tauxTd = h("td", {class: "note"});
   const majReste = () => { const r = reste(); resteTd.textContent = euros(r); resteTd.className = "num" + (r < -0.004 ? " neg" : "");
+    const tr = texteTauxDuReste(tauxDuReste(lignes, p.recap)); tauxTd.textContent = categorieComplete(op) + (tr ? " · dont " + tr : "");
     ecart.textContent = r < -0.004 ? "Les lignes dépassent le total de " + euros(-r) + " (remise non lue, ou montant mal lu) : l'écart est déduit de " + categorieComplete(op) + ". Corrigez un montant s'il est mal lu (0 pour écarter une ligne)." : ""; };
   for (const l of lignes){
     const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
@@ -272,7 +309,7 @@ async function ventilerDepuisTicket(op){
     const mt = h("input", {type: "text", value: nombre(l.montant), style: {width: "5.5rem"}, oninput: e => { l.montant = Math.max(0, lireMontant(e.target.value) || 0); majReste(); }});
     table.appendChild(h("tr", null, h("td", null, l.libelle + (l.source === "appris" ? " ·" : "")), h("td", {class: "num"}, mt), h("td", null, l.code || ""), h("td", null, sc)));
   }
-  table.appendChild(h("tr", null, h("td", {class: "note"}, "Reste non lu ou non détaillé"), resteTd, h("td"), h("td", {class: "note"}, categorieComplete(op))));
+  table.appendChild(h("tr", null, h("td", {class: "note"}, "Reste non lu ou non détaillé"), resteTd, h("td"), tauxTd));
   majReste();
   corps.append(table, ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Rien n'est enregistré avant « Ventiler »."));
   const ok = await dialogue({titre: "Ventiler depuis le ticket", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},

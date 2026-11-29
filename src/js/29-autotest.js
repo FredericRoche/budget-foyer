@@ -608,6 +608,12 @@ async function autotest(){
           v("ticket : débris écartés (en-tête, facturette accolée, après le récapitulatif), libellé après un chiffre parasite",
             lignesArticles(deb, 9.15).map(l => l.libelle + " " + l.montant + l.code).join(" | "),
             "VIENNOIS CHOC 1.57A | CALGON ANT.C 3.45B | ITM PAIN BLE COMPLET 1.39A | CAFE GRAINS 2.74A");
+          // Taux du reste non lu : codes A/B rapprochés du récapitulatif ; rien si une ligne n'a pas de code
+          const lr = [{montant: 1.57, code: "A"}, {montant: 3.49, code: "A"}, {montant: 3.45, code: "B"}, {montant: 3.36, code: "A"}, {montant: 1.39, code: "A"}];
+          const rc = [{taux: 5.5, ttc: 9.81}, {taux: 20, ttc: 9.45}];
+          v("ticket : taux du reste non lu déduit du récapitulatif de TVA",
+            [JSON.stringify(tauxDuReste(lr, rc)), tauxDuReste(lr.concat([{montant: 1, code: ""}]), rc), JSON.stringify(tauxDuReste([{montant: 2, code: ""}], [{taux: 5.5, ttc: 5}])), tauxDuReste(lr, [{taux: 5.5, ttc: 9.81}, {taux: 20, ttc: 3.45}])],
+            ['[{"taux":20,"montant":6}]', null, '[{"taux":5.5,"montant":3}]', null]);
           // Ticket et facturette photographiés à part : le ticket détaillé est choisi ; filtre « à ventiler »
           const jf = enregistrer("justificatifs", {type: "facturette", date: "2027-02-10", montant: 12.1, texteOCR: "CARTE BANCAIRE\nSANS CONTACT\nMONTANT 12,10 EUR\nTICKET CLIENT"});
           const jt = enregistrer("justificatifs", {type: "ticket", date: "2027-02-10", montant: 12.1, texteOCR: supe});
