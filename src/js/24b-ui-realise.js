@@ -50,14 +50,22 @@ const estNonDetaillee = s => /non d[ée]taill/i.test(norm(s || ""));
 function cleVentilationFournisseur(id){
   if (!id) return null;
   const ops = vivants("operations").filter(o => o.commercant === id && o.montant < 0 && (o.ventilation || []).length > 1);
-  const m = new Map(); let tot = 0;
-  for (const o of ops) for (const q of partsDe(o)){
-    if (estNonDetaillee(q.sousCategorie) || q.nature === "Revenu") continue;
-    const k = (q.categorie || "À préciser") + "|" + (q.sousCategorie || ""); m.set(k, (m.get(k) || 0) - q.montant); tot -= q.montant;
+  // Une sous-catégorie n'entre dans la clé que si elle revient dans deux tickets au moins (29/11/2026 : des magazines
+  // achetés une fois, des chrysanthèmes de Toussaint, étendus à l'année, faisaient 625 € et 538 € estimés) ; sa part
+  // reste alors « non répartie ».
+  const m = new Map(), vus = new Map(); let tot = 0;
+  for (const o of ops){
+    const dans = new Set();
+    for (const q of partsDe(o)){
+      if (estNonDetaillee(q.sousCategorie) || q.nature === "Revenu") continue;
+      const k = (q.categorie || "À préciser") + "|" + (q.sousCategorie || ""); m.set(k, (m.get(k) || 0) - q.montant); tot -= q.montant; dans.add(k);
+    }
+    for (const k of dans) vus.set(k, (vus.get(k) || 0) + 1);
   }
-  if (ops.length < 2 || tot <= 0) return {tickets: ops.length, parts: []};
-  return {tickets: ops.length, parts: [...m].filter(([, v]) => v > 0).map(([k, v]) => { const [categorie, sousCategorie] = k.split("|"); return {categorie, sousCategorie, part: v / tot}; })
-    .sort((a, b) => b.part - a.part)};
+  if (ops.length < 2 || tot <= 0) return {tickets: ops.length, parts: [], isole: 0};
+  const parts = [...m].filter(([k, v]) => v > 0 && (vus.get(k) || 0) >= 2).map(([k, v]) => { const [categorie, sousCategorie] = k.split("|"); return {categorie, sousCategorie, part: v / tot}; })
+    .sort((a, b) => b.part - a.part);
+  return {tickets: ops.length, parts, isole: Math.max(0, 1 - somme(parts, q => q.part))};
 }
 function nonDetailleParFournisseur(r, prec){
   const lignes = new Map();
@@ -73,10 +81,11 @@ function repartitionEstimee(fournisseurs){
     if (!(f.an > 0)) continue;
     if (!f.cle || !f.cle.parts.length){ sansCle += f.an; continue; }
     for (const q of f.cle.parts){ const k = q.categorie + "|" + q.sousCategorie; m.set(k, (m.get(k) || 0) + f.an * q.part); }
+    sansCle += f.an * (f.cle.isole || 0);
   }
   return {lignes: [...m].map(([k, v]) => { const [categorie, sousCategorie] = k.split("|"); return {categorie, sousCategorie, estime: v}; }).sort((a, b) => b.estime - a.estime), sansCle};
 }
-const texteCle = c => !c ? "" : c.parts.length ? c.parts.slice(0, 4).map(q => q.sousCategorie.split(/[,(]/)[0].trim() + " " + Math.round(q.part * 100) + " %").join(" · ") + (c.parts.length > 4 ? " · …" : "") : (c.tickets ? c.tickets + " ticket ventilé : trop peu" : "aucun ticket ventilé");
+const texteCle = c => !c ? "" : c.parts.length ? c.parts.slice(0, 4).map(q => q.sousCategorie.split(/[,(]/)[0].trim() + " " + Math.round(q.part * 100) + " %").join(" · ") + (c.parts.length > 4 ? " · …" : "") + (c.isole > 0.005 ? " · non réparti " + Math.round(c.isole * 100) + " %" : "") : (c.tickets ? c.tickets + " ticket(s) ventilé(s) : trop peu" : "aucun ticket ventilé");
 
 /* L'année et sa comparaison. Une année en cours (dernière opération avant le 31/12) se compare par défaut à la
    même période de l'année précédente : comparer onze mois à douze faisait paraître toutes les baisses plus fortes
@@ -206,10 +215,10 @@ function sectionNonDetaille(r, p, an, colonne, impression){
       h("th", {class: "num"}, "Non détaillé, estimé"), h("th", {class: "num"}, "Total estimé"))),
     h("tbody", null, est.lignes.map(q => { const cst = constate(q.categorie, q.sousCategorie);
         return h("tr", null, h("td", null, q.categorie + " › " + q.sousCategorie), h("td", {class: "num"}, e0(cst)), h("td", {class: "num"}, e0(q.estime)), h("td", {class: "num"}, e0(cst + q.estime))); }),
-      h("tr", null, h("td", null, "Sans clé (fournisseurs sans tickets ventilés)"), h("td"), h("td", {class: "num"}, e0(est.sansCle)), h("td")),
+      h("tr", null, h("td", null, "Non réparti (fournisseurs sans clé, achats isolés)"), h("td"), h("td", {class: "num"}, e0(est.sansCle)), h("td")),
       h("tr", {class: impression ? "imp-total" : "total"}, h("td", null, "Total réparti"), h("td"), h("td", {class: "num"}, e0(somme(est.lignes, q => q.estime) + est.sansCle)), h("td"))));
   const note = "Estimation : chaque fournisseur reçoit la répartition de ses passages déjà ventilés depuis un ticket (deux tickets au moins), appliquée à ses montants non détaillés de " + an
-    + ". Elle n'est pas enregistrée dans les opérations ; le constaté reste celui des tableaux ci-dessus.";
+    + ". Une sous-catégorie n'y entre que si elle revient dans deux tickets au moins ; un achat isolé reste non réparti. L'estimation n'est pas enregistrée dans les opérations ; le constaté reste celui des tableaux ci-dessus.";
   if (impression) return [h("h2", null, "Courses non détaillées : par fournisseur et répartition estimée"), t1, h("h3", null, "Répartition estimée " + an), t2, h("p", {class: "imp-note"}, note)];
   return h("section", {class: "carte"}, h("h2", null, "Courses non détaillées : par fournisseur et répartition estimée"),
     h("div", {class: "tableau"}, t1), h("h3", null, "Répartition estimée " + an), h("div", {class: "tableau"}, t2), h("p", {class: "note"}, note));
