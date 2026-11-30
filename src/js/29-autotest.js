@@ -161,6 +161,12 @@ async function autotest(){
       const tk = extraireTicket("Jean Dupont, architecte essai\nFacture\nn° Date\n2 6 – 0 7 – 10 2 12 / 10 /202 6\nMontant à régler TTC\n980 €");
       v("facture : date fragmentée et fournisseur nommé dans le texte", [tk.date, commercantPourTicket(tk)?.id === fp.id], ["2026-10-12", true]);
       {
+        // Titre du document et qualité de l'émetteur écartés ; le site donne le nom à défaut
+        const rel = extraireTicket(["RELEVES INDIVIDUELS PAR REPARTITION", "Administrateur de Biens", "1 rue Essai", "SAS au capital de 1 000 €", "www.gerance-essai.com", "Total : 100,00"].join("\n"));
+        const avis = extraireTicket(["AVIS D'ECHEANCE", "Cabinet Essai Gestion", "Total : 100,00"].join("\n"));
+        v("raison sociale : titre de document et qualité de l'émetteur écartés", [rel.raisonSociale, avis.raisonSociale], ["Gerance Essai", "Cabinet Essai Gestion"]);
+      }
+      {
         // L'adresse du client (« avenue de Valence, Paris ») ne doit pas faire reconnaître une boutique dont l'alias n'est fait que de lieux
         const fc = enregistrer("commercants", {nom: "Traiteur essai (place essai)", alias: ["RPG ST VALENCE PARIS"], stats: {}, natures: {}, categorie: "Alimentation"});
         const fh = extraireTicket("Hebergeur Essai Network SA\nFacture N° 12345\nClient : Jean Dupont\n10 avenue de Valence\n75005 Paris\nTotal TTC 13,68 €");

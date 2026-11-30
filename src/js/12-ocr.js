@@ -229,7 +229,10 @@ function extraireTicket(texte){
   }
   /* Raison sociale et enseigne : premières lignes significatives */
   const ignorer = /ARTICLES?\b|VENDUS|=|BIENVENUE|MERCI|TICKET|CAISSE|\bTEL\b|WWW|HTTP|@|^\d|SIRET|TVA|FACTURE|DUPLICATA|CLIENT|CONSERVER|CARTE BANCAIRE|SANS CONTACT|VENDEUR|VOUS A SERVI|SERVI PAR|CAISSIER|CAISSIERE|HOTESSE|OPERATEUR|^DEBIT|^MONTANT|^CB\b|VISA|MASTERCARD|^X{4}|^(MR|MME|MLLE|M\.|MM\.|MONSIEUR|MADAME|M ET MME|M\. ET MME)\b/;
-  const nomPossible = i => /[A-Za-z]{3}/.test(lignes[i]) && !ignorer.test(N[i]) && !estBanqueTerminal(lignes[i]) && nomPlausible(lignes[i]) && !/TOTAL|NET A PAYER|^DATE|^N° ?[A-Z0-9]|^DEVIS|^OBJET/.test(N[i]) && !montantsDe(lignes[i]).length && lignes[i].length <= 40;
+  // Titre du document ou simple qualité de l'émetteur : ni l'un ni l'autre ne nomme une entreprise (le 30/11/2026, un
+  // relevé de charges de copropriété était lu « RELEVES INDIVIDUELS PAR REPARTITION », puis « Administrateur de Biens »)
+  const titreDocument = /^(RELEVES?|AVIS D.ECHEANCE|AVIS DE (REGULARISATION|PAIEMENT|PRELEVEMENT|SITUATION)|QUITTANCE|DECOMPTE|APPEL DE (FONDS|CHARGES|COTISATIONS?)|REGULARISATION|ECHEANCIER|BORDEREAU|RECAPITULATIF|ETAT DES)\b|\bPAR REPARTITION\b|^(ADMINISTRATEURS? DE BIENS|SYNDIC( DE COPROPRIETE)?|GESTION LOCATIVE|AGENT IMMOBILIER)$/;
+  const nomPossible = i => /[A-Za-z]{3}/.test(lignes[i]) && !ignorer.test(N[i]) && !titreDocument.test(N[i]) && !estBanqueTerminal(lignes[i]) && nomPlausible(lignes[i]) && !/TOTAL|NET A PAYER|^DATE|^N° ?[A-Z0-9]|^DEVIS|^OBJET/.test(N[i]) && !montantsDe(lignes[i]).length && lignes[i].length <= 40;
   const tete = lignes.slice(0, 8).filter((l, i) => nomPossible(i));
   /* Facturette CB : le commerçant suit la ligne « LE jj/mm/aa A hh:mm » ; ce qui précède (banque, AID, broderie
      de la nappe lue avec le ticket) est écarté. À défaut de cette ligne, une ligne en capitales est préférée. */
@@ -245,7 +248,10 @@ function extraireTicket(texte){
   const sansCapital = l => l.replace(/\s+(CAPITAL|AU CAPITAL|RCS).*$/i, "").replace(/[\s,;.\-–]+$/, "").trim();
   const forme = lignes.filter(l => l.length <= 80 && (/\b(SARL|SAS|SASU|EURL|SNC|SCP|SELARL)\b/i.test(l) || /\bSA\b/.test(l)))
     .map(sansCapital).find(l => l && !formeJuridiqueSeule(cleLibelle(l))) || "";
-  res.enseigne = nomFacturette || tete[0] || "";
+  // À défaut de nom en tête, le site de l'émetteur (« www.nom-de-l-emetteur.com » → « Nom De L Emetteur »), à vérifier
+  const site = N.map(l => l.match(/\bWWW\.([A-Z0-9][A-Z0-9-]{2,})\.[A-Z]{2,}/)).find(Boolean);
+  const nomSite = site ? site[1].toLowerCase().split("-").filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(" ") : "";
+  res.enseigne = nomFacturette || tete[0] || nomSite;
   res.raisonSociale = forme || res.enseigne;
   res.confiance.commercant = forme ? "lu" : "à vérifier";
   return res;
