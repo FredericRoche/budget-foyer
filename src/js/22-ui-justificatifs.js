@@ -260,6 +260,11 @@ function ecranRapprochement(j, etat, attente){
       await ventilerDepuisTicket({montant: -Math.abs(x.montant), categorie: x.categorie || "À préciser", sousCategorie: x.sousCategorie || "", lieu: x.lieu || "", nature: x.nature || natureParDefaut(x.categorie)}, {justificatif: x});
     }}, (j.ventilationPrevue || []).length ? "Ventilation prévue : " + j.ventilationPrevue.length + " parts (modifier…)" : "Ventiler le ticket…") : null,
     h("button", {class: "mini danger", onclick: async () => { if (await confirmer("Supprimer ce justificatif ?", "Supprimer", true)){ for (const x of groupe){ delier(x); supprimer("justificatifs", x.id); } etat.choisi = null; rafraichirEcran(); } }}, "Supprimer")));
+  // Ventilation préparée : détail des parts sous la saisie (demande du 30/11/2026 : le seul bouton ne la montrait pas)
+  if ((j.ventilationPrevue || []).length) saisie.appendChild(h("div", {class: "carte", style: {marginTop: ".6rem", padding: ".5rem .8rem"}},
+    h("div", {class: "petit"}, h("strong", null, "Ventilation prévue"), " — reportée sur l'opération au rapprochement ; elle remplace la catégorie ci-dessus"),
+    h("table", {class: "serre", style: {marginTop: ".3rem"}}, h("tbody", null, j.ventilationPrevue.map(x => h("tr", null,
+      h("td", {class: "num"}, euros(Math.abs(x.montant))), h("td", null, x.categorie + " › " + (x.sousCategorie || "")), h("td", {class: "petit discret"}, x.natureExacte || "")))))));
   if (j.texteOCR) saisie.appendChild(h("details", {style: {marginTop: ".5rem"}}, h("summary", {class: "petit"}, "Texte lu sur la pièce"), h("div", {class: "texte-brut"}, j.texteOCR)));
   grille.appendChild(saisie);
   // 3. Candidats
