@@ -85,8 +85,10 @@ function ecranRapprochement(j, etat, attente){
   const groupe = j.groupe ? vivants("justificatifs").filter(x => x.groupe === j.groupe) : [j];
   const idx = attente.indexOf(j);
   const bloc = h("div");
+  // Date de l'en-tête : suit la date corrigée dans la saisie, avant même l'enregistrement
+  const dateEntete = h("span", null, dateFr(j.date));
   bloc.appendChild(h("div", {class: "outils", style: {justifyContent: "space-between", marginBottom: ".6rem"}},
-    h("div", null, h("strong", null, (groupe.length > 1 ? "Achat groupé · " : "") + (j.origine === "mobile" ? "Saisie du téléphone" : j.origine === "depot" ? "Pièce du dossier de dépôt" : j.sansPiece ? "Saisie sans pièce" : "Pièce ajoutée sur le PC") + " du " + dateFr(j.date)),
+    h("div", null, h("strong", null, (groupe.length > 1 ? "Achat groupé · " : "") + (j.origine === "mobile" ? "Saisie du téléphone" : j.origine === "depot" ? "Pièce du dossier de dépôt" : j.sansPiece ? "Saisie sans pièce" : "Pièce ajoutée sur le PC") + " du ", dateEntete),
       j.statut === "rapproche" ? h("span", {class: "pos"}, " · rapproché") : null, j.aValider ? h("span", {class: "neg"}, " · à valider : vérifiez et corrigez, puis « Valider la saisie »") : null,
       j.aValider ? piecesVoisines(j).map(x => h("div", {class: "note"}, "Peut-être déjà saisie : " + (x.commercantNom || x.raisonSociale || "fournisseur ?") + ", " + euros(x.montant) + " du " + dateFr(x.date)
         + (x.natureExacte ? " (« " + x.natureExacte + " »)" : "") + ". Si c'est la même pièce, supprimez celle-ci.")) : null),
@@ -170,8 +172,14 @@ function ecranRapprochement(j, etat, attente){
     const libPaye = () => estNoteFrais({type: type.value}) ? "Remboursé sur" : "Payé avec";
     const ligneCarte = ligneOcr(libPaye(), carte, [x.carte4 ? "carte ****" + x.carte4 : "", ticketNommeAmex(x) && x.carte !== "AMEX" ? "le ticket nomme American Express" : ""].filter(Boolean).join(" · "));
     type.addEventListener("change", () => { ligneCarte.querySelector("label").textContent = libPaye(); });
-    saisie.append(ligneOcr("Type", type, "reconnu"), ligneOcr("Montant", montant, x.origine === "mobile" || x.sansPiece ? "saisi" : "lu"), ligneOcr("Date", date, x.date && x.date < ajouterJours((x.cree || aujourdhui()).slice(0, 10), -270) ? h("span", {class: "neg"}, "plus de 9 mois avant la saisie : à vérifier")
-        : alerteDateLue(x.date, x.photoLe) ? h("span", {class: "neg"}, alerteDateLue(x.date, x.photoLe)) : x.heure ? "heure " + x.heure : ""), ligneOcr("N° de facture", num, x.numero ? "lu" : ""),
+    // Avis sur la date, recalculé à chaque correction du champ (constaté le 30/11/2026 : une date d'arrêté de comptes
+    // lue à la place de la date du document laissait « plus de 9 mois avant la saisie » après correction)
+    const avisDate = iso => iso && iso < ajouterJours((x.cree || aujourdhui()).slice(0, 10), -270) ? h("span", {class: "neg"}, "plus de 9 mois avant la saisie : à vérifier")
+        : alerteDateLue(iso, x.photoLe) ? h("span", {class: "neg"}, alerteDateLue(iso, x.photoLe)) : x.heure ? "heure " + x.heure : "";
+    const ligneDate = ligneOcr("Date", date, avisDate(x.date));
+    date.addEventListener("change", () => { const iso = date.value; if (!iso) return; vider(ligneDate.querySelector(".confiance")).append(avisDate(iso));
+      if (k === 0) dateEntete.textContent = dateFr(iso); });
+    saisie.append(ligneOcr("Type", type, "reconnu"), ligneOcr("Montant", montant, x.origine === "mobile" || x.sansPiece ? "saisi" : "lu"), ligneDate, ligneOcr("N° de facture", num, x.numero ? "lu" : ""),
       ligneOcr("Raison sociale lue", h("input", {type: "text", value: x.raisonSociale || "", readonly: true}), "lu, conservé"),
       ligneOcr("Fournisseur", h("span", {class: "pile"}, listeF, cm), connu && x.fournisseurDevine ? h("span", {class: "neg"}, "deviné dans le texte de la pièce : à confirmer") : connu ? "fichier des fournisseurs" : x.commercantNom ? (x.origine === "mobile" ? "provisoire, saisi sur le téléphone : à confirmer" : "nouveau, lu sur la pièce") : ""), ligneOcr("Nature exacte", nat, ""), sugg,
       ligneOcr("Catégorie", cat, fiche?.categorie ? "par défaut du fournisseur" : ""), ligneOcr("Lieu", lieu, ""), ligneCarte, ligneCheque, lignePayee, ligneSigne, ligneAssocies);
@@ -254,7 +262,21 @@ function ecranRapprochement(j, etat, attente){
       j.auto ? h("p", {class: "note"}, "Rapprochement fait d'office" + (j.rapprocheLe ? " le " + dateFr(j.rapprocheLe.slice(0, 10)) : "") + " : à défaire s'il ne correspond pas au relevé.") : null,
       h("button", {class: "discret", onclick: () => { for (const x of groupe) delier(x); rafraichirEcran(); }}, "Défaire le rapprochement"));
   } else {
-    const liste = candidats(groupe);
+    // Liste redessinée à chaque correction du montant, de la date, du type ou du moyen de paiement, sur un aperçu
+    // des pièces portant les valeurs saisies (constaté le 30/11/2026 : elle cherchait encore le montant lu après correction)
+    const zone = h("div"); cand.appendChild(zone);
+    const apercu = () => champsParJ.map(f => {
+      const m = lireMontant(f.montant.value), d = f.date.value;
+      return Object.assign({}, f.x, {montant: m ? Math.abs(m) : f.x.montant, date: d || f.x.date, type: f.type.value, carte: f.carte.value,
+        cheque: f.carte.value.startsWith("CHQ:") ? f.cheque.value.replace(/\D/g, "") : "", datePaiement: /^(CPT|CHQ):/.test(f.carte.value) ? f.payeeLe.value || "" : ""});
+    });
+    const dessiner = () => { vider(zone); dessinerCandidats(zone, apercu()); };
+    for (const f of champsParJ) for (const el of [f.montant, f.date, f.type, f.carte, f.cheque, f.payeeLe]) el.addEventListener("change", dessiner);
+    dessiner();
+  }
+  function dessinerCandidats(cand, vus){
+    const jv = vus[0];
+    const liste = candidats(vus);
     const propositionsGroupe = (j.propositions || []).filter(p => p.groupe && p.groupe.length > 1 && !j.groupe);
     for (const p of propositionsGroupe){
       const op = obtenir("operations", p.op); if (!op) continue;
@@ -268,14 +290,14 @@ function ecranRapprochement(j, etat, attente){
         h("span", {class: "petit"}, euros(x.op.montant) + " · écart de date " + (x.ecart > 0 ? "+" : "") + x.ecart + " j" + (x.sim > 0.4 ? " · nom proche" : ""))),
         h("div", {style: {textAlign: "right"}}, h("div", {class: "score"}, x.score + " %"), h("button", {class: "mini" + (i === 0 ? " primaire" : ""), onclick: () => { if (enregistrerSaisie() === false) return; lier(groupe, x.op, false); rafraichirEcran(); }}, "Rapprocher"))));
     });
-    const nf = estNoteFrais(j);
+    const nf = estNoteFrais(jv);
     if (!liste.length && !propositionsGroupe.length) cand.appendChild(h("p", {class: "vide"}, nf
-      ? "Aucun virement reçu de " + euros(somme(groupe, x => x.montant)) + " dans la fenêtre de dates : le remboursement n'est pas encore arrivé, ou le relevé n'est pas importé."
-      : "Aucune opération de " + euros(somme(groupe, x => x.montant)) + " dans la fenêtre de dates. Le relevé n'est peut-être pas encore importé."));
-    const [av, ap] = fenetre(j);
+      ? "Aucun virement reçu de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates : le remboursement n'est pas encore arrivé, ou le relevé n'est pas importé."
+      : "Aucune opération de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates. Le relevé n'est peut-être pas encore importé."));
+    const [av, ap] = fenetre(jv);
     cand.appendChild(h("p", {class: "note"}, nf
       ? "Note de frais : on attend un crédit (virement de remboursement) du montant exact, date −" + av + " / +" + ap + " jours. Les dépenses avancées restent rapprochées de leurs propres débits. Un seul candidat sûr : proposé en tête, à confirmer (le virement change de catégorie)."
-      : "Recherche : montant exact (seul ou en somme), carte cohérente, date −" + av + " / +" + ap + " jours (" + (j.type === "facture" || j.type === "devis" ? "facture ou devis" : "ticket ou facturette") + "). Un seul candidat sûr : rapproché d'office s'il ne change ni fournisseur ni catégorie, sinon proposé en tête."));
+      : "Recherche : montant exact (seul ou en somme), carte cohérente, date −" + av + " / +" + ap + " jours (" + (jv.type === "facture" || jv.type === "devis" ? "facture ou devis" : "ticket ou facturette") + "). Un seul candidat sûr : rapproché d'office s'il ne change ni fournisseur ni catégorie, sinon proposé en tête."));
     cand.appendChild(h("div", {class: "outils", style: {marginTop: ".6rem"}},
       nf ? null : h("button", {class: "discret", onclick: () => { if (enregistrerSaisie() === false) return; for (const x of groupe) x.carte = "ESPECES"; groupe.forEach(x => { if (!(x.operations || []).length) creerOperationEspeces(x); }); rafraichirEcran(); }}, "Aucune : paiement en espèces"),
       h("button", {class: "discret", onclick: () => { if (enregistrerSaisie() === false) return; for (const x of groupe) enregistrer("justificatifs", Object.assign(x, {reporte: aujourdhui()})); const suivant = attente[idx + 1]; etat.choisi = suivant ? suivant.id : null; rafraichirEcran(); }}, "Reporter")));
