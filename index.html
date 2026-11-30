@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-yLEo+e9YKkLLAQ7GKNbKz3L22QgBSFyXOTwOsyAhoOE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-/HZHdK7lbktUJ+txl74CiPzkCAgjCWWw2jsK5iwttqs=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-29.1832";
+const VERSION_APP = "2026-11-30.1404";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -827,12 +827,12 @@ const CATEGORIES_DEFAUT = {
   "Logement": ["Loyer", "Charges", "Électricité", "Gaz", "Eau", "Entretien", "Garde-meubles"],
   "Maison": ["Équipement, électroménager", "Bricolage et jardin", "Quincaillerie", "Fleurs"],
   "Télécom": ["Box et mobiles"],
-  "Abonnements": ["Abonnements numériques", "Presse"],
+  "Abonnements": ["Abonnements numériques"],
   "Assurances": ["Habitation", "Assistance", "Prévoyance"],
   "Santé": ["Soins et pharmacie", "Optique", "Mutuelle", "Remboursements"],
   "Soins personnels": ["Beauté, parfumerie, coiffeur"],
   "Habillement": ["Vêtements, chaussures, pressing"],
-  "Culture et loisirs": ["Livres, presse, sorties, jeux"],
+  "Culture et loisirs": ["Livres, sorties, jeux", "Abonnements presse et revues"],
   "Transports": ["Train et transports en commun", "Taxis", "Vélo"],
   "Voiture": ["Assurance", "Carburant et recharge", "Entretien", "Péages", "Stationnement"],
   "Voyages": ["Hôtels"],
@@ -1911,14 +1911,14 @@ const MCC = [
   [[5541, 5542, 5552], "Voiture", "Carburant et recharge"], [[4784], "Voiture", "Péages"], [[7523], "Voiture", "Stationnement"],
   [[7531, 7538, 5533], "Voiture", "Entretien"], [[4121], "Transports", "Taxis"], [[4111, 4112, 4131], "Transports", "Train et transports en commun"],
   [[7011, 3501], "Voyages", "Hôtels"], [[5611, 5621, 5631, 5651, 5655, 5661, 5691, 5699, 7210, 7216], "Habillement", "Vêtements, chaussures, pressing"],
-  [[5192, 5942, 5994, 7832, 7922, 7991, 7996], "Culture et loisirs", "Livres, presse, sorties, jeux"],
+  [[5192, 5942, 5994, 7832, 7922, 7991, 7996], "Culture et loisirs", "Livres, sorties, jeux"],
   [[7230, 7298, 5977], "Soins personnels", "Beauté, parfumerie, coiffeur"],
   [[5200, 5211, 5231, 5251, 5261], "Maison", "Bricolage et jardin"], [[5992], "Maison", "Fleurs"],
   [[5722, 5732, 5712, 5719], "Maison", "Équipement, électroménager"], [[6011], "Espèces", "Retraits"]
 ];
 const CATEGORIES_LCL = [
   [/restaurant/i, "Alimentation", "Restaurants et cafés"], [/epicerie|alimentation/i, "Alimentation", "Courses"],
-  [/pharmacie|medecin|dentiste|sante/i, "Santé", "Soins et pharmacie"], [/journaux|loisirs|culture/i, "Culture et loisirs", "Livres, presse, sorties, jeux"],
+  [/pharmacie|medecin|dentiste|sante/i, "Santé", "Soins et pharmacie"], [/journaux|loisirs|culture/i, "Culture et loisirs", "Livres, sorties, jeux"],
   [/habillement/i, "Habillement", "Vêtements, chaussures, pressing"], [/automobile|carburant/i, "Voiture", "Carburant et recharge"],
   [/liquide/i, "Espèces", "Retraits"]
 ];
@@ -10611,7 +10611,7 @@ async function autotest(){
     enregistrer("regles", {nom: "eau", contient: "EAU EXEMPLE", categorie: "Logement", sousCategorie: "Eau", lieu: "Autres", priorite: 10, active: true});
     v("règle appliquée", proposerClassement({libelle: "PRLV SEPA EAU EXEMPLE", montant: -50, date: "2027-04-02"}).categorie, "Logement");
     const opL = vivants("operations").find(o => /LIBRAIRIE/.test(o.libelle));
-    Object.assign(opL, {categorie: "Culture et loisirs", sousCategorie: "Livres, presse, sorties, jeux", lieu: "Autres"}); validerClassement(opL, true);
+    Object.assign(opL, {categorie: "Culture et loisirs", sousCategorie: "Livres, sorties, jeux", lieu: "Autres"}); validerClassement(opL, true);
     const p2 = proposerClassement({libelle: "LIBRAIRIE TEST PARIS", montant: -9, date: "2027-04-03"});
     v("correction mémorisée par le commerçant", [p2.categorie, p2.origine, p2.sur], ["Culture et loisirs", "commercant", true]);
 
@@ -10948,16 +10948,16 @@ async function autotest(){
             const fb = enregistrer("commercants", {nom: "Doublon Essai A", alias: ["DOUBLON A"], stats: {}, natures: {}});
             const fc2 = enregistrer("commercants", {nom: "Doublon Essai B", alias: ["DOUBLON B"], stats: {}, natures: {}});
             const o1 = enregistrer("operations", {compte: cc.id, date: "2027-02-01", montant: -500, libelle: "VIR DEMENAGEUR ESSAI", commercant: fa.id, categorie: "Logement", sousCategorie: "Entretien"});
-            const o2 = enregistrer("operations", {compte: cc.id, date: "2027-02-02", montant: -5, libelle: "DOUBLON B", commercant: fc2.id, categorie: "Culture et loisirs", sousCategorie: "Livres, presse, sorties, jeux", nature: "Ponctuelle"});
+            const o2 = enregistrer("operations", {compte: cc.id, date: "2027-02-02", montant: -5, libelle: "DOUBLON B", commercant: fc2.id, categorie: "Culture et loisirs", sousCategorie: "Livres, sorties, jeux", nature: "Ponctuelle"});
             const jd = enregistrer("justificatifs", {type: "devis", date: "2027-02-01", montant: 99, commercant: fa.id, commercantNom: fa.nom, natureExacte: "Étude de sol essai", statut: "a_rapprocher", operations: []});
             const lot = lireJson("c.json", JSON.stringify({format: "budget-foyer-corrections", actions: [
               {type: "renommerFiche", de: "Etude Essai", vers: "Demenageur Essai"}, {type: "creerFiche", nom: "Etude Essai", depuis: "Demenageur Essai", natureJustificatifs: "sol"},
               {type: "fusionnerFiches", garder: "Doublon Essai A", absorber: ["Doublon Essai B", "Inconnue Essai"]},
-              {type: "reclasser", fournisseur: "Doublon Essai A", de: ["Culture et loisirs", "Livres, presse, sorties, jeux"], vers: ["Abonnements", "Abonnements numériques"], ficheParDefaut: true}]}));
+              {type: "reclasser", fournisseur: "Doublon Essai A", de: ["Culture et loisirs", "Livres, sorties, jeux"], vers: ["Abonnements", "Abonnements numériques"], ficheParDefaut: true}]}));
             const ap = preparerCorrections(lot);
             // Aperçu enchaîné : une fusion avec nouveau nom, puis un reclassement sous ce nom, compte les opérations absorbées
             const ap2 = preparerCorrections({actions: [{type: "fusionnerFiches", garder: "Doublon Essai A", absorber: ["Doublon Essai B"], nom: "Doublon Essai"},
-              {type: "reclasser", fournisseur: "Doublon Essai", de: ["Culture et loisirs", "Livres, presse, sorties, jeux"], vers: ["Abonnements", "Abonnements numériques"]},
+              {type: "reclasser", fournisseur: "Doublon Essai", de: ["Culture et loisirs", "Livres, sorties, jeux"], vers: ["Abonnements", "Abonnements numériques"]},
               {type: "categorieFiche", fiche: "Doublon Essai", categorie: "Abonnements", sousCategorie: "Abonnements numériques"}]});
             v("lot de corrections : fiche retrouvée malgré espaces et ponctuation", ficheNommee("Doublon  essai A.")?.id, fb.id);
             v("lot de corrections : aperçu d'une fusion renommée puis reclassée", ap2.lignes.map(l => l.ok + ":" + (l.n || 0)), ["true:1", "true:1", "true:0"]);
@@ -11357,7 +11357,7 @@ async function autotest(){
     v("ticket du même achat : rattaché à la même opération", obtenir("justificatifs", j2.id).operations[0], opCafe.id);
     {
       // Pièce qui changerait la catégorie de l'opération : seulement proposée
-      const opX = enregistrer("operations", {compte: carte.id, date: "2027-03-20", montant: -44.4, libelle: "LIBRAIRIE CHANGE", categorie: "Culture et loisirs", sousCategorie: "Livres, presse, sorties, jeux", statut: "classe"});
+      const opX = enregistrer("operations", {compte: carte.id, date: "2027-03-20", montant: -44.4, libelle: "LIBRAIRIE CHANGE", categorie: "Culture et loisirs", sousCategorie: "Livres, sorties, jeux", statut: "classe"});
       const jx = enregistrer("justificatifs", {type: "ticket", date: "2027-03-20", montant: 44.4, carte: "X333", categorie: "Maison", sousCategorie: "Bricolage et jardin", statut: "a_rapprocher", operations: []});
       rapprocherTout();
       const px = obtenir("justificatifs", jx.id);
@@ -11368,7 +11368,7 @@ async function autotest(){
       // Compléter n'est pas modifier : catégorie seulement devinée, fiche née de l'import sans rien appris
       const fProv = enregistrer("commercants", {nom: "Libelle Brut Essai", alias: ["LIBELLE BRUT ESSAI"], stats: {}, natures: {}});
       const fVrai = enregistrer("commercants", {nom: "Quincaillerie Essai", alias: [], stats: {"Maison|Bricolage et jardin": 3}, natures: {}});
-      const opY = enregistrer("operations", {compte: carte.id, date: "2027-03-22", montant: -31.7, libelle: "LIBELLE BRUT ESSAI", commercant: fProv.id, categorie: "Culture et loisirs", sousCategorie: "Livres, presse, sorties, jeux", statut: "propose"});
+      const opY = enregistrer("operations", {compte: carte.id, date: "2027-03-22", montant: -31.7, libelle: "LIBELLE BRUT ESSAI", commercant: fProv.id, categorie: "Culture et loisirs", sousCategorie: "Livres, sorties, jeux", statut: "propose"});
       const jy = enregistrer("justificatifs", {type: "ticket", date: "2027-03-22", montant: 31.7, carte: "X333", commercant: fVrai.id, commercantNom: fVrai.nom, categorie: "Maison", sousCategorie: "Bricolage et jardin", statut: "a_rapprocher", operations: []});
       rapprocherTout();
       const oy = obtenir("operations", opY.id);

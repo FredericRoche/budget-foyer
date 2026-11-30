@@ -152,7 +152,7 @@ syn.append(["Dépenses sur douze mois – base du budget 2026 (FICTIF)"]); syn.a
 syn.append(["Nature", "Catégorie", "Sous-catégorie", "LCL compte", "LCL cartes (11 mois)", "LCL cartes annualisées", "Amex", "Total annuel", "Par mois", "Pertinent 2026", "Base 2026 (hors « Non »)", "Base 2026 par mois"])
 budget = [("Courante", "Alimentation", "Courses", 0, 9000, 1000), ("Courante", "Alimentation", "Restaurants et cafés", 0, 3000, 2400), ("Courante", "Logement", "Loyer", 38400, 0, 0),
           ("Courante", "Logement", "Électricité – Ville", 2200, 0, 0), ("Courante", "Logement", "Électricité – Campagne", 1800, 0, 0), ("Courante", "Logement", "Eau", 750, 0, 0),
-          ("Courante", "Télécom", "Box et mobiles", 1160, 0, 0), ("Courante", "Santé", "Soins et pharmacie", 0, 900, 0), ("Courante", "Culture et loisirs", "Livres, presse, sorties, jeux", 0, 600, 300),
+          ("Courante", "Télécom", "Box et mobiles", 1160, 0, 0), ("Courante", "Santé", "Soins et pharmacie", 0, 900, 0), ("Courante", "Culture et loisirs", "Livres, sorties, jeux", 0, 600, 300),
           ("Courante", "Voiture", "Carburant et recharge", 0, 1200, 0), ("Courante", "Soins personnels", "Beauté, parfumerie, coiffeur", 0, 900, 0), ("Ponctuelle", "Voyages", "Hôtels", 0, 0, 1500)]
 total = 0
 for nat, cat, sous, c1, c2, c3 in budget:
@@ -171,7 +171,7 @@ ana.append(["Nouvelle", "Santé", "Mutuelle (exemple)", 0, 0, 2400, 2400, 200])
 ops = wb.create_sheet("Opérations")
 ops.append(["Date", "Source", "Libellé", "Détail (relevé PDF)", "Montant bancaire", "Dépense nette", "Catégorie", "Sous-catégorie", "Lieu", "Ville du commerçant", "Nature", "Pertinent 2026", "Pro ?", "Référence", "Question", "Mois", "Ville / Campagne / Autres"])
 classement = {"BOUCHERIE DU MARCHE VILLE": ("Alimentation", "Courses", "Ville"), "PRIMEUR DE LA PLACE VILLE": ("Alimentation", "Courses", "Ville"), "SUPERMARCHE EXEMPLE CAMPAGNE": ("Alimentation", "Courses", "Campagne"),
-              "PHARMACIE CENTRALE VILLE": ("Santé", "Soins et pharmacie", "Ville"), "LIBRAIRIE DES ECOLES VILLE": ("Culture et loisirs", "Livres, presse, sorties, jeux", "Ville"),
+              "PHARMACIE CENTRALE VILLE": ("Santé", "Soins et pharmacie", "Ville"), "LIBRAIRIE DES ECOLES VILLE": ("Culture et loisirs", "Livres, sorties, jeux", "Ville"),
               "BRASSERIE DU COIN VILLE": ("Alimentation", "Restaurants et cafés", "Ville"), "STATION SERVICE CAMPAGNE": ("Voiture", "Carburant et recharge", "Campagne"), "FROMAGERIE PERRET VILLE": ("Alimentation", "Courses", "Ville")}
 for d, m, lib, mcc, cat in achats(D("2026-01-02"), D("2026-08-27"), 180):
     c, s, l = classement[lib]
