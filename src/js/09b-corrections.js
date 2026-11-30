@@ -25,8 +25,9 @@
      (ou supprimer: true) : ventilation type de la fiche, en montants fixes, pour ses prochains débits (07b ; 30/11/2026)
    - ventilerOperations {fournisseur, du, au, parts, reste, remplacer?} : la même découpe appliquée aux débits déjà
      importés de la fiche entre deux dates (ceux déjà ventilés restent, sauf remplacer: true)
-   - classerOperation {fournisseur, date, montant, categorie?, sousCategorie?, lieu?} : classement ou lieu d'une seule
-     opération, désignée comme pour natureOperation (deux avis d'impôt du même jour qui visent deux biens)
+   - classerOperation {fournisseur, date, montant, categorie?, sousCategorie?, lieu?, fiche?, natureExacte?} : classement,
+     lieu, fiche (créée si besoin) ou nature exacte d'une seule opération, désignée comme pour natureOperation (deux avis
+     d'impôt du même jour qui visent deux biens ; une opération rattachée à la mauvaise fiche par son libellé)
    - ligneBudget accepte aussi lieu (« Ville » : ligne entière à ce lieu) ou repartition ({lieu: part})
    - fichesDistinctes {fiches: [nomA, nomB]} : la paire n'est plus proposée en « doublons probables » (bouton
      « Distinctes » de l'écran Fournisseurs, en lot ; 30/11/2026)
@@ -143,7 +144,7 @@ function preparerCorrections(lu){
       }
       if (a.type === "classerOperation"){
         const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
-        const vers = [a.categorie ? a.categorie + " › " + (a.sousCategorie || "") : "", a.lieu !== undefined ? "lieu " + (a.lieu || "—") : ""].filter(Boolean).join(", ");
+        const vers = [a.fiche ? "fiche « " + a.fiche + " »" + (ficheNommee(a.fiche) ? "" : " (créée)") : "", a.categorie ? a.categorie + " › " + (a.sousCategorie || "") : "", a.lieu !== undefined ? "lieu " + (a.lieu || "—") : "", a.natureExacte ? "« " + a.natureExacte + " »" : ""].filter(Boolean).join(", ");
         return {ok: ops.length === 1, n: ops.length, texte: "« " + a.fournisseur + " » " + a.date + ", " + euros(a.montant) + " : " + (ops.length === 1 ? vers : ops.length ? ops.length + " opérations possibles : ignorée" : "opération introuvable : ignorée")};
       }
       if (a.type === "natureOperation"){
@@ -213,6 +214,8 @@ function appliquerCorrections(lu){
       if (ops.length !== 1) continue;
       if (a.categorie){ ajouterCategorieSilencieuse(a.categorie, a.sousCategorie || ""); Object.assign(ops[0], {categorie: a.categorie, sousCategorie: a.sousCategorie || ""}); }
       if (a.lieu !== undefined) ops[0].lieu = a.lieu;
+      if (a.natureExacte) ops[0].natureExacte = a.natureExacte;
+      if (a.fiche){ const g = ficheNommee(a.fiche) || enregistrer("commercants", {nom: a.fiche, alias: [], stats: {}, natures: {}}); ops[0].commercant = g.id; invaliderIndex(); }
       enregistrer("operations", Object.assign(ops[0], {statut: "classe", verrou: true})); faites++;
     } else if (a.type === "natureOperation"){
       const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];

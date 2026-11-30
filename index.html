@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-NKKMD0AWuJUAGMv/mihwrt/6QER1g6If1deEI6m814c=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aRR+TuhHYYuAoOc6Mtn8D0Je9pSiq/fXWbDEeOp3Ze8=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.1547";
+const VERSION_APP = "2026-11-30.1559";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -3204,8 +3204,9 @@ function appliquerRegles(contenu){
      (ou supprimer: true) : ventilation type de la fiche, en montants fixes, pour ses prochains débits (07b ; 30/11/2026)
    - ventilerOperations {fournisseur, du, au, parts, reste, remplacer?} : la même découpe appliquée aux débits déjà
      importés de la fiche entre deux dates (ceux déjà ventilés restent, sauf remplacer: true)
-   - classerOperation {fournisseur, date, montant, categorie?, sousCategorie?, lieu?} : classement ou lieu d'une seule
-     opération, désignée comme pour natureOperation (deux avis d'impôt du même jour qui visent deux biens)
+   - classerOperation {fournisseur, date, montant, categorie?, sousCategorie?, lieu?, fiche?, natureExacte?} : classement,
+     lieu, fiche (créée si besoin) ou nature exacte d'une seule opération, désignée comme pour natureOperation (deux avis
+     d'impôt du même jour qui visent deux biens ; une opération rattachée à la mauvaise fiche par son libellé)
    - ligneBudget accepte aussi lieu (« Ville » : ligne entière à ce lieu) ou repartition ({lieu: part})
    - fichesDistinctes {fiches: [nomA, nomB]} : la paire n'est plus proposée en « doublons probables » (bouton
      « Distinctes » de l'écran Fournisseurs, en lot ; 30/11/2026)
@@ -3322,7 +3323,7 @@ function preparerCorrections(lu){
       }
       if (a.type === "classerOperation"){
         const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
-        const vers = [a.categorie ? a.categorie + " › " + (a.sousCategorie || "") : "", a.lieu !== undefined ? "lieu " + (a.lieu || "—") : ""].filter(Boolean).join(", ");
+        const vers = [a.fiche ? "fiche « " + a.fiche + " »" + (ficheNommee(a.fiche) ? "" : " (créée)") : "", a.categorie ? a.categorie + " › " + (a.sousCategorie || "") : "", a.lieu !== undefined ? "lieu " + (a.lieu || "—") : "", a.natureExacte ? "« " + a.natureExacte + " »" : ""].filter(Boolean).join(", ");
         return {ok: ops.length === 1, n: ops.length, texte: "« " + a.fournisseur + " » " + a.date + ", " + euros(a.montant) + " : " + (ops.length === 1 ? vers : ops.length ? ops.length + " opérations possibles : ignorée" : "opération introuvable : ignorée")};
       }
       if (a.type === "natureOperation"){
@@ -3392,6 +3393,8 @@ function appliquerCorrections(lu){
       if (ops.length !== 1) continue;
       if (a.categorie){ ajouterCategorieSilencieuse(a.categorie, a.sousCategorie || ""); Object.assign(ops[0], {categorie: a.categorie, sousCategorie: a.sousCategorie || ""}); }
       if (a.lieu !== undefined) ops[0].lieu = a.lieu;
+      if (a.natureExacte) ops[0].natureExacte = a.natureExacte;
+      if (a.fiche){ const g = ficheNommee(a.fiche) || enregistrer("commercants", {nom: a.fiche, alias: [], stats: {}, natures: {}}); ops[0].commercant = g.id; invaliderIndex(); }
       enregistrer("operations", Object.assign(ops[0], {statut: "classe", verrou: true})); faites++;
     } else if (a.type === "natureOperation"){
       const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
@@ -12260,6 +12263,7 @@ async function autotest(){
           {type: "ventilerOperations", fournisseur: "Assureur essai", du: "2043-05-01", au: "2043-12-31", parts: [Object.assign({montant: 41}, PA)], reste: RE},
           {type: "ventilationFiche", fiche: "Assureur essai", parts: [Object.assign({montant: 41}, PA)], reste: RE},
           {type: "classerOperation", fournisseur: "Impôts essai", date: "2043-10-26", montant: -1500, categorie: "Impôts essai", sousCategorie: "TF A", lieu: "Ville"},
+          {type: "classerOperation", fournisseur: "Impôts essai", date: "2043-10-26", montant: -1000, fiche: "Fiche essai créée", natureExacte: "Avis B"},
           {type: "ligneBudget", annee: 2043, categorie: "Assurances essai", sousCategorie: "Habitation B", annuel: 600, lieu: "Paris"}]};
         const ap = preparerCorrections(lot);
         appliquerCorrections(lot);
@@ -12270,7 +12274,10 @@ async function autotest(){
           [ap.lignes.map(l => l.n).join(","), v1.map(x => x.montant + " " + x.lieu).join(" | "), v2.map(x => x.montant).join(" | "), !!obtenir("operations", d3.id).ventilation,
            (nouveau.ventilation || []).map(x => x.montant).join(" | "), obtenir("operations", t2.id).sousCategorie + " " + obtenir("operations", t2.id).lieu, obtenir("operations", t1.id).lieu,
            lb?.annuel + " " + JSON.stringify(lb?.repartition), partsDe(obtenir("operations", d2.id)).map(p => p.lieu).join(",")],
-          ["1,1,0,1,1", "-40.1 Paris | -60.2 Ville", "-41 | -69", false, "-41 | -79", "TF A Ville", "Autres", '600 {"Paris":1}', "Paris,Ville"]);
+          ["1,1,0,1,1,1", "-40.1 Paris | -60.2 Ville", "-41 | -69", false, "-41 | -79", "TF A Ville", "Autres", '600 {"Paris":1}', "Paris,Ville"]);
+        const fc = vivants("commercants").find(x => x.nom === "Fiche essai créée");
+        v("classer une opération : fiche créée et rattachée, nature exacte", [obtenir("operations", t1.id).commercant === fc?.id, obtenir("operations", t1.id).natureExacte], [true, "Avis B"]);
+        if (fc) supprimer("commercants", fc.id);
         for (const o of [d1, d2, d3, t1, t2]) supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("commercants", fi.id); supprimer("budgets", bx.id);
         delete LIVRE.parametres.categories["Assurances essai"]; delete LIVRE.parametres.categories["Impôts essai"];
       }

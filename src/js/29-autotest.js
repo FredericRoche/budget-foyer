@@ -1439,6 +1439,7 @@ async function autotest(){
           {type: "ventilerOperations", fournisseur: "Assureur essai", du: "2043-05-01", au: "2043-12-31", parts: [Object.assign({montant: 41}, PA)], reste: RE},
           {type: "ventilationFiche", fiche: "Assureur essai", parts: [Object.assign({montant: 41}, PA)], reste: RE},
           {type: "classerOperation", fournisseur: "Impôts essai", date: "2043-10-26", montant: -1500, categorie: "Impôts essai", sousCategorie: "TF A", lieu: "Ville"},
+          {type: "classerOperation", fournisseur: "Impôts essai", date: "2043-10-26", montant: -1000, fiche: "Fiche essai créée", natureExacte: "Avis B"},
           {type: "ligneBudget", annee: 2043, categorie: "Assurances essai", sousCategorie: "Habitation B", annuel: 600, lieu: "Paris"}]};
         const ap = preparerCorrections(lot);
         appliquerCorrections(lot);
@@ -1449,7 +1450,10 @@ async function autotest(){
           [ap.lignes.map(l => l.n).join(","), v1.map(x => x.montant + " " + x.lieu).join(" | "), v2.map(x => x.montant).join(" | "), !!obtenir("operations", d3.id).ventilation,
            (nouveau.ventilation || []).map(x => x.montant).join(" | "), obtenir("operations", t2.id).sousCategorie + " " + obtenir("operations", t2.id).lieu, obtenir("operations", t1.id).lieu,
            lb?.annuel + " " + JSON.stringify(lb?.repartition), partsDe(obtenir("operations", d2.id)).map(p => p.lieu).join(",")],
-          ["1,1,0,1,1", "-40.1 Paris | -60.2 Ville", "-41 | -69", false, "-41 | -79", "TF A Ville", "Autres", '600 {"Paris":1}', "Paris,Ville"]);
+          ["1,1,0,1,1,1", "-40.1 Paris | -60.2 Ville", "-41 | -69", false, "-41 | -79", "TF A Ville", "Autres", '600 {"Paris":1}', "Paris,Ville"]);
+        const fc = vivants("commercants").find(x => x.nom === "Fiche essai créée");
+        v("classer une opération : fiche créée et rattachée, nature exacte", [obtenir("operations", t1.id).commercant === fc?.id, obtenir("operations", t1.id).natureExacte], [true, "Avis B"]);
+        if (fc) supprimer("commercants", fc.id);
         for (const o of [d1, d2, d3, t1, t2]) supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("commercants", fi.id); supprimer("budgets", bx.id);
         delete LIVRE.parametres.categories["Assurances essai"]; delete LIVRE.parametres.categories["Impôts essai"];
       }
