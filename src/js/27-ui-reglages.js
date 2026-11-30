@@ -103,6 +103,22 @@ function reglagesCategories(c){
   c.appendChild(h("section", {class: "carte"}, h("h2", null, "Lieux et natures"), champ("Lieux (analytique), séparés par des virgules", lieux), champ("Natures, séparées par des virgules", natures,
     "« Hors budget » et « Revenu » ont un sens particulier : ne pas les renommer."),
     h("button", {class: "primaire mini", onclick: () => { modifierParametres({lieux: lieux.value.split(",").map(x => x.trim()).filter(Boolean), natures: natures.value.split(",").map(x => x.trim()).filter(Boolean)}); message("Enregistré."); }}, "Enregistrer")));
+  // Catégories sans lieu : comptées en entier dans « Autres » dans les lectures par lieu (13-calculs).
+  // Case de la catégorie = toute la catégorie ; sinon, cases de ses sous-catégories une à une.
+  const choisis = new Set(categoriesSansLieu().map(norm));
+  const cases = [];
+  const caseDe = (valeur, libelle) => { const i = h("input", {type: "checkbox", id: "sl-" + cases.length}); i.checked = choisis.has(norm(valeur)); cases.push({valeur, i}); return h("div", {class: "case"}, i, h("label", {for: i.id}, libelle)); };
+  const blocs = Object.entries(p.categories).filter(([cat]) => !["Transfert", "À préciser", "Revenus", "Épargne", "Patrimoine"].includes(cat)).map(([cat, sous]) => {
+    const tete = caseDe(cat, cat);
+    const det = sous.length > 1 ? h("div", {style: {marginLeft: "1.6rem"}}, sous.map(x => caseDe(cat + " › " + x, x))) : null;
+    if (det && !sous.some(x => choisis.has(norm(cat + " › " + x)))) det.hidden = true;
+    const plus = det ? h("button", {class: "mini discret", onclick: () => { det.hidden = !det.hidden; }}, "sous-catégories") : null;
+    return h("div", null, h("div", {class: "outils"}, tete, plus), det);
+  });
+  c.appendChild(h("section", {class: "carte", style: {marginTop: "1rem"}}, h("h2", null, "Catégories sans lieu"),
+    h("p", {class: "note"}, "Dépenses qui ne dépendent pas de la maison : dans les tableaux par lieu (budget, réalisé, coût par site), elles comptent en entier dans « Autres », quel que soit le lieu saisi. Cochez une catégorie entière, ou seulement certaines de ses sous-catégories (impôt sur le revenu, mais pas taxe foncière). Les opérations ne sont pas modifiées."),
+    ...blocs,
+    h("button", {class: "primaire mini", onclick: () => { modifierParametres({categoriesSansLieu: cases.filter(x => x.i.checked).map(x => x.valeur)}); message("Enregistré."); }}, "Enregistrer")));
   const liste = h("div");
   for (const [cat, sous] of Object.entries(p.categories)) liste.appendChild(h("p", null, h("strong", null, cat), " : " + sous.join(", ")));
   c.appendChild(h("section", {class: "carte", style: {marginTop: "1rem"}}, h("h2", null, "Catégories"), liste,

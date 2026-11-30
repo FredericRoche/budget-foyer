@@ -370,6 +370,15 @@ async function autotest(){
                doublonsOperations().some(d => d.ops.some(o => o.id === a1.id))],
               [5, true, true, true, true, true, "Marie", false, true, true, true, true, false]);
             v("réattribution : relancée, plus rien à déplacer", preparerReattribution([lc]).deplacements.length, 0);
+            // Catégories sans lieu (30/11/2026) : santé et impôt sur le revenu dans « Autres », taxe foncière gardant son lieu
+            const avantSL = LIVRE.parametres.categoriesSansLieu; delete LIVRE.parametres.categoriesSansLieu;
+            const lsl = [{categorie: "Santé", sousCategorie: "Soins et pharmacie", repartition: {Paris: 1}}, {categorie: "Impôts", sousCategorie: "Impôt sur le revenu", repartition: {Paris: 1}},
+              {categorie: "Impôts", sousCategorie: "Taxe foncière", repartition: {Ville: 1}}, {categorie: "Logement", sousCategorie: "Loyer", repartition: {Paris: 1}}];
+            const r1 = lsl.map(l => [partLieu(l, "Paris"), partLieu(l, "Ville"), partLieu(l, "Autres")].join(""));
+            LIVRE.parametres.categoriesSansLieu = ["Logement"];
+            const r2 = lsl.map(l => partLieu(l, "Autres")).join("");
+            if (avantSL === undefined) delete LIVRE.parametres.categoriesSansLieu; else LIVRE.parametres.categoriesSansLieu = avantSL;
+            v("catégories sans lieu : défaut (santé, impôt sur le revenu) et réglage", [r1, r2], [["001", "001", "010", "100"], "0001"]);
             for (const o of [a1, a2, amb, the, reste, p1, p2, deja]) supprimer("operations", o.id);
             supprimer("comptes", ck.id); if (c678) supprimer("comptes", c678.id); if (!nvAvant) supprimer("comptes", nv.id);
           }

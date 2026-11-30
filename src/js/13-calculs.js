@@ -13,8 +13,19 @@ function poidsMois(ligne){
   return Array(12).fill(1 / 12);
 }
 function budgetDuMois(ligne, mois){ return ligne.annuel * poidsMois(ligne)[mois - 1]; }
+/* Catégories « sans lieu » (demande du 30/11/2026) : une dépense qui ne dépend pas de la maison (soins, impôts,
+   frais bancaires, abonnements, cadeaux) compte en entier dans « Autres », quel que soit le lieu saisi sur
+   l'opération ou la répartition de sa ligne de budget. Les colonnes par lieu ne montrent ainsi que ce qui
+   coûte à chaque maison. Les données ne changent pas : seule la lecture par lieu en tient compte. Réglage
+   « categoriesSansLieu » (Réglages › Catégories et lieux) ; à défaut, la liste ci-dessous. Une entrée vise une
+   catégorie entière (« Santé ») ou une seule sous-catégorie (« Impôts › Impôt sur le revenu ») : la taxe foncière
+   et la taxe d'habitation dépendent de la maison et gardent leur lieu (remarque de l'auteur, même jour). */
+const CATEGORIES_SANS_LIEU_DEFAUT = ["Santé", "Banque", "Abonnements", "Cadeaux", "Impôts › Impôt sur le revenu"];
+function categoriesSansLieu(){ const l = typeof LIVRE !== "undefined" && LIVRE?.parametres?.categoriesSansLieu; return Array.isArray(l) ? l : CATEGORIES_SANS_LIEU_DEFAUT; }
+const estSansLieu = (c, s) => categoriesSansLieu().some(x => norm(x) === norm(c || "") || norm(x) === norm((c || "") + " › " + (s || "")));
 function partLieu(ligne, lieu){
   if (!lieu) return 1;
+  if (estSansLieu(ligne.categorie, ligne.sousCategorie)) return lieu === "Autres" ? 1 : 0;
   const r = ligne.repartition; if (!r) return lieu === "Autres" ? 1 : 0;
   return r[lieu] || 0;
 }
@@ -116,7 +127,8 @@ function realiseParLigne(debut, fin, lieu, budget){
   for (const p of partsPeriode(debut, fin, p => !horsResultat(p) && p.nature !== "Revenu")){
     const k = cleLigne(p.categorie, p.sousCategorie);
     let part = 1;
-    if (lieu){
+    if (lieu && estSansLieu(p.categorie, p.sousCategorie)) part = lieu === "Autres" ? 1 : 0;
+    else if (lieu){
       const pl = p.lieu || "Autres";
       if (pl !== "Autres") part = pl === lieu ? 1 : 0;
       else { const r = reps.get(k); part = r ? (r[lieu] || 0) : (lieu === "Autres" ? 1 : 0); }

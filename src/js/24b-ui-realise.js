@@ -16,8 +16,8 @@ function realiseAnnee(an, jusqua){
     const c = p.categorie || "À préciser", s = p.sousCategorie || "", mo = +p.date.slice(5, 7) - 1;
     let x = m.get(c); if (!x) m.set(c, x = neuf({categorie: c, sous: new Map()}));
     let y = x.sous.get(s); if (!y) x.sous.set(s, y = neuf({sousCategorie: s}));
-    const pl = p.lieu && p.lieu !== "Autres" ? p.lieu : null;
-    const parts = pl ? {[pl]: 1} : (reps.get(cleLigne(c, s)) || {Autres: 1});
+    const sansLieu = estSansLieu(c, s), pl = !sansLieu && p.lieu && p.lieu !== "Autres" ? p.lieu : null;
+    const parts = sansLieu ? {Autres: 1} : pl ? {[pl]: 1} : (reps.get(cleLigne(c, s)) || {Autres: 1});
     const f = p.commercant || "";
     y.fournisseurs.set(f, (y.fournisseurs.get(f) || 0) + v);
     for (const z of [x, y]){

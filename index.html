@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-JzlWMiVIN/JkSsqrf+NP21bThyI/nd+Sx7VQvJija/c=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VjSuoNJmB0kH5Q9+KcQjYp0pK82AtzT1HSaCl9VHbLc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.1450";
+const VERSION_APP = "2026-11-30.1500";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5328,8 +5328,19 @@ function poidsMois(ligne){
   return Array(12).fill(1 / 12);
 }
 function budgetDuMois(ligne, mois){ return ligne.annuel * poidsMois(ligne)[mois - 1]; }
+/* Catégories « sans lieu » (demande du 30/11/2026) : une dépense qui ne dépend pas de la maison (soins, impôts,
+   frais bancaires, abonnements, cadeaux) compte en entier dans « Autres », quel que soit le lieu saisi sur
+   l'opération ou la répartition de sa ligne de budget. Les colonnes par lieu ne montrent ainsi que ce qui
+   coûte à chaque maison. Les données ne changent pas : seule la lecture par lieu en tient compte. Réglage
+   « categoriesSansLieu » (Réglages › Catégories et lieux) ; à défaut, la liste ci-dessous. Une entrée vise une
+   catégorie entière (« Santé ») ou une seule sous-catégorie (« Impôts › Impôt sur le revenu ») : la taxe foncière
+   et la taxe d'habitation dépendent de la maison et gardent leur lieu (remarque de l'auteur, même jour). */
+const CATEGORIES_SANS_LIEU_DEFAUT = ["Santé", "Banque", "Abonnements", "Cadeaux", "Impôts › Impôt sur le revenu"];
+function categoriesSansLieu(){ const l = typeof LIVRE !== "undefined" && LIVRE?.parametres?.categoriesSansLieu; return Array.isArray(l) ? l : CATEGORIES_SANS_LIEU_DEFAUT; }
+const estSansLieu = (c, s) => categoriesSansLieu().some(x => norm(x) === norm(c || "") || norm(x) === norm((c || "") + " › " + (s || "")));
 function partLieu(ligne, lieu){
   if (!lieu) return 1;
+  if (estSansLieu(ligne.categorie, ligne.sousCategorie)) return lieu === "Autres" ? 1 : 0;
   const r = ligne.repartition; if (!r) return lieu === "Autres" ? 1 : 0;
   return r[lieu] || 0;
 }
@@ -5431,7 +5442,8 @@ function realiseParLigne(debut, fin, lieu, budget){
   for (const p of partsPeriode(debut, fin, p => !horsResultat(p) && p.nature !== "Revenu")){
     const k = cleLigne(p.categorie, p.sousCategorie);
     let part = 1;
-    if (lieu){
+    if (lieu && estSansLieu(p.categorie, p.sousCategorie)) part = lieu === "Autres" ? 1 : 0;
+    else if (lieu){
       const pl = p.lieu || "Autres";
       if (pl !== "Autres") part = pl === lieu ? 1 : 0;
       else { const r = reps.get(k); part = r ? (r[lieu] || 0) : (lieu === "Autres" ? 1 : 0); }
@@ -8916,8 +8928,8 @@ function realiseAnnee(an, jusqua){
     const c = p.categorie || "À préciser", s = p.sousCategorie || "", mo = +p.date.slice(5, 7) - 1;
     let x = m.get(c); if (!x) m.set(c, x = neuf({categorie: c, sous: new Map()}));
     let y = x.sous.get(s); if (!y) x.sous.set(s, y = neuf({sousCategorie: s}));
-    const pl = p.lieu && p.lieu !== "Autres" ? p.lieu : null;
-    const parts = pl ? {[pl]: 1} : (reps.get(cleLigne(c, s)) || {Autres: 1});
+    const sansLieu = estSansLieu(c, s), pl = !sansLieu && p.lieu && p.lieu !== "Autres" ? p.lieu : null;
+    const parts = sansLieu ? {Autres: 1} : pl ? {[pl]: 1} : (reps.get(cleLigne(c, s)) || {Autres: 1});
     const f = p.commercant || "";
     y.fournisseurs.set(f, (y.fournisseurs.get(f) || 0) + v);
     for (const z of [x, y]){
@@ -9637,6 +9649,22 @@ function reglagesCategories(c){
   c.appendChild(h("section", {class: "carte"}, h("h2", null, "Lieux et natures"), champ("Lieux (analytique), séparés par des virgules", lieux), champ("Natures, séparées par des virgules", natures,
     "« Hors budget » et « Revenu » ont un sens particulier : ne pas les renommer."),
     h("button", {class: "primaire mini", onclick: () => { modifierParametres({lieux: lieux.value.split(",").map(x => x.trim()).filter(Boolean), natures: natures.value.split(",").map(x => x.trim()).filter(Boolean)}); message("Enregistré."); }}, "Enregistrer")));
+  // Catégories sans lieu : comptées en entier dans « Autres » dans les lectures par lieu (13-calculs).
+  // Case de la catégorie = toute la catégorie ; sinon, cases de ses sous-catégories une à une.
+  const choisis = new Set(categoriesSansLieu().map(norm));
+  const cases = [];
+  const caseDe = (valeur, libelle) => { const i = h("input", {type: "checkbox", id: "sl-" + cases.length}); i.checked = choisis.has(norm(valeur)); cases.push({valeur, i}); return h("div", {class: "case"}, i, h("label", {for: i.id}, libelle)); };
+  const blocs = Object.entries(p.categories).filter(([cat]) => !["Transfert", "À préciser", "Revenus", "Épargne", "Patrimoine"].includes(cat)).map(([cat, sous]) => {
+    const tete = caseDe(cat, cat);
+    const det = sous.length > 1 ? h("div", {style: {marginLeft: "1.6rem"}}, sous.map(x => caseDe(cat + " › " + x, x))) : null;
+    if (det && !sous.some(x => choisis.has(norm(cat + " › " + x)))) det.hidden = true;
+    const plus = det ? h("button", {class: "mini discret", onclick: () => { det.hidden = !det.hidden; }}, "sous-catégories") : null;
+    return h("div", null, h("div", {class: "outils"}, tete, plus), det);
+  });
+  c.appendChild(h("section", {class: "carte", style: {marginTop: "1rem"}}, h("h2", null, "Catégories sans lieu"),
+    h("p", {class: "note"}, "Dépenses qui ne dépendent pas de la maison : dans les tableaux par lieu (budget, réalisé, coût par site), elles comptent en entier dans « Autres », quel que soit le lieu saisi. Cochez une catégorie entière, ou seulement certaines de ses sous-catégories (impôt sur le revenu, mais pas taxe foncière). Les opérations ne sont pas modifiées."),
+    ...blocs,
+    h("button", {class: "primaire mini", onclick: () => { modifierParametres({categoriesSansLieu: cases.filter(x => x.i.checked).map(x => x.valeur)}); message("Enregistré."); }}, "Enregistrer")));
   const liste = h("div");
   for (const [cat, sous] of Object.entries(p.categories)) liste.appendChild(h("p", null, h("strong", null, cat), " : " + sous.join(", ")));
   c.appendChild(h("section", {class: "carte", style: {marginTop: "1rem"}}, h("h2", null, "Catégories"), liste,
@@ -11035,6 +11063,15 @@ async function autotest(){
                doublonsOperations().some(d => d.ops.some(o => o.id === a1.id))],
               [5, true, true, true, true, true, "Marie", false, true, true, true, true, false]);
             v("réattribution : relancée, plus rien à déplacer", preparerReattribution([lc]).deplacements.length, 0);
+            // Catégories sans lieu (30/11/2026) : santé et impôt sur le revenu dans « Autres », taxe foncière gardant son lieu
+            const avantSL = LIVRE.parametres.categoriesSansLieu; delete LIVRE.parametres.categoriesSansLieu;
+            const lsl = [{categorie: "Santé", sousCategorie: "Soins et pharmacie", repartition: {Paris: 1}}, {categorie: "Impôts", sousCategorie: "Impôt sur le revenu", repartition: {Paris: 1}},
+              {categorie: "Impôts", sousCategorie: "Taxe foncière", repartition: {Ville: 1}}, {categorie: "Logement", sousCategorie: "Loyer", repartition: {Paris: 1}}];
+            const r1 = lsl.map(l => [partLieu(l, "Paris"), partLieu(l, "Ville"), partLieu(l, "Autres")].join(""));
+            LIVRE.parametres.categoriesSansLieu = ["Logement"];
+            const r2 = lsl.map(l => partLieu(l, "Autres")).join("");
+            if (avantSL === undefined) delete LIVRE.parametres.categoriesSansLieu; else LIVRE.parametres.categoriesSansLieu = avantSL;
+            v("catégories sans lieu : défaut (santé, impôt sur le revenu) et réglage", [r1, r2], [["001", "001", "010", "100"], "0001"]);
             for (const o of [a1, a2, amb, the, reste, p1, p2, deja]) supprimer("operations", o.id);
             supprimer("comptes", ck.id); if (c678) supprimer("comptes", c678.id); if (!nvAvant) supprimer("comptes", nv.id);
           }
