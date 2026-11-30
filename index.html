@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-7efcZJ2n1qvvhY2FWoa+KateYKlid7KTvWLJdVSa4UQ=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-nHQKQGa6FOVudxB4x1ETy3bqcTNNHlVIbwEsYujCPUs=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.1802";
+const VERSION_APP = "2026-11-30.1808";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5132,7 +5132,7 @@ function categorieArticle(libelle){
 /* ---------- Lecture du ticket ---------- */
 const RE_MONTANT_TICKET = /(\d{1,4})[,.](\d{2})(?!\d|[.,]\d)/g;
 const montantsLigne = l => [...reparerMontantsOcr(l).matchAll(RE_MONTANT_TICKET)].map(m => +(m[1] + "." + m[2]));
-const LIGNE_HORS_ARTICLE = /JANVIER|FEVRIER|MARS|AVRIL|\bMAI\b|JUIN|JUILLET|AOUT|SEPTEMBRE|OCTOBRE|NOVEMBRE|DECEMBRE|ACCUEILLI|VOUS AVEZ|VENTE\b|TOTAL|BLEUES|A PAYER|^\W*BRUT\b|^\W*NET\b|RECU|PAIEMENT|MONTANT|TVA|IVA|ELIGIBLE|RENDRE|ESPECE|AMERICAN|EXPRESS|\bCB\b|CARTE|PAYE|BASE|TAUX|NB ARTICLES|NOMBRE D|ARTICLES VENDUS|SOUS.?TOTAL|REMISE|AVANTAGE|FIDELITE|CAGNOTTE|TICKET|CAISSE|CAISSIER|CLIENT|MERCI|SIRET|\bTEL\b|OUVERTURE|LUNDI|DIMANCHE|DEBIT|RECAP|CODE|HT\b|TTC/;
+const LIGNE_HORS_ARTICLE = /JANVIER|FEVRIER|MARS|AVRIL|\bMAI\b|JUIN|JUILLET|AOUT|SEPTEMBRE|OCTOBRE|NOVEMBRE|DECEMBRE|ACCUEILLI|VOUS AVEZ|VENTE\b|TOTAL|\bO?TAL\b|HORS PROMO|BLEUES|A PAYER|^\W*BRUT\b|^\W*NET\b|RECU|PAIEMENT|MONTANT|TVA|IVA|ELIGIBLE|RENDRE|ESPECE|AMERICAN|EXPRESS|\bCB\b|CARTE|PAYE|BASE|TAUX|NB ARTICLES|NOMBRE D|ARTICLES VENDUS|SOUS.?TOTAL|REMISE|AVANTAGE|FIDELITE|CAGNOTTE|TICKET|CAISSE|CAISSIER|CLIENT|MERCI|SIRET|\bTEL\b|OUVERTURE|LUNDI|DIMANCHE|DEBIT|RECAP|CODE|HT\b|TTC/;
 
 /* Lignes d'articles : « LIBELLÉ … 1,77 EUR A » (code de TVA en lettre), « LIBELLÉ PU qté 4,11 (3) » (code
    entre parenthèses) ou « LIBELLÉ T1 4.20Eur ». Le montant de la ligne est le dernier de la ligne. Une ligne sans
