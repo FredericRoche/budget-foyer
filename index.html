@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1zHUttn/uasibxZIz586dSeMFPNyJ8xqoHTYpSTqVlE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-JW16aiqdom1/vZMU51SvIc9uNPZ49EKl2hSJPMxYTIc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.1644";
+const VERSION_APP = "2026-11-30.1651";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -7261,6 +7261,7 @@ declarerEcran("import", {titre: "Importer", rendre(c, etat){
   depot.addEventListener("dragleave", () => depot.classList.remove("survol"));
   depot.addEventListener("drop", e => { e.preventDefault(); depot.classList.remove("survol"); deposerFichiers([...e.dataTransfer.files]); });
   c.appendChild(depot);
+  c.appendChild(carteExportsSemaine());
 
   const grille = h("div", {class: "large-etroit"});
   const gauche = h("section");
@@ -7363,6 +7364,31 @@ declarerEcran("import", {titre: "Importer", rendre(c, etat){
   }
 }});
 
+/* Aide-mémoire des exports CSV de la semaine (demande du 30/11/2026) : la banque demande une date de début et de fin,
+   et la fin de l'export précédent ne se retrouvait nulle part. Pour chaque compte courant et chaque carte : jusqu'à
+   quelle date le dernier export CSV allait, et les dates à saisir pour le suivant. On repart deux jours avant la fin
+   précédente : un achat encore « en attente » au dernier export y figure alors, et le recouvrement est sans risque,
+   les opérations déjà importées étant reconnues et écartées. */
+function exportsSemaine(){
+  const r = [];
+  for (const c of vivants("comptes").filter(c => c.actif !== false && c.carte !== "LCL-NV" && ["courant", "carte"].includes(c.type))){
+    const csv = vivants("imports").filter(i => i.compte === c.id && i.periode?.fin && /\.(csv|xlsx?)$/i.test(i.fichier || ""));
+    const fin = csv.reduce((m, i) => i.periode.fin > m ? i.periode.fin : m, "");
+    const le = csv.filter(i => i.periode.fin === fin).map(i => i.date.slice(0, 10)).sort().pop() || "";
+    r.push({compte: c, fin, le, debut: fin ? ajouterJours(fin, -2) : "", jours: fin ? ecartJours(fin, aujourdhui()) : null});
+  }
+  return r.sort((a, b) => (a.compte.banque || "").localeCompare(b.compte.banque || "") || a.compte.nom.localeCompare(b.compte.nom, "fr"));
+}
+function carteExportsSemaine(){
+  const lignes = exportsSemaine();
+  if (!lignes.length) return h("span");
+  return h("section", {class: "carte", style: {marginTop: "1rem"}},
+    h("h2", {style: {marginTop: 0}}, "Exports CSV de la semaine : dates à saisir"),
+    tableau([{titre: "Compte ou carte"}, {titre: "Dernier export allait jusqu'au"}, {titre: "Importé le"}, {titre: "Prochain export : du"}, {titre: "au"}], lignes, {classe: "serre", ligne: x =>
+      h("tr", null, h("td", null, x.compte.nom), h("td", {class: x.jours != null && x.jours > 10 ? "neg" : ""}, x.fin ? dateFr(x.fin) + (x.jours != null ? " (il y a " + x.jours + " j)" : "") : "jamais en CSV"),
+        h("td", null, x.le ? dateFr(x.le) : "—"), h("td", null, h("strong", null, x.debut ? dateFr(x.debut) : "—")), h("td", null, h("strong", null, dateFr(aujourdhui()))))}),
+    h("p", {class: "note"}, "Le début repart deux jours avant la fin précédente : les achats encore « en attente » la dernière fois y figurent, et ce qui a déjà été importé est reconnu et écarté. Ne pas ouvrir le CSV dans Excel avant de l'importer."));
+}
 function carteRoutine(){
   const ul = h("ul", {class: "liste-traiter"});
   const dernier = compteId => vivants("imports").filter(i => i.compte === compteId).sort((a, b) => a.date < b.date ? 1 : -1)[0];
@@ -12363,6 +12389,16 @@ async function autotest(){
          filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}, {commercantNom: "Autre", montant: 12, date: "2041-01-02"}], "5,99").length,
          filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}], "librairie 5.99").length,
          filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}], "29/10/2041").length, filtrerJustificatifs([{montant: 1}], "").length], [1, 1, 1, 1, 1]);
+      {
+        // Aide-mémoire des exports CSV (30/11/2026) : fin du dernier export CSV par compte, PDF ignoré, début = fin − 2 jours
+        const ce = enregistrer("comptes", {nom: "Carte essai exports", type: "carte", banque: "Essai", carte: "XE1", actif: true});
+        const i1 = enregistrer("imports", {fichier: "activity.csv", compte: ce.id, periode: {debut: "2044-01-01", fin: "2044-01-20"}, date: "2044-01-21T10:00:00Z"});
+        const i2 = enregistrer("imports", {fichier: "activity (1).csv", compte: ce.id, periode: {debut: "2044-01-18", fin: "2044-01-27"}, date: "2044-01-28T10:00:00Z"});
+        const i3 = enregistrer("imports", {fichier: "releve.pdf", compte: ce.id, periode: {debut: "2044-01-01", fin: "2044-02-05"}, date: "2044-02-06T10:00:00Z"});
+        const x = exportsSemaine().find(e => e.compte.id === ce.id);
+        v("exports de la semaine : fin du dernier CSV, date d'import, début suivant", [x?.fin, x?.le, x?.debut], ["2044-01-27", "2044-01-28", "2044-01-25"]);
+        for (const i of [i1, i2, i3]) supprimer("imports", i.id); supprimer("comptes", ce.id);
+      }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,

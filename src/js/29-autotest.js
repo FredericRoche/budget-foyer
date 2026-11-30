@@ -1492,6 +1492,16 @@ async function autotest(){
          filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}, {commercantNom: "Autre", montant: 12, date: "2041-01-02"}], "5,99").length,
          filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}], "librairie 5.99").length,
          filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}], "29/10/2041").length, filtrerJustificatifs([{montant: 1}], "").length], [1, 1, 1, 1, 1]);
+      {
+        // Aide-mémoire des exports CSV (30/11/2026) : fin du dernier export CSV par compte, PDF ignoré, début = fin − 2 jours
+        const ce = enregistrer("comptes", {nom: "Carte essai exports", type: "carte", banque: "Essai", carte: "XE1", actif: true});
+        const i1 = enregistrer("imports", {fichier: "activity.csv", compte: ce.id, periode: {debut: "2044-01-01", fin: "2044-01-20"}, date: "2044-01-21T10:00:00Z"});
+        const i2 = enregistrer("imports", {fichier: "activity (1).csv", compte: ce.id, periode: {debut: "2044-01-18", fin: "2044-01-27"}, date: "2044-01-28T10:00:00Z"});
+        const i3 = enregistrer("imports", {fichier: "releve.pdf", compte: ce.id, periode: {debut: "2044-01-01", fin: "2044-02-05"}, date: "2044-02-06T10:00:00Z"});
+        const x = exportsSemaine().find(e => e.compte.id === ce.id);
+        v("exports de la semaine : fin du dernier CSV, date d'import, début suivant", [x?.fin, x?.le, x?.debut], ["2044-01-27", "2044-01-28", "2044-01-25"]);
+        for (const i of [i1, i2, i3]) supprimer("imports", i.id); supprimer("comptes", ce.id);
+      }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,
