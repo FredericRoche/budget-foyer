@@ -42,6 +42,8 @@ function doublonsOperations(){
     if (g.length < 2 || cleIgnoree("doublon|" + k) || verifieParCloture(g)) continue;
     // Toutes venues du même fichier : le relevé lui-même porte ces lignes en double (deux tickets du même jour)
     if (g.every(o => o.import && o.import === g[0].import)) continue;
+    // Toutes rangées sur leur carte par la réattribution : chacune a été appariée à sa propre ligne du relevé PDF
+    if (g.every(o => o.reattribue)) continue;
     r.push({cle: "doublon|" + k, ops: g});
   }
   return r.sort((a, b) => a.ops[0].date < b.ops[0].date ? 1 : -1);

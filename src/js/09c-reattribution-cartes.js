@@ -7,7 +7,10 @@
    Règles :
    - un achat du relevé déjà présent sur sa carte (même date, même montant) est laissé tel quel ;
    - sinon, un achat « sans titulaire » de même date et de même montant passe sur la carte du relevé ;
-   - si deux cartes différentes réclament la même date et le même montant, rien ne bouge (cas ambigu) ;
+   - si plusieurs cartes réclament la même date et le même montant (deux tickets de métro, deux consultations
+     payés chacun avec sa carte), chaque carte reçoit autant d'achats qu'elle a de lignes, dès que les achats
+     sans titulaire suffisent : identiques, peu importe lequel va où (accord du 30/11/2026) ; s'ils ne suffisent
+     pas, rien ne bouge (cas ambigu) ;
    - une carte du relevé inconnue de l'application (ancienne carte remplacée) est créée, inactive, avec son
      titulaire, rattaché au titulaire déjà employé dans les comptes quand le prénom correspond ;
    - une même section (carte, mois) lue dans deux relevés n'est comptée qu'une fois.
@@ -65,15 +68,19 @@ function preparerReattribution(lus){
   // 2. Achats sans titulaire de même date et montant
   const sansTit = new Map();
   for (const o of vivants("operations").filter(o => o.compte === nv.id)){ if (!sansTit.has(cle(o))) sansTit.set(cle(o), []); sansTit.get(cle(o)).push(o); }
-  const cartesVoulues = new Map();
-  for (const {l, e} of enAttente){ const k = cle(l); if (!cartesVoulues.has(k)) cartesVoulues.set(k, new Set()); cartesVoulues.get(k).add(e.carte); }
-  const pris = new Set();
-  for (const {l, e} of enAttente){
-    const k = cle(l), cands = (sansTit.get(k) || []).filter(o => !pris.has(o.id));
-    if (!cands.length){ res.sansOperation++; continue; }
-    if (cartesVoulues.get(k).size > 1){ res.ambigus++; continue; }
-    const o = cands[0]; pris.add(o.id);
-    res.deplacements.push({op: o, entree: e}); e.deplaces++;
+  // Lignes en attente groupées par date et montant : plusieurs cartes sur une même clé ne sont servies que si les
+  // achats sans titulaire couvrent toutes leurs lignes
+  const groupes = new Map();
+  for (const x of enAttente){ const k = cle(x.l); if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(x); }
+  for (const [k, xs] of groupes){
+    const cands = (sansTit.get(k) || []).slice();
+    const plusieursCartes = new Set(xs.map(x => x.e.carte)).size > 1;
+    if (plusieursCartes && cands.length < xs.length){ if (cands.length) res.ambigus += xs.length; else res.sansOperation += xs.length; continue; }
+    for (const {e} of xs){
+      const o = cands.shift();
+      if (!o){ res.sansOperation++; continue; }
+      res.deplacements.push({op: o, entree: e}); e.deplaces++;
+    }
   }
   res.restants = vivants("operations").filter(o => o.compte === nv.id).length - res.deplacements.length;
   return res;
@@ -96,7 +103,8 @@ function appliquerReattribution(prep){
     const base = [entree.compte.id, op.date, versCentimes(op.montant), cleEmpreinte(op.libelle)].join("|");
     let r = 1; while (idx.has(base + "|" + r)) r++;
     const emp = base + "|" + r; idx.set(emp, op);
-    enregistrer("operations", Object.assign(op, {compte: entree.compte.id, empreinte: emp}));
+    // reattribue : l'achat a été apparié à sa propre ligne du relevé ; le contrôle des doublons ne le signale plus
+    enregistrer("operations", Object.assign(op, {compte: entree.compte.id, empreinte: emp, reattribue: aujourdhui()}));
     n++;
   }
   invaliderIndex();
@@ -124,7 +132,7 @@ async function reattribuerCartesDepuisReleves(){
   corps.append(h("p", {class: "note"}, [
     p.deplacements.length + " achat(s) à déplacer",
     p.dejaSurCarte + " déjà sur leur carte",
-    p.ambigus ? p.ambigus + " ambigu(s) laissé(s) (même date et même montant sur deux cartes)" : "",
+    p.ambigus ? p.ambigus + " ambigu(s) laissé(s) (même date et même montant sur plusieurs cartes, achats en nombre insuffisant)" : "",
     p.sansOperation ? p.sansOperation + " ligne(s) du relevé sans achat correspondant (non créées)" : "",
     p.sectionsEnDouble ? p.sectionsEnDouble + " section(s) lue(s) dans deux relevés, comptée(s) une fois" : "",
     p.restants + " achat(s) resteront sans titulaire"].filter(Boolean).join(" · ") + "."));

@@ -170,7 +170,7 @@ declarerEcran("controles", {titre: "Contrôles", rendre(c){
 
   // 2. Opérations en double
   c.appendChild(h("h2", null, "Opérations importées en double (" + doublons.length + ")"));
-  c.appendChild(h("p", {class: "note"}, "Même compte, même date, même montant, libellés de même début : souvent une même opération venue de deux exports. Deux achats réellement identiques du même jour (deux abonnements, deux lignes de téléphone) : « Pas une erreur ». Ne sont pas signalées : les lignes d'une période clôturée sur relevé PDF déjà présentes à la clôture (le relevé les a vérifiées), ni les lignes venues ensemble du même fichier (le relevé les porte deux fois)."));
+  c.appendChild(h("p", {class: "note"}, "Même compte, même date, même montant, libellés de même début : souvent une même opération venue de deux exports. Deux achats réellement identiques du même jour (deux abonnements, deux lignes de téléphone) : « Pas une erreur ». Ne sont pas signalées : les lignes d'une période clôturée sur relevé PDF déjà présentes à la clôture (le relevé les a vérifiées), ni les lignes venues ensemble du même fichier (le relevé les porte deux fois), ni les achats rangés sur leur carte par la réattribution (chacun apparié à sa ligne du relevé)."));
   // Chaque exemplaire est montré avec son classement et le fichier d'où il vient ; celui qui est en trop se supprime ici
   // Origine : fichier et date d'import ; à défaut (saisie, reprise, ligne d'une facture de cartes), date
   // du dernier enregistrement. Débit et nature exacte aident à départager deux paiements identiques.

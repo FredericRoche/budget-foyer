@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-l5YGf1QUOwDdoYgh88NBtRgX87ezesDPCFhQQqDRiCM=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-JzlWMiVIN/JkSsqrf+NP21bThyI/nd+Sx7VQvJija/c=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.1422";
+const VERSION_APP = "2026-11-30.1450";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -3324,7 +3324,10 @@ function appliquerCorrections(lu){
    Règles :
    - un achat du relevé déjà présent sur sa carte (même date, même montant) est laissé tel quel ;
    - sinon, un achat « sans titulaire » de même date et de même montant passe sur la carte du relevé ;
-   - si deux cartes différentes réclament la même date et le même montant, rien ne bouge (cas ambigu) ;
+   - si plusieurs cartes réclament la même date et le même montant (deux tickets de métro, deux consultations
+     payés chacun avec sa carte), chaque carte reçoit autant d'achats qu'elle a de lignes, dès que les achats
+     sans titulaire suffisent : identiques, peu importe lequel va où (accord du 30/11/2026) ; s'ils ne suffisent
+     pas, rien ne bouge (cas ambigu) ;
    - une carte du relevé inconnue de l'application (ancienne carte remplacée) est créée, inactive, avec son
      titulaire, rattaché au titulaire déjà employé dans les comptes quand le prénom correspond ;
    - une même section (carte, mois) lue dans deux relevés n'est comptée qu'une fois.
@@ -3382,15 +3385,19 @@ function preparerReattribution(lus){
   // 2. Achats sans titulaire de même date et montant
   const sansTit = new Map();
   for (const o of vivants("operations").filter(o => o.compte === nv.id)){ if (!sansTit.has(cle(o))) sansTit.set(cle(o), []); sansTit.get(cle(o)).push(o); }
-  const cartesVoulues = new Map();
-  for (const {l, e} of enAttente){ const k = cle(l); if (!cartesVoulues.has(k)) cartesVoulues.set(k, new Set()); cartesVoulues.get(k).add(e.carte); }
-  const pris = new Set();
-  for (const {l, e} of enAttente){
-    const k = cle(l), cands = (sansTit.get(k) || []).filter(o => !pris.has(o.id));
-    if (!cands.length){ res.sansOperation++; continue; }
-    if (cartesVoulues.get(k).size > 1){ res.ambigus++; continue; }
-    const o = cands[0]; pris.add(o.id);
-    res.deplacements.push({op: o, entree: e}); e.deplaces++;
+  // Lignes en attente groupées par date et montant : plusieurs cartes sur une même clé ne sont servies que si les
+  // achats sans titulaire couvrent toutes leurs lignes
+  const groupes = new Map();
+  for (const x of enAttente){ const k = cle(x.l); if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(x); }
+  for (const [k, xs] of groupes){
+    const cands = (sansTit.get(k) || []).slice();
+    const plusieursCartes = new Set(xs.map(x => x.e.carte)).size > 1;
+    if (plusieursCartes && cands.length < xs.length){ if (cands.length) res.ambigus += xs.length; else res.sansOperation += xs.length; continue; }
+    for (const {e} of xs){
+      const o = cands.shift();
+      if (!o){ res.sansOperation++; continue; }
+      res.deplacements.push({op: o, entree: e}); e.deplaces++;
+    }
   }
   res.restants = vivants("operations").filter(o => o.compte === nv.id).length - res.deplacements.length;
   return res;
@@ -3413,7 +3420,8 @@ function appliquerReattribution(prep){
     const base = [entree.compte.id, op.date, versCentimes(op.montant), cleEmpreinte(op.libelle)].join("|");
     let r = 1; while (idx.has(base + "|" + r)) r++;
     const emp = base + "|" + r; idx.set(emp, op);
-    enregistrer("operations", Object.assign(op, {compte: entree.compte.id, empreinte: emp}));
+    // reattribue : l'achat a été apparié à sa propre ligne du relevé ; le contrôle des doublons ne le signale plus
+    enregistrer("operations", Object.assign(op, {compte: entree.compte.id, empreinte: emp, reattribue: aujourdhui()}));
     n++;
   }
   invaliderIndex();
@@ -3441,7 +3449,7 @@ async function reattribuerCartesDepuisReleves(){
   corps.append(h("p", {class: "note"}, [
     p.deplacements.length + " achat(s) à déplacer",
     p.dejaSurCarte + " déjà sur leur carte",
-    p.ambigus ? p.ambigus + " ambigu(s) laissé(s) (même date et même montant sur deux cartes)" : "",
+    p.ambigus ? p.ambigus + " ambigu(s) laissé(s) (même date et même montant sur plusieurs cartes, achats en nombre insuffisant)" : "",
     p.sansOperation ? p.sansOperation + " ligne(s) du relevé sans achat correspondant (non créées)" : "",
     p.sectionsEnDouble ? p.sectionsEnDouble + " section(s) lue(s) dans deux relevés, comptée(s) une fois" : "",
     p.restants + " achat(s) resteront sans titulaire"].filter(Boolean).join(" · ") + "."));
@@ -5612,6 +5620,8 @@ function doublonsOperations(){
     if (g.length < 2 || cleIgnoree("doublon|" + k) || verifieParCloture(g)) continue;
     // Toutes venues du même fichier : le relevé lui-même porte ces lignes en double (deux tickets du même jour)
     if (g.every(o => o.import && o.import === g[0].import)) continue;
+    // Toutes rangées sur leur carte par la réattribution : chacune a été appariée à sa propre ligne du relevé PDF
+    if (g.every(o => o.reattribue)) continue;
     r.push({cle: "doublon|" + k, ops: g});
   }
   return r.sort((a, b) => a.ops[0].date < b.ops[0].date ? 1 : -1);
@@ -10355,7 +10365,7 @@ declarerEcran("controles", {titre: "Contrôles", rendre(c){
 
   // 2. Opérations en double
   c.appendChild(h("h2", null, "Opérations importées en double (" + doublons.length + ")"));
-  c.appendChild(h("p", {class: "note"}, "Même compte, même date, même montant, libellés de même début : souvent une même opération venue de deux exports. Deux achats réellement identiques du même jour (deux abonnements, deux lignes de téléphone) : « Pas une erreur ». Ne sont pas signalées : les lignes d'une période clôturée sur relevé PDF déjà présentes à la clôture (le relevé les a vérifiées), ni les lignes venues ensemble du même fichier (le relevé les porte deux fois)."));
+  c.appendChild(h("p", {class: "note"}, "Même compte, même date, même montant, libellés de même début : souvent une même opération venue de deux exports. Deux achats réellement identiques du même jour (deux abonnements, deux lignes de téléphone) : « Pas une erreur ». Ne sont pas signalées : les lignes d'une période clôturée sur relevé PDF déjà présentes à la clôture (le relevé les a vérifiées), ni les lignes venues ensemble du même fichier (le relevé les porte deux fois), ni les achats rangés sur leur carte par la réattribution (chacun apparié à sa ligne du relevé)."));
   // Chaque exemplaire est montré avec son classement et le fichier d'où il vient ; celui qui est en trop se supprime ici
   // Origine : fichier et date d'import ; à défaut (saisie, reprise, ligne d'une facture de cartes), date
   // du dernier enregistrement. Débit et nature exacte aident à départager deux paiements identiques.
@@ -11005,24 +11015,27 @@ async function autotest(){
             const ck = enregistrer("comptes", {nom: "Carte essai réattribution", type: "carte", banque: "LCL", carte: "X456", titulaire: "Jean", actif: true});
             const op = (compte, date, montant, libelle) => enregistrer("operations", {compte, date, montant, libelle, categorie: "Divers", sousCategorie: "Divers", nature: "Courante", statut: "classe", justificatifs: []});
             const a1 = op(nv.id, "2027-02-03", -20.17, "CAFE REATTRIB"), a2 = op(nv.id, "2027-02-03", -20.17, "CAFE REATTRIB"), amb = op(nv.id, "2027-02-04", -8.13, "PAIN REATTRIB"),
-              the = op(nv.id, "2027-02-05", -9.07, "THE REATTRIB"), reste = op(nv.id, "2027-02-06", -15.11, "AUTRE REATTRIB"), deja = op(ck.id, "2027-02-07", -30.19, "LIVRE REATTRIB");
+              the = op(nv.id, "2027-02-05", -9.07, "THE REATTRIB"), reste = op(nv.id, "2027-02-06", -15.11, "AUTRE REATTRIB"),
+              p1 = op(nv.id, "2027-02-08", -2.13, "METRO REATTRIB"), p2 = op(nv.id, "2027-02-08", -2.13, "METRO REATTRIB"), deja = op(ck.id, "2027-02-07", -30.19, "LIVRE REATTRIB");
             const rel = ["RELEVE DE COMPTE", "Indicatif : 8208 Compte : 99 Z", "PAIEMENTS PAR CARTE DE FEVRIER 2027", "LIBELLE VALEUR DEBIT CREDIT",
-              "CARTE N° 12 3456 M JEAN ESSAI", "CAFE LE 03/02 20,17", "CAFE LE 03/02 20,17", "PAIN LE 04/02 8,13", "LIVRE LE 07/02 30,19",
-              "CARTE N° 34 5678 MME MARIE ESSAI", "PAIN LE 04/02 8,13", "THE LE 05/02 9,07", "VIN LE 06/02 11,03", "TOTAUX 107,00", "MONTANT COMPTABILISE LE 28/02/2027"].join(L);
+              "CARTE N° 12 3456 M JEAN ESSAI", "CAFE LE 03/02 20,17", "CAFE LE 03/02 20,17", "PAIN LE 04/02 8,13", "LIVRE LE 07/02 30,19", "METRO LE 08/02 2,13",
+              "CARTE N° 34 5678 MME MARIE ESSAI", "PAIN LE 04/02 8,13", "THE LE 05/02 9,07", "VIN LE 06/02 11,03", "METRO LE 08/02 2,13", "TOTAUX 107,00", "MONTANT COMPTABILISE LE 28/02/2027"].join(L);
             const lc = Object.assign(extraireCartesReleveLcl(rel), {nom: "releve-essai.pdf"});
             const pr = preparerReattribution([lc, lc, {nom: "autre.pdf", genre: "image"}]);
             const e678 = pr.cartes.find(e => e.carte === "X678");
             v("réattribution : aperçu (déplacés, déjà sur la carte, ambigus, sans achat, sections en double, ignorés, carte à créer)",
               [pr.deplacements.length, pr.dejaSurCarte, pr.ambigus, pr.sansOperation, pr.sectionsEnDouble, pr.ignores, e678.aCreer, e678.titulaire, obtenir("operations", a1.id).compte === nv.id],
-              [3, 1, 2, 1, 2, ["autre.pdf"], true, "Marie", true]);
+              [5, 1, 2, 1, 2, ["autre.pdf"], true, "Marie", true]);
             const n = appliquerReattribution(pr);
             const c678 = vivants("comptes").find(c => c.carte === "X678" && c.banque === "LCL");
-            v("réattribution : achats déplacés sur leur carte, ambigu et inconnu laissés, ancienne carte créée inactive, empreinte refaite",
+            v("réattribution : achats déplacés sur leur carte, paire répartie entre deux cartes, ambigu et inconnu laissés, ancienne carte créée inactive, empreinte refaite, pas signalés en doublon",
               [n, obtenir("operations", a1.id).compte === ck.id, obtenir("operations", a2.id).compte === ck.id, obtenir("operations", amb.id).compte === nv.id, obtenir("operations", reste.id).compte === nv.id,
-               obtenir("operations", the.id).compte === c678?.id, c678?.titulaire, c678?.actif, obtenir("operations", a1.id).empreinte.startsWith(ck.id + "|"), obtenir("operations", a1.id).empreinte !== obtenir("operations", a2.id).empreinte],
-              [3, true, true, true, true, true, "Marie", false, true, true]);
+               obtenir("operations", the.id).compte === c678?.id, c678?.titulaire, c678?.actif, obtenir("operations", a1.id).empreinte.startsWith(ck.id + "|"), obtenir("operations", a1.id).empreinte !== obtenir("operations", a2.id).empreinte,
+               [obtenir("operations", p1.id).compte, obtenir("operations", p2.id).compte].sort().join() === [ck.id, c678?.id].sort().join(), !!obtenir("operations", a1.id).reattribue,
+               doublonsOperations().some(d => d.ops.some(o => o.id === a1.id))],
+              [5, true, true, true, true, true, "Marie", false, true, true, true, true, false]);
             v("réattribution : relancée, plus rien à déplacer", preparerReattribution([lc]).deplacements.length, 0);
-            for (const o of [a1, a2, amb, the, reste, deja]) supprimer("operations", o.id);
+            for (const o of [a1, a2, amb, the, reste, p1, p2, deja]) supprimer("operations", o.id);
             supprimer("comptes", ck.id); if (c678) supprimer("comptes", c678.id); if (!nvAvant) supprimer("comptes", nv.id);
           }
           {
