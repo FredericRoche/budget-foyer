@@ -9,7 +9,9 @@
    - fusionnerFiches {garder, absorber: [noms], nom?, homonymes?} : opérations, justificatifs et alias rejoignent
      « garder » ; homonymes: true absorbe aussi les autres fiches qui portent le même nom (désignables autrement)
    - deplacerSousCategorie {de: [cat, sous], vers: [cat, sous]} : liste des réglages et tous les enregistrements
-   - reclasser {fournisseur, de: [cat, sous], vers: [cat, sous], ficheParDefaut?} : opérations de ce fournisseur
+   - reclasser {fournisseur, de: [cat, sous], vers: [cat, sous], ficheParDefaut?, montant?, du?, au?} : opérations de ce fournisseur
+     (montant, du, au : seulement les débits de ce montant, entre ces dates ; par exemple, chez un fournisseur dont le libellé
+     bancaire ne distingue rien, les achats dans les jeux d'un certain prix ; 30/11/2026)
      (de: ["", ""] vise ses opérations encore sans catégorie)
    - categorieFiche {fiche, categorie, sousCategorie} : classement par défaut fixé, sans toucher au passé
    - natureCategorie {categorie, sousCategorie?, nature} : nature (Courante, Exceptionnelle, Hors budget…) de toutes
@@ -64,6 +66,8 @@ const justifsDeFiche = f => f ? vivants("justificatifs").filter(j => j.commercan
 const homonymesDe = g => g ? vivants("commercants").filter(c => c !== g && cleNomFiche(c.nom) === cleNomFiche(g.nom)) : [];
 const absorbeesDe = (a, g, fiche) => [...new Set((a.absorber || []).map(fiche).concat(a.homonymes ? homonymesDe(g) : []))].filter(f => f && f !== g);
 const deCategorie = (o, de) => (o.categorie || "") === (de[0] || "") && (o.sousCategorie || "") === (de[1] || "");
+// Filtres facultatifs de « reclasser » : montant (valeur absolue, au centime) et période
+const filtreReclasser = a => o => (a.montant == null || Math.abs(Math.abs(o.montant) - Math.abs(a.montant)) < 0.005) && (!a.du || o.date >= a.du) && (!a.au || o.date <= a.au);
 
 function lireCorrections(nom, o){
   const actions = (o.actions || []).filter(a => a && a.type);
@@ -108,8 +112,8 @@ function preparerCorrections(lu){
       }
       if (a.type === "reclasser"){
         const f = ficheNommee(a.fournisseur);
-        const ops = opsV(f).filter(o => deCategorie(o, a.de));
-        return f ? {ok: true, n: ops.length, texte: "« " + a.fournisseur + " » : " + ops.length + " opération(s) " + (a.de[0] ? "de " + a.de.join(" › ") : "sans catégorie") + " vers " + a.vers.join(" › ") + (a.ficheParDefaut ? " (et classement par défaut de la fiche)" : "")}
+        const ops = opsV(f).filter(o => deCategorie(o, a.de) && filtreReclasser(a)(o));
+        return f ? {ok: true, n: ops.length, texte: "« " + a.fournisseur + " » : " + ops.length + " opération(s) " + (a.de[0] ? "de " + a.de.join(" › ") : "sans catégorie") + (a.montant != null ? " à " + euros(Math.abs(a.montant)) : "") + (a.du || a.au ? " du " + (a.du ? dateFr(a.du) : "début") + " au " + (a.au ? dateFr(a.au) : "aujourd'hui") : "") + " vers " + a.vers.join(" › ") + (a.ficheParDefaut ? " (et classement par défaut de la fiche)" : "")}
           : {ok: false, texte: "Fiche « " + a.fournisseur + " » introuvable : ignorée"};
       }
       if (a.type === "categorieFiche"){
@@ -189,7 +193,7 @@ function appliquerCorrections(lu){
     } else if (a.type === "reclasser"){
       const f = ficheNommee(a.fournisseur); if (!f) continue;
       ajouterCategorieSilencieuse(a.vers[0], a.vers[1]);
-      for (const o of opsDeFiche(f).filter(o => deCategorie(o, a.de)))
+      for (const o of opsDeFiche(f).filter(o => deCategorie(o, a.de) && filtreReclasser(a)(o)))
         enregistrer("operations", Object.assign(o, {categorie: a.vers[0], sousCategorie: a.vers[1], nature: natureApresReclassement(o, a.vers[0]), statut: "classe", verrou: true}));
       if (a.ficheParDefaut){ Object.assign(f, {categorie: a.vers[0], sousCategorie: a.vers[1], fixe: true}); enregistrer("commercants", f); }
       faites++;

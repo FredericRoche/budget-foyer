@@ -1520,6 +1520,15 @@ async function autotest(){
         await formulaireMobile(corps, nouvelleSaisieMobile(), tk);
         v("téléphone : date mal lue remplacée par la date de la photo, date lue gardée", [tk.date, tk.dateLue, /remplacée par celle de la photo/.test(corps.textContent)], ["2045-11-25", "2045-02-05", true]);
       }
+      {
+        // Reclasser avec montant et période (30/11/2026) : seuls les débits de ce montant, dans la période
+        const fr = enregistrer("commercants", {nom: "Magasin en ligne essai", alias: [], stats: {}, natures: {}});
+        const mk = (d, m) => enregistrer("operations", {compte: "x", date: d, montant: m, libelle: "BILL ESSAI", commercant: fr.id, categorie: "Abonnements", sousCategorie: "Essai", nature: "Courante", justificatifs: []});
+        const o1 = mk("2046-03-01", -34.99), o2 = mk("2046-03-01", -34.99), o3 = mk("2046-03-02", -9.99), o4 = mk("2045-12-30", -34.99);
+        appliquerCorrections({actions: [{type: "reclasser", fournisseur: "Magasin en ligne essai", de: ["Abonnements", "Essai"], vers: ["Culture et loisirs essai", "Jeux"], montant: 34.99, du: "2046-01-01", au: "2046-12-31"}]});
+        v("reclasser : montant et période", [o1, o2, o3, o4].map(o => obtenir("operations", o.id).sousCategorie).join(","), "Jeux,Jeux,Essai,Essai");
+        for (const o of [o1, o2, o3, o4]) supprimer("operations", o.id); supprimer("commercants", fr.id); delete LIVRE.parametres.categories["Culture et loisirs essai"];
+      }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,
