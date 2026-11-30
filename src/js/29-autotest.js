@@ -344,6 +344,33 @@ async function autotest(){
             supprimer("comptes", ck.id);
           }
           {
+            // Réattribution des achats « sans titulaire » d'après les relevés PDF (demande du 30/11/2026)
+            const nvAvant = vivants("comptes").find(c => c.carte === "LCL-NV");
+            const nv = compteCartesNonVentilees("");
+            const ck = enregistrer("comptes", {nom: "Carte essai réattribution", type: "carte", banque: "LCL", carte: "X456", titulaire: "Jean", actif: true});
+            const op = (compte, date, montant, libelle) => enregistrer("operations", {compte, date, montant, libelle, categorie: "Divers", sousCategorie: "Divers", nature: "Courante", statut: "classe", justificatifs: []});
+            const a1 = op(nv.id, "2027-02-03", -20.17, "CAFE REATTRIB"), a2 = op(nv.id, "2027-02-03", -20.17, "CAFE REATTRIB"), amb = op(nv.id, "2027-02-04", -8.13, "PAIN REATTRIB"),
+              the = op(nv.id, "2027-02-05", -9.07, "THE REATTRIB"), reste = op(nv.id, "2027-02-06", -15.11, "AUTRE REATTRIB"), deja = op(ck.id, "2027-02-07", -30.19, "LIVRE REATTRIB");
+            const rel = ["RELEVE DE COMPTE", "Indicatif : 8208 Compte : 99 Z", "PAIEMENTS PAR CARTE DE FEVRIER 2027", "LIBELLE VALEUR DEBIT CREDIT",
+              "CARTE N° 12 3456 M JEAN ESSAI", "CAFE LE 03/02 20,17", "CAFE LE 03/02 20,17", "PAIN LE 04/02 8,13", "LIVRE LE 07/02 30,19",
+              "CARTE N° 34 5678 MME MARIE ESSAI", "PAIN LE 04/02 8,13", "THE LE 05/02 9,07", "VIN LE 06/02 11,03", "TOTAUX 107,00", "MONTANT COMPTABILISE LE 28/02/2027"].join(L);
+            const lc = Object.assign(extraireCartesReleveLcl(rel), {nom: "releve-essai.pdf"});
+            const pr = preparerReattribution([lc, lc, {nom: "autre.pdf", genre: "image"}]);
+            const e678 = pr.cartes.find(e => e.carte === "X678");
+            v("réattribution : aperçu (déplacés, déjà sur la carte, ambigus, sans achat, sections en double, ignorés, carte à créer)",
+              [pr.deplacements.length, pr.dejaSurCarte, pr.ambigus, pr.sansOperation, pr.sectionsEnDouble, pr.ignores, e678.aCreer, e678.titulaire, obtenir("operations", a1.id).compte === nv.id],
+              [3, 1, 2, 1, 2, ["autre.pdf"], true, "Marie", true]);
+            const n = appliquerReattribution(pr);
+            const c678 = vivants("comptes").find(c => c.carte === "X678" && c.banque === "LCL");
+            v("réattribution : achats déplacés sur leur carte, ambigu et inconnu laissés, ancienne carte créée inactive, empreinte refaite",
+              [n, obtenir("operations", a1.id).compte === ck.id, obtenir("operations", a2.id).compte === ck.id, obtenir("operations", amb.id).compte === nv.id, obtenir("operations", reste.id).compte === nv.id,
+               obtenir("operations", the.id).compte === c678?.id, c678?.titulaire, c678?.actif, obtenir("operations", a1.id).empreinte.startsWith(ck.id + "|"), obtenir("operations", a1.id).empreinte !== obtenir("operations", a2.id).empreinte],
+              [3, true, true, true, true, true, "Marie", false, true, true]);
+            v("réattribution : relancée, plus rien à déplacer", preparerReattribution([lc]).deplacements.length, 0);
+            for (const o of [a1, a2, amb, the, reste, deja]) supprimer("operations", o.id);
+            supprimer("comptes", ck.id); if (c678) supprimer("comptes", c678.id); if (!nvAvant) supprimer("comptes", nv.id);
+          }
+          {
             // Contrôles : doublon importé, classement contradictoire, total d'une pièce, période non clôturée
             const fc = enregistrer("commercants", {nom: "Caisse Controle Essai", alias: [], stats: {}, natures: {}});
             const ops = [

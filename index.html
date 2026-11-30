@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-/HZHdK7lbktUJ+txl74CiPzkCAgjCWWw2jsK5iwttqs=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1IAt1NX5TGeFvlwaF32Ks5vH9kVnvwRcQ9UlvbtaaSA=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.1404";
+const VERSION_APP = "2026-11-30.1422";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -3312,6 +3312,145 @@ function appliquerCorrections(lu){
   }
   invaliderIndex();
   return faites;
+}
+
+/* ===== 09c-reattribution-cartes.js ===== */
+/* ================= Réattribution des achats « sans titulaire » d'après les relevés PDF LCL =================
+   Demande du 30/11/2026. Les achats carte venus de l'export du compte joint ne disent pas quelle carte a payé :
+   ils sont rangés sur « Cartes LCL (sans titulaire) ». Le relevé mensuel PDF, lui, détaille les paiements carte
+   par carte (numéro et titulaire). Relire les relevés déjà importés suffit à ranger chaque achat sur sa carte,
+   donc par personne, sans réimport : cette fonction ne crée aucune opération, n'en supprime aucune et ne touche
+   ni aux soldes ni aux clôtures. Elle ne change que le compte des achats retrouvés.
+   Règles :
+   - un achat du relevé déjà présent sur sa carte (même date, même montant) est laissé tel quel ;
+   - sinon, un achat « sans titulaire » de même date et de même montant passe sur la carte du relevé ;
+   - si deux cartes différentes réclament la même date et le même montant, rien ne bouge (cas ambigu) ;
+   - une carte du relevé inconnue de l'application (ancienne carte remplacée) est créée, inactive, avec son
+     titulaire, rattaché au titulaire déjà employé dans les comptes quand le prénom correspond ;
+   - une même section (carte, mois) lue dans deux relevés n'est comptée qu'une fois.
+   Essai sur l'export du 30/11/2026 : 1 807 des 1 840 achats sans titulaire retrouvés à la date exacte
+   (une tolérance d'un à trois jours n'en ajoutait aucun : elle n'est pas employée). */
+
+/* Titulaire lu sur le relevé (« MARIE ESSAI ») rapproché d'un titulaire déjà saisi (« Marie ») par le prénom */
+function titulaireDeCarte(nomReleve){
+  const prenom = norm(String(nomReleve || "").trim().split(/\s+/)[0] || "");
+  const connus = [...new Set(vivants("comptes").map(c => c.titulaire).filter(Boolean))];
+  const t = connus.find(x => norm(x) === prenom || norm(x).split(/\s+/)[0] === prenom);
+  if (t) return t;
+  const p = String(nomReleve || "").trim().split(/\s+/)[0] || "";
+  return p.toLowerCase().replace(/(^|[-\s])\p{L}/gu, m => m.toUpperCase());
+}
+
+/* lus : fichiers lus par lireFichier (relevés LCL ou détails de cartes en PDF). Ne modifie rien. */
+function preparerReattribution(lus){
+  const nv = vivants("comptes").find(c => c.carte === "LCL-NV");
+  const res = {fichiers: 0, ignores: [], cartes: [], deplacements: [], dejaSurCarte: 0, ambigus: 0, sansOperation: 0, sectionsEnDouble: 0, restants: 0};
+  const sections = new Map();
+  for (const lu of lus){
+    if (!lu || !Array.isArray(lu.cartes) || !lu.cartes.length){ res.ignores.push(lu?.nom || "?"); continue; }
+    res.fichiers++;
+    for (const c of lu.cartes){
+      const k = c.carte + "|" + c.mois;
+      if (sections.has(k)){ res.sectionsEnDouble++; continue; }
+      sections.set(k, c);
+    }
+  }
+  // Une entrée par carte : compte existant, ou compte à créer
+  const parCarte = new Map();
+  for (const c of sections.values()){
+    if (!parCarte.has(c.carte)){
+      const compte = trouverCompte({carte: c.carte, banque: "LCL"});
+      parCarte.set(c.carte, {carte: c.carte, numero: c.numero, titulaireReleve: c.titulaire, titulaire: compte?.titulaire || titulaireDeCarte(c.titulaire),
+        compte, aCreer: !compte, lignes: [], deplaces: 0, mois: new Set()});
+    }
+    const e = parCarte.get(c.carte);
+    e.lignes.push(...c.lignes); e.mois.add(c.mois);
+  }
+  res.cartes = [...parCarte.values()].sort((a, b) => a.carte < b.carte ? -1 : 1);
+  if (!nv) return res;
+  const cle = o => o.date + "|" + versCentimes(o.montant);
+  // 1. Achats déjà sur leur carte : consommés
+  const enAttente = [];
+  for (const e of res.cartes){
+    const propres = new Map();
+    if (e.compte) for (const o of vivants("operations").filter(o => o.compte === e.compte.id)) propres.set(cle(o), (propres.get(cle(o)) || 0) + 1);
+    for (const l of e.lignes){
+      const n = propres.get(cle(l)) || 0;
+      if (n > 0){ propres.set(cle(l), n - 1); res.dejaSurCarte++; } else enAttente.push({l, e});
+    }
+  }
+  // 2. Achats sans titulaire de même date et montant
+  const sansTit = new Map();
+  for (const o of vivants("operations").filter(o => o.compte === nv.id)){ if (!sansTit.has(cle(o))) sansTit.set(cle(o), []); sansTit.get(cle(o)).push(o); }
+  const cartesVoulues = new Map();
+  for (const {l, e} of enAttente){ const k = cle(l); if (!cartesVoulues.has(k)) cartesVoulues.set(k, new Set()); cartesVoulues.get(k).add(e.carte); }
+  const pris = new Set();
+  for (const {l, e} of enAttente){
+    const k = cle(l), cands = (sansTit.get(k) || []).filter(o => !pris.has(o.id));
+    if (!cands.length){ res.sansOperation++; continue; }
+    if (cartesVoulues.get(k).size > 1){ res.ambigus++; continue; }
+    const o = cands[0]; pris.add(o.id);
+    res.deplacements.push({op: o, entree: e}); e.deplaces++;
+  }
+  res.restants = vivants("operations").filter(o => o.compte === nv.id).length - res.deplacements.length;
+  return res;
+}
+
+/* Application : comptes des anciennes cartes créés, puis achats déplacés. Renvoie le nombre d'achats déplacés. */
+function appliquerReattribution(prep){
+  const nv = vivants("comptes").find(c => c.carte === "LCL-NV");
+  for (const e of prep.cartes.filter(e => e.aCreer && e.deplaces)){
+    e.compte = trouverCompte({carte: e.carte, banque: "LCL"}) || enregistrer("comptes", {nom: "Carte LCL " + e.carte + " (ancienne)", type: "carte", banque: "LCL", carte: e.carte,
+      numero: nv?.numero || "", titulaire: e.titulaire, compteDebit: nv?.compteDebit || "", actif: false,
+      note: "Carte remplacée, créée le " + aujourdhui() + " par la réattribution des achats sans titulaire (relevés PDF, carte n° " + e.numero + ")."});
+    e.aCreer = false;
+  }
+  // Empreinte recalculée sur le nouveau compte, rang compris, pour que les imports suivants la reconnaissent
+  const idx = indexEmpreintes();
+  let n = 0;
+  for (const {op, entree} of prep.deplacements){
+    if (!entree.compte || op.compte !== nv?.id) continue;
+    const base = [entree.compte.id, op.date, versCentimes(op.montant), cleEmpreinte(op.libelle)].join("|");
+    let r = 1; while (idx.has(base + "|" + r)) r++;
+    const emp = base + "|" + r; idx.set(emp, op);
+    enregistrer("operations", Object.assign(op, {compte: entree.compte.id, empreinte: emp}));
+    n++;
+  }
+  invaliderIndex();
+  return n;
+}
+
+/* Écran Importer : choix des relevés, aperçu, application sur clic */
+async function reattribuerCartesDepuisReleves(){
+  if (!vivants("comptes").some(c => c.carte === "LCL-NV")) return message("Aucun compte « Cartes LCL (sans titulaire) » : rien à réattribuer.");
+  const fichiers = await choisirFichier(".pdf", true);
+  if (!fichiers || !fichiers.length) return;
+  message("Lecture de " + fichiers.length + " relevé(s)…");
+  const lus = [];
+  for (const f of fichiers){
+    try { lus.push(await lireFichier(f)); }
+    catch (e){ lus.push({nom: f.name, erreur: e instanceof PdfProtege ? "PDF protégé" : e.message}); }
+  }
+  const p = preparerReattribution(lus);
+  const corps = h("div");
+  corps.append(h("p", null, p.fichiers + " relevé(s) lu(s)" + (p.ignores.length ? " ; sans détail des cartes, ignoré(s) : " + p.ignores.join(", ") : "") + "."),
+    h("p", {class: "note"}, "Rien n'est créé ni supprimé : seuls les achats de « Cartes LCL (sans titulaire) » retrouvés sur un relevé (même date, même montant) passent sur leur carte. Classement, ventilation et justificatifs restent attachés à l'achat."));
+  corps.appendChild(tableau([{titre: "Carte"}, {titre: "Titulaire"}, {titre: "Compte"}, {titre: "Mois lus", num: true}, {titre: "Achats à déplacer", num: true}], p.cartes, {classe: "serre", ligne: e =>
+    h("tr", null, h("td", null, e.carte), h("td", null, e.titulaire), h("td", null, e.compte ? e.compte.nom : e.deplaces ? "à créer (ancienne carte, inactive)" : "—"),
+      h("td", {class: "num"}, String(e.mois.size)), h("td", {class: "num"}, String(e.deplaces)))}));
+  corps.append(h("p", {class: "note"}, [
+    p.deplacements.length + " achat(s) à déplacer",
+    p.dejaSurCarte + " déjà sur leur carte",
+    p.ambigus ? p.ambigus + " ambigu(s) laissé(s) (même date et même montant sur deux cartes)" : "",
+    p.sansOperation ? p.sansOperation + " ligne(s) du relevé sans achat correspondant (non créées)" : "",
+    p.sectionsEnDouble ? p.sectionsEnDouble + " section(s) lue(s) dans deux relevés, comptée(s) une fois" : "",
+    p.restants + " achat(s) resteront sans titulaire"].filter(Boolean).join(" · ") + "."));
+  const ok = await dialogue({titre: "Réattribuer les achats sans titulaire", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
+    ...(p.deplacements.length ? [{libelle: "Réattribuer " + p.deplacements.length + " achat(s)", classe: "primaire", valeur: true}] : [])]});
+  if (!ok) return;
+  const n = appliquerReattribution(p);
+  message(n + " achat(s) rangé(s) sur leur carte.");
+  rafraichirEcran();
 }
 
 /* ===== 10-reprise.js ===== */
@@ -6955,7 +7094,9 @@ declarerEcran("import", {titre: "Importer", rendre(c, etat){
   c.appendChild(entete("Importer", "Relevés, factures, plans, classeur, règles et justificatifs · les fichiers sont lus sur cet appareil ; rien n'est envoyé ailleurs.",
     ["showDirectoryPicker" in window ? h("button", {class: "primaire", onclick: () => importerDossierDepot().catch(e => message(e.message, true))}, "Importer le dossier de dépôt") : null,
      h("button", {onclick: async () => { const f = await choisirFichier(".csv,.xlsx,.pdf,.json,image/*", true); if (f && f.length) await deposerFichiers(f); }}, "Choisir des fichiers…"),
-     FICHIERS_EN_COURS.length ? h("button", {class: "discret", onclick: () => { FICHIERS_EN_COURS = []; rafraichirEcran(); }}, "Vider la liste") : null]));
+     FICHIERS_EN_COURS.length ? h("button", {class: "discret", onclick: () => { FICHIERS_EN_COURS = []; rafraichirEcran(); }}, "Vider la liste") : null,
+     vivants("comptes").some(c => c.carte === "LCL-NV") ? h("button", {class: "discret", title: "Relit les relevés PDF LCL déjà importés pour ranger chaque achat « sans titulaire » sur sa carte ; rien n'est créé ni supprimé",
+       onclick: () => reattribuerCartesDepuisReleves().catch(e => message(e.message, true))}, "Réattribuer les achats sans titulaire…") : null]));
   const depot = h("div", {class: "depot"}, h("strong", null, "Déposez ici tous les fichiers du mois d'un coup"), " (CSV, Excel, PDF) : chacun est reconnu.",
     h("div", {class: "note"}, "Exports CSV du compte et des cartes LCL (encours), export Amex, facture des cartes LCL (PDF), relevés de livrets, PEA, assurance-vie et retraite (PDF), classeur d'inventaire, fichier de règles, photos ou PDF de justificatifs."));
   depot.addEventListener("click", async () => { const f = await choisirFichier(".csv,.xlsx,.pdf,.json,image/*", true); if (f && f.length) await deposerFichiers(f); });
@@ -10856,6 +10997,33 @@ async function autotest(){
             for (const o of vivants("operations").filter(o => /ESSAI/.test(o.libelle) && o.date >= "2026-12-30" && o.date <= "2027-01-05")) supprimer("operations", o.id);
             for (const i of vivants("imports").filter(i => /2027-01|2026-12-30/.test(JSON.stringify(i.periode || {})))) supprimer("imports", i.id);
             supprimer("comptes", ck.id);
+          }
+          {
+            // Réattribution des achats « sans titulaire » d'après les relevés PDF (demande du 30/11/2026)
+            const nvAvant = vivants("comptes").find(c => c.carte === "LCL-NV");
+            const nv = compteCartesNonVentilees("");
+            const ck = enregistrer("comptes", {nom: "Carte essai réattribution", type: "carte", banque: "LCL", carte: "X456", titulaire: "Jean", actif: true});
+            const op = (compte, date, montant, libelle) => enregistrer("operations", {compte, date, montant, libelle, categorie: "Divers", sousCategorie: "Divers", nature: "Courante", statut: "classe", justificatifs: []});
+            const a1 = op(nv.id, "2027-02-03", -20.17, "CAFE REATTRIB"), a2 = op(nv.id, "2027-02-03", -20.17, "CAFE REATTRIB"), amb = op(nv.id, "2027-02-04", -8.13, "PAIN REATTRIB"),
+              the = op(nv.id, "2027-02-05", -9.07, "THE REATTRIB"), reste = op(nv.id, "2027-02-06", -15.11, "AUTRE REATTRIB"), deja = op(ck.id, "2027-02-07", -30.19, "LIVRE REATTRIB");
+            const rel = ["RELEVE DE COMPTE", "Indicatif : 8208 Compte : 99 Z", "PAIEMENTS PAR CARTE DE FEVRIER 2027", "LIBELLE VALEUR DEBIT CREDIT",
+              "CARTE N° 12 3456 M JEAN ESSAI", "CAFE LE 03/02 20,17", "CAFE LE 03/02 20,17", "PAIN LE 04/02 8,13", "LIVRE LE 07/02 30,19",
+              "CARTE N° 34 5678 MME MARIE ESSAI", "PAIN LE 04/02 8,13", "THE LE 05/02 9,07", "VIN LE 06/02 11,03", "TOTAUX 107,00", "MONTANT COMPTABILISE LE 28/02/2027"].join(L);
+            const lc = Object.assign(extraireCartesReleveLcl(rel), {nom: "releve-essai.pdf"});
+            const pr = preparerReattribution([lc, lc, {nom: "autre.pdf", genre: "image"}]);
+            const e678 = pr.cartes.find(e => e.carte === "X678");
+            v("réattribution : aperçu (déplacés, déjà sur la carte, ambigus, sans achat, sections en double, ignorés, carte à créer)",
+              [pr.deplacements.length, pr.dejaSurCarte, pr.ambigus, pr.sansOperation, pr.sectionsEnDouble, pr.ignores, e678.aCreer, e678.titulaire, obtenir("operations", a1.id).compte === nv.id],
+              [3, 1, 2, 1, 2, ["autre.pdf"], true, "Marie", true]);
+            const n = appliquerReattribution(pr);
+            const c678 = vivants("comptes").find(c => c.carte === "X678" && c.banque === "LCL");
+            v("réattribution : achats déplacés sur leur carte, ambigu et inconnu laissés, ancienne carte créée inactive, empreinte refaite",
+              [n, obtenir("operations", a1.id).compte === ck.id, obtenir("operations", a2.id).compte === ck.id, obtenir("operations", amb.id).compte === nv.id, obtenir("operations", reste.id).compte === nv.id,
+               obtenir("operations", the.id).compte === c678?.id, c678?.titulaire, c678?.actif, obtenir("operations", a1.id).empreinte.startsWith(ck.id + "|"), obtenir("operations", a1.id).empreinte !== obtenir("operations", a2.id).empreinte],
+              [3, true, true, true, true, true, "Marie", false, true, true]);
+            v("réattribution : relancée, plus rien à déplacer", preparerReattribution([lc]).deplacements.length, 0);
+            for (const o of [a1, a2, amb, the, reste, deja]) supprimer("operations", o.id);
+            supprimer("comptes", ck.id); if (c678) supprimer("comptes", c678.id); if (!nvAvant) supprimer("comptes", nv.id);
           }
           {
             // Contrôles : doublon importé, classement contradictoire, total d'une pièce, période non clôturée

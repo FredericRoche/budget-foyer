@@ -5,7 +5,9 @@ declarerEcran("import", {titre: "Importer", rendre(c, etat){
   c.appendChild(entete("Importer", "Relevés, factures, plans, classeur, règles et justificatifs · les fichiers sont lus sur cet appareil ; rien n'est envoyé ailleurs.",
     ["showDirectoryPicker" in window ? h("button", {class: "primaire", onclick: () => importerDossierDepot().catch(e => message(e.message, true))}, "Importer le dossier de dépôt") : null,
      h("button", {onclick: async () => { const f = await choisirFichier(".csv,.xlsx,.pdf,.json,image/*", true); if (f && f.length) await deposerFichiers(f); }}, "Choisir des fichiers…"),
-     FICHIERS_EN_COURS.length ? h("button", {class: "discret", onclick: () => { FICHIERS_EN_COURS = []; rafraichirEcran(); }}, "Vider la liste") : null]));
+     FICHIERS_EN_COURS.length ? h("button", {class: "discret", onclick: () => { FICHIERS_EN_COURS = []; rafraichirEcran(); }}, "Vider la liste") : null,
+     vivants("comptes").some(c => c.carte === "LCL-NV") ? h("button", {class: "discret", title: "Relit les relevés PDF LCL déjà importés pour ranger chaque achat « sans titulaire » sur sa carte ; rien n'est créé ni supprimé",
+       onclick: () => reattribuerCartesDepuisReleves().catch(e => message(e.message, true))}, "Réattribuer les achats sans titulaire…") : null]));
   const depot = h("div", {class: "depot"}, h("strong", null, "Déposez ici tous les fichiers du mois d'un coup"), " (CSV, Excel, PDF) : chacun est reconnu.",
     h("div", {class: "note"}, "Exports CSV du compte et des cartes LCL (encours), export Amex, facture des cartes LCL (PDF), relevés de livrets, PEA, assurance-vie et retraite (PDF), classeur d'inventaire, fichier de règles, photos ou PDF de justificatifs."));
   depot.addEventListener("click", async () => { const f = await choisirFichier(".csv,.xlsx,.pdf,.json,image/*", true); if (f && f.length) await deposerFichiers(f); });
