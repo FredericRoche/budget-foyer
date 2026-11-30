@@ -81,8 +81,19 @@ declarerEcran("tresorerie", {titre: "Trésorerie", rendre(c, etat){
 
   /* Toutes les échéances */
   const ech = vivants("echeances").sort((a, b) => (a.debut || "") < (b.debut || "") ? -1 : 1);
-  c.appendChild(h("h2", {style: {marginTop: "1rem"}}, "Échéances (" + ech.length + ")"));
-  c.appendChild(tableau([{titre: "Libellé", cle: e => e.libelle}, {titre: "Montant", num: true, cle: e => e.montant}, {titre: "Récurrence"}, {titre: "À partir du", cle: e => e.debut || ""}, {titre: "Jusqu'au"}, {titre: "Statut"}, {titre: ""}], ech, {classe: "serre", vide: "Aucune échéance.", ligne: e =>
+  // Recherche, filtre de statut et export (demande du 30/11/2026) : retrouver une ligne parmi une soixantaine sans
+  // faire défiler tout le tableau ; le montant se cherche avec ou sans signe, espaces, virgule ou point
+  const recherche = h("input", {type: "search", placeholder: "Rechercher (libellé, note, catégorie, montant…)", value: etat.recherche || "", style: {width: "20rem"}});
+  let minuterie = 0;
+  recherche.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(() => { etat.recherche = recherche.value; rafraichirEcran(); setTimeout(() => { const r = document.querySelector("#contenu input[type=search]"); if (r){ r.focus(); r.setSelectionRange(r.value.length, r.value.length); } }, 0); }, 250); });
+  const filtreStatut = selection(Object.entries(STATUTS_ECHEANCE_FILTRE), etat.statutEcheance || "", {title: "Statut des échéances montrées", onchange: ev => { etat.statutEcheance = ev.target.value; rafraichirEcran(); }});
+  const visibles = filtrerEcheances(ech, etat.recherche, etat.statutEcheance);
+  const filtre = !!(etat.recherche || etat.statutEcheance);
+  c.appendChild(h("div", {class: "outils", style: {marginTop: "1rem", justifyContent: "space-between"}},
+    h("h2", {style: {margin: 0}}, "Échéances (" + (filtre ? visibles.length + " sur " + ech.length : ech.length) + ")"),
+    h("div", {class: "outils"}, recherche, filtreStatut,
+      h("button", {class: "mini discret", title: filtre ? "Exporte les " + visibles.length + " échéance(s) montrées" : "Exporte toutes les échéances", onclick: () => exporterEcheances(visibles, filtre)}, "Exporter en Excel"))));
+  c.appendChild(tableau([{titre: "Libellé", cle: e => e.libelle}, {titre: "Montant", num: true, cle: e => e.montant}, {titre: "Récurrence"}, {titre: "À partir du", cle: e => e.debut || ""}, {titre: "Jusqu'au"}, {titre: "Statut"}, {titre: ""}], visibles, {classe: "serre", vide: ech.length ? "Aucune échéance ne correspond." : "Aucune échéance.", ligne: e =>
     h("tr", {class: e.aConfirmer ? "choisie" : ""}, h("td", null, e.libelle, estCapital(e) ? h("span", {class: "libbanque"}, e.projet ? "projet " + e.projet : payeParCourant(e) ? "capital payé par le compte courant : en trésorerie, hors épargne et hors résultat" : "capital, hors marche courante") : null, e.ligneBudget ? h("span", {class: "libbanque"}, "remplace sa ligne de budget en trésorerie") : null, e.note ? h("div", {class: "petit discret"}, e.note) : null), montantCellule(e.montant),
       h("td", null, e.recurrence || "unique"), h("td", null, dateFr(e.debut)), h("td", null, e.fin ? dateFr(e.fin) : "—"),
       h("td", null, e.active === false ? "inactive" : e.aConfirmer ? h("span", {class: "neg"}, "à confirmer") : "confirmée"),
@@ -90,6 +101,60 @@ declarerEcran("tresorerie", {titre: "Trésorerie", rendre(c, etat){
         h("button", {class: "mini discret", onclick: () => editerEcheance(e)}, "Modifier")))}));
   c.appendChild(h("p", {class: "note"}, "Les échéances « à confirmer » proviennent de la reprise du classeur (hypothèses) : elles comptent déjà dans la projection. Vérifiez montants et dates (travaux : à éclater en appels de fonds ; cessions de titres : quantités et prix)."));
 }});
+
+/* ---------- Recherche et export des échéances (demande du 30/11/2026) ---------- */
+const STATUTS_ECHEANCE_FILTRE = {"": "Toutes", aConfirmer: "À confirmer", confirmee: "Confirmées", inactive: "Inactives"};
+const statutEcheance = e => e.active === false ? "inactive" : e.aConfirmer ? "aConfirmer" : "confirmee";
+const LIBELLES_STATUT_ECHEANCE = {inactive: "inactive", aConfirmer: "à confirmer", confirmee: "confirmée"};
+
+/* Un mot cherché qui a l'allure d'un montant (« -241715 », « 241715,00 », « 241.715,00 ») : sa valeur absolue écrite
+   « 241715.00 » (partielle possible : « 241715 », « 1816.8 ») et son signe éventuel ; null sinon. */
+function montantCherche(mot){
+  const m = /^([+-]?)(\d[\d.,]*)€?$/.exec(mot);
+  if (!m) return null;
+  let s = m[2];
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");   // point des milliers : un montant n'a pas trois décimales
+  if (!/^\d+(\.\d*)?$/.test(s)) return null;
+  return {chiffres: s.replace(/\.$/, ""), signe: m[1]};
+}
+
+/* Filtre des échéances : chaque mot doit se trouver dans le libellé, la note, la catégorie, la sous-catégorie, le
+   projet ou la nature (sans accents ni casse), ou, s'il a l'allure d'un montant, dans le montant. Les espaces entre
+   groupes de trois chiffres sont retirés d'abord : « 241 715 » se cherche comme « 241715 ». */
+function filtrerEcheances(liste, recherche, statut){
+  const q = norm(recherche || "").replace(/(\d)[\s  ]+(?=\d{3}(?!\d))/g, "$1").replace(/\s*€/g, "");
+  const mots = q.split(/\s+/).filter(Boolean);
+  return liste.filter(e => {
+    if (statut && statutEcheance(e) !== statut) return false;
+    if (!mots.length) return true;
+    const t = norm([e.libelle, e.note, e.categorie, e.sousCategorie, e.projet, e.nature].join(" "));
+    const montant = Math.abs(e.montant || 0).toFixed(2);
+    return mots.every(w => {
+      if (t.includes(w)) return true;
+      const n = montantCherche(w);
+      return !!n && montant.includes(n.chiffres) && (!n.signe || (n.signe === "-") === ((e.montant || 0) < 0));
+    });
+  });
+}
+
+/* Ligne de budget remplacée par l'échéance, « Catégorie › Sous-catégorie », cherchée dans tous les budgets */
+function ligneBudgetRemplacee(e){
+  if (!e.ligneBudget) return "";
+  for (const b of vivants("budgets")) for (const l of b.lignes || []) if (l.id === e.ligneBudget) return l.categorie + " › " + l.sousCategorie;
+  return "(ligne introuvable)";
+}
+
+function exporterEcheances(liste, filtre){
+  const lignes = liste.map(e => [e.libelle || "", Math.round((e.montant || 0) * 100) / 100, e.recurrence || "unique", e.debut || "", e.fin || "", LIBELLES_STATUT_ECHEANCE[statutEcheance(e)],
+    e.categorie || "", e.sousCategorie || "", e.nature || "", e.projet || "",
+    !estCapital(e) ? "non" : payeParCourant(e) ? "oui, payé par le compte courant" : "oui", ligneBudgetRemplacee(e), e.note || ""]);
+  telecharger(ecrireClasseur([{nom: "Échéances", colonnes: [{titre: "Libellé", largeur: 44}, {titre: "Montant", type: "euros", largeur: 15}, {titre: "Récurrence", largeur: 13},
+    {titre: "Date de début", type: "date", largeur: 13}, {titre: "Date de fin", type: "date", largeur: 13}, {titre: "Statut", largeur: 13}, {titre: "Catégorie", largeur: 22},
+    {titre: "Sous-catégorie", largeur: 30}, {titre: "Nature", largeur: 15}, {titre: "Projet", largeur: 18}, {titre: "Flux de capital", largeur: 16},
+    {titre: "Ligne de budget remplacée", largeur: 36}, {titre: "Note", largeur: 80}], lignes}]), "echeances-" + aujourdhui() + (filtre ? "-selection" : "") + ".xlsx");
+  message(lignes.length + " échéance(s) exportée(s).");
+}
 
 /* Choix de la période de projection (Trésorerie, Épargne) : 12 prochains mois, une année civile, ou deux dates. */
 function selecteurPeriode(){

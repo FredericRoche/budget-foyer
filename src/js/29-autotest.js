@@ -1493,6 +1493,17 @@ async function autotest(){
          filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}], "librairie 5.99").length,
          filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}], "29/10/2041").length, filtrerJustificatifs([{montant: 1}], "").length], [1, 1, 1, 1, 1]);
       {
+        // Échéances (30/11/2026) : montant avec ou sans signe, espaces, virgule, point des milliers ; texte sans accents ; statut
+        const es = [{id: "a", libelle: "Donation essai", note: "Acte notarié", categorie: "Patrimoine", montant: -123456},
+          {id: "b", libelle: "Avance d'impôt essai", categorie: "Impôts", montant: 1234.5, aConfirmer: true},
+          {id: "c", libelle: "Ancienne échéance", montant: -123456, active: false}];
+        const ids = (q, s) => filtrerEcheances(es, q, s).map(e => e.id).join("");
+        v("échéances : recherche par montant, texte et statut",
+          [ids("123 456"), ids("-123456"), ids("123456,00"), ids("123.456,00 €"), ids("+123456"), ids("1234,5"), ids("1 234,50"),
+           ids("NOTARIE"), ids("echeance"), ids("donation 123456"), ids("donation 999"), ids("", "aConfirmer"), ids("", "confirmee"), ids("123456", "inactive"), ids("")],
+          ["ac", "ac", "ac", "ac", "", "b", "b", "a", "c", "a", "", "b", "a", "c", "abc"]);
+      }
+      {
         // Aide-mémoire des exports CSV (30/11/2026) : fin du dernier export CSV par compte, PDF ignoré, début = fin − 2 jours
         const ce = enregistrer("comptes", {nom: "Carte essai exports", type: "carte", banque: "Essai", carte: "XE1", actif: true});
         const i1 = enregistrer("imports", {fichier: "activity.csv", compte: ce.id, periode: {debut: "2044-01-01", fin: "2044-01-20"}, date: "2044-01-21T10:00:00Z"});
