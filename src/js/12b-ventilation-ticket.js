@@ -199,7 +199,8 @@ function recapitulatifTva(texte, total){
    la part à 20 % devient une part à préciser (droguerie, confiserie, boissons). */
 function propositionTicket(op, j){
   const total = Math.round(Math.abs(op.montant) * 100) / 100;
-  const texte = j?.texteOCR || "";
+  // Texte relu sur le PC (relireTicketPourVentiler), s'il existe : il donne en général plus d'articles que la lecture du téléphone
+  const texte = j?.texteRelu || j?.texteOCR || "";
   let articles = lignesArticles(texte, total);
   let recap = recapitulatifTva(texte, total);
   /* Arrondi solidaire (demande du 29/11/2026 : en supérette, le règlement est souvent arrondi à l'euro supérieur
@@ -375,8 +376,21 @@ async function ventilerDepuisTicket(op, opts){
     const l = {libelle: "", montant: 0, code: "", categorie: op.categorie, sousCategorie: op.sousCategorie, source: "ajout", ajoutee: true, propose: op.categorie + "|" + op.sousCategorie};
     lignes.push(l); rendreLigne(l).focus();
   }}, "Ajouter une ligne");
+  // Relecture de la photo sur le PC (30/11/2026) : la lecture du téléphone échoue souvent (ticket couché, deux tickets
+  // sur la photo) ; le PC relit la photo gardée, dans les trois sens, et garde la lecture qui donne le plus d'articles
+  const relire = !j.sansPiece ? h("button", {class: "mini", onclick: async () => {
+    relire.disabled = true; relire.textContent = "Relecture en cours (jusqu'à une minute)…";
+    try {
+      const r = await relireTicketPourVentiler(j, p.total);
+      if (!r){ message("La relecture n'a pas trouvé d'articles : saisissez-les d'après la photo.", true); relire.disabled = false; relire.textContent = "Relire la photo sur ce PC"; return; }
+      j.texteRelu = r.texte; enregistrer("justificatifs", j);
+      message(r.n + " article(s) lu(s) en relisant la photo" + (r.angle ? " (tournée de " + r.angle + "°)" : "") + ".");
+      fermerDialogueCourant && fermerDialogueCourant(false);
+      setTimeout(() => ventilerDepuisTicket(op, opts), 50);
+    } catch (e){ message("Relecture impossible : " + e.message, true); relire.disabled = false; relire.textContent = "Relire la photo sur ce PC"; }
+  }}, lignes.length ? "Relire la photo sur ce PC" : "Relire la photo sur ce PC (le téléphone n'a pas lu les articles)") : null;
   const droite = h("div", {style: {flex: "1 1 30rem", minWidth: 0}});
-  droite.append(...corps.childNodes, table, h("p", null, ajouter), ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Une ligne manquée se lit sur la photo et s'ajoute à la main. Rien n'est enregistré avant « Ventiler »."));
+  droite.append(...corps.childNodes, table, h("p", {class: "outils"}, ajouter, relire), ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Une ligne manquée se lit sur la photo et s'ajoute à la main. Rien n'est enregistré avant « Ventiler »."));
   // Photo du ticket à côté des lignes (demande du 29/11/2026 : plus sûr que de deviner une écriture mal lue) ;
   // un clic l'agrandit ou la ramène à la largeur de la colonne
   const piece = !j.sansPiece ? await lirePiece(j.id).catch(() => null) : null;
@@ -418,4 +432,38 @@ async function ventilerDepuisTicket(op, opts){
   const n = apprendreLexique(lignes);
   message("Ventilation enregistrée : " + parts.length + " part(s)" + (n ? " ; " + n + " libellé(s) retenu(s) pour les prochains tickets." : "."));
   rafraichirEcran();
+}
+
+/* Relit la photo gardée d'un ticket sur le PC, dans les trois sens (droite, quart de tour à gauche et à droite), sur la
+   photo entière (sans recadrage : deux tickets côte à côte restent lisibles), agrandie ; garde la lecture qui donne le
+   plus d'articles sans dépasser le total. Rend {texte, n, angle} ou null. */
+async function relireTicketPourVentiler(j, total){
+  const piece = await lirePiece(j.id);
+  if (!piece || !/^image\//.test(piece.mime)) return null;
+  const img = await createImageBitmap(new Blob([piece.octets], {type: piece.mime}));
+  const moteur = await chargerOcr();
+  let meilleur = null;
+  try {
+    await moteur.setParameters({tessedit_pageseg_mode: "4"});
+    for (const angle of [0, 90, 270]){
+      const k = Math.min(2.5, 2400 / Math.max(img.width, img.height));
+      const w = Math.round(img.width * k), hh = Math.round(img.height * k);
+      const c = document.createElement("canvas");
+      [c.width, c.height] = angle ? [hh, w] : [w, hh];
+      const x = c.getContext("2d"); x.imageSmoothingQuality = "high";
+      x.translate(c.width / 2, c.height / 2); x.rotate(angle * Math.PI / 180); x.drawImage(img, -w / 2, -hh / 2, w, hh);
+      const d = x.getImageData(0, 0, c.width, c.height), q = d.data, g = new Float32Array(c.width * c.height);
+      for (let i = 0, kk = 0; i < q.length; i += 4, kk++) g[kk] = 0.299 * q[i] + 0.587 * q[i + 1] + 0.114 * q[i + 2];
+      const e = etirerGris(g);
+      for (let i = 0, kk = 0; kk < e.length; i += 4, kk++){ q[i] = q[i + 1] = q[i + 2] = e[kk]; q[i + 3] = 255; }
+      x.setTransform(1, 0, 0, 1, 0, 0); x.putImageData(d, 0, 0);
+      const r = await moteur.recognize(c);
+      const texte = r.data.text || "";
+      const art = lignesArticles(texte, total);
+      const s = somme(art, a => a.montant);
+      const n = s <= total + 0.05 ? art.length : 0;
+      if (n && (!meilleur || n > meilleur.n)) meilleur = {texte, n, angle};
+    }
+  } finally { await moteur.setParameters({tessedit_pageseg_mode: "3"}).catch(() => {}); }
+  return meilleur;
 }
