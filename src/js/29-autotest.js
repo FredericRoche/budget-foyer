@@ -1427,6 +1427,33 @@ async function autotest(){
         supprimer("budgets", bx.id); delete LIVRE.parametres.categories["Maison essai"];
       }
       {
+        // Ventilation type en montants fixes (30/11/2026) : fiche, débits existants, nouveau débit, ligne au lieu, opération classée
+        const fa = enregistrer("commercants", {nom: "Assureur essai", alias: ["ASSUREUR ESSAI"], stats: {}, natures: {}, categorie: "Assurances essai", sousCategorie: "Habitation A", fixe: true});
+        const fi = enregistrer("commercants", {nom: "Impôts essai", alias: [], stats: {}, natures: {}});
+        const op = (d, m, f) => enregistrer("operations", {compte: "x", date: d, montant: m, libelle: "ESSAI", commercant: f.id, categorie: "Assurances essai", sousCategorie: "Habitation A", nature: "Courante", lieu: "Autres", justificatifs: []});
+        const d1 = op("2043-04-30", -100.3, fa), d2 = op("2043-05-30", -110, fa), d3 = op("2043-06-30", -30, fa), t1 = op("2043-10-26", -1000, fi), t2 = op("2043-10-26", -1500, fi);
+        const bx = enregistrer("budgets", {annee: 2043, nom: "Essai ventilation", fige: false, actif: true, lignes: []});
+        const PA = {categorie: "Assurances essai", sousCategorie: "Habitation B", lieu: "Paris"}, RE = {categorie: "Assurances essai", sousCategorie: "Habitation A", lieu: "Ville"};
+        const lot = {actions: [
+          {type: "ventilerOperations", fournisseur: "Assureur essai", du: "2043-04-30", au: "2043-04-30", parts: [Object.assign({montant: 40.1}, PA)], reste: RE},
+          {type: "ventilerOperations", fournisseur: "Assureur essai", du: "2043-05-01", au: "2043-12-31", parts: [Object.assign({montant: 41}, PA)], reste: RE},
+          {type: "ventilationFiche", fiche: "Assureur essai", parts: [Object.assign({montant: 41}, PA)], reste: RE},
+          {type: "classerOperation", fournisseur: "Impôts essai", date: "2043-10-26", montant: -1500, categorie: "Impôts essai", sousCategorie: "TF A", lieu: "Ville"},
+          {type: "ligneBudget", annee: 2043, categorie: "Assurances essai", sousCategorie: "Habitation B", annuel: 600, lieu: "Paris"}]};
+        const ap = preparerCorrections(lot);
+        appliquerCorrections(lot);
+        const v1 = obtenir("operations", d1.id).ventilation, v2 = obtenir("operations", d2.id).ventilation;
+        const nouveau = classerAutomatiquement({compte: "x", date: "2043-07-30", montant: -120, libelle: "ASSUREUR ESSAI", commercant: fa.id});
+        const lb = obtenir("budgets", bx.id).lignes.find(l => l.sousCategorie === "Habitation B");
+        v("ventilation type : débits ventilés (parts fixes, reste), petit débit entier, nouveau débit découpé, opération classée seule, ligne au lieu",
+          [ap.lignes.map(l => l.n).join(","), v1.map(x => x.montant + " " + x.lieu).join(" | "), v2.map(x => x.montant).join(" | "), !!obtenir("operations", d3.id).ventilation,
+           (nouveau.ventilation || []).map(x => x.montant).join(" | "), obtenir("operations", t2.id).sousCategorie + " " + obtenir("operations", t2.id).lieu, obtenir("operations", t1.id).lieu,
+           lb?.annuel + " " + JSON.stringify(lb?.repartition), partsDe(obtenir("operations", d2.id)).map(p => p.lieu).join(",")],
+          ["1,1,0,1,1", "-40.1 Paris | -60.2 Ville", "-41 | -69", false, "-41 | -79", "TF A Ville", "Autres", '600 {"Paris":1}', "Paris,Ville"]);
+        for (const o of [d1, d2, d3, t1, t2]) supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("commercants", fi.id); supprimer("budgets", bx.id);
+        delete LIVRE.parametres.categories["Assurances essai"]; delete LIVRE.parametres.categories["Impôts essai"];
+      }
+      {
         // Courses non détaillées : détail par fournisseur et répartition estimée par la clé de ses tickets ventilés
         const ND = "Courses non détaillées (essai)", fm = enregistrer("commercants", {nom: "Épicerie mixte essai", alias: [], stats: {}, natures: {}});
         const op = (d, m, extra) => enregistrer("operations", Object.assign({compte: "x", date: d, montant: m, libelle: "MIXTE ESSAI", commercant: fm.id, categorie: "Alimentation", sousCategorie: ND, nature: "Courante"}, extra || {}));

@@ -21,6 +21,13 @@
      ligne, sans jamais réécrire le budget (règle du 05/11/2026).
    - ligneBudget avec reunir: true : réunit seulement les lignes en double de la sous-catégorie (après une fusion de
      sous-catégories), sans créer de ligne ni changer le montant total ; sans effet s'il n'y en a qu'une (30/11/2026)
+   - ventilationFiche {fiche, parts: [{montant, categorie, sousCategorie, lieu}], reste: {categorie, sousCategorie, lieu}}
+     (ou supprimer: true) : ventilation type de la fiche, en montants fixes, pour ses prochains débits (07b ; 30/11/2026)
+   - ventilerOperations {fournisseur, du, au, parts, reste, remplacer?} : la même découpe appliquée aux débits déjà
+     importés de la fiche entre deux dates (ceux déjà ventilés restent, sauf remplacer: true)
+   - classerOperation {fournisseur, date, montant, categorie?, sousCategorie?, lieu?} : classement ou lieu d'une seule
+     opération, désignée comme pour natureOperation (deux avis d'impôt du même jour qui visent deux biens)
+   - ligneBudget accepte aussi lieu (« Ville » : ligne entière à ce lieu) ou repartition ({lieu: part})
    - natureOperation {fournisseur, date, montant, nature} : nature d'une seule opération, désignée par sa fiche,
      sa date d'achat et son montant (constat du 29/11/2026 : « reclasser » avait remis en Courante des achats
      ponctuels ; il garde désormais Ponctuelle et Exceptionnelle). */
@@ -29,10 +36,13 @@ function natureApresReclassement(o, cat){
   const d = natureParDefaut(cat);
   return d === "Courante" && ["Ponctuelle", "Exceptionnelle"].includes(o.nature) ? o.nature : d;
 }
+// Débits d'une fiche entre deux dates, à découper selon les parts fixes du lot (07b)
+const opsAVentiler = (a, ops) => ops.filter(o => o.date >= a.du && o.date <= a.au && o.montant < 0 && (a.remplacer || !(o.ventilation || []).length)
+  && ventilationSelonType(o, {parts: a.parts, reste: a.reste}));
 const opsNatureOperation = (a, f) => opsDeFiche(f).filter(o => o.date === a.date && Math.abs(Math.abs(o.montant) - Math.abs(a.montant)) < 0.005 && (o.montant < 0) === (a.montant < 0));
 function lignesBudgetDe(b, cat, sous){ return (b?.lignes || []).filter(l => l.categorie === cat && (l.sousCategorie || "") === (sous || "")); }
 function texteLigneBudget(a){
-  return a.annee + " · " + a.categorie + " › " + (a.sousCategorie || "") + " : " + (a.supprimer ? "supprimée" : (a.annuel != null ? euros(a.annuel, 0) + " par an" : "") + (a.profil ? " (profil " + a.profil.join(" ") + ")" : "") + (a.nature ? " · " + a.nature : ""));
+  return a.annee + " · " + a.categorie + " › " + (a.sousCategorie || "") + " : " + (a.supprimer ? "supprimée" : (a.annuel != null ? euros(a.annuel, 0) + " par an" : "") + (a.profil ? " (profil " + a.profil.join(" ") + ")" : "") + (a.nature ? " · " + a.nature : "") + (a.lieu ? " · lieu " + a.lieu : "") + (a.repartition ? " · répartition " + Object.entries(a.repartition).map(([k, v]) => k + " " + Math.round(v * 100) + " %").join(", ") : ""));
 }
 const partsNatureAChanger = a => vivants("operations").flatMap(o => {
   const r = [];
@@ -114,6 +124,21 @@ function preparerCorrections(lu){
         const etat = a.supprimer ? (n ? "" : " (déjà absente)") : n > 1 ? " (" + n + " lignes réunies)" : n ? " (modifiée)" : " (créée)";
         return {ok: true, n: n || (a.supprimer ? 0 : 1), texte: "Budget " + texteLigneBudget(a) + etat};
       }
+      if (a.type === "ventilationFiche"){
+        const f = ficheNommee(a.fiche);
+        return f ? {ok: true, n: 0, texte: "« " + a.fiche + " » : ventilation type " + (a.supprimer ? "retirée" : texteVentilationType({parts: a.parts, reste: a.reste})) + " (prochains débits)"}
+          : {ok: false, texte: "Fiche « " + a.fiche + " » introuvable : ignorée"};
+      }
+      if (a.type === "ventilerOperations"){
+        const f = ficheNommee(a.fournisseur), ops = f ? opsAVentiler(a, opsV(f)) : [];
+        return f ? {ok: true, n: ops.length, texte: "« " + a.fournisseur + " » du " + dateFr(a.du) + " au " + dateFr(a.au) + " : " + ops.length + " débit(s) ventilé(s), " + texteVentilationType({parts: a.parts, reste: a.reste})}
+          : {ok: false, texte: "Fiche « " + a.fournisseur + " » introuvable : ignorée"};
+      }
+      if (a.type === "classerOperation"){
+        const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
+        const vers = [a.categorie ? a.categorie + " › " + (a.sousCategorie || "") : "", a.lieu !== undefined ? "lieu " + (a.lieu || "—") : ""].filter(Boolean).join(", ");
+        return {ok: ops.length === 1, n: ops.length, texte: "« " + a.fournisseur + " » " + a.date + ", " + euros(a.montant) + " : " + (ops.length === 1 ? vers : ops.length ? ops.length + " opérations possibles : ignorée" : "opération introuvable : ignorée")};
+      }
       if (a.type === "natureOperation"){
         const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
         return {ok: ops.length === 1, n: ops.length, texte: "« " + a.fournisseur + " » " + a.date + ", " + euros(a.montant) + " : " + (ops.length === 1 ? "nature « " + ops[0].nature + " » → « " + a.nature + " »" : ops.length ? ops.length + " opérations possibles : ignorée" : "opération introuvable : ignorée")};
@@ -160,6 +185,22 @@ function appliquerCorrections(lu){
         enregistrer("operations", Object.assign(o, {categorie: a.vers[0], sousCategorie: a.vers[1], nature: natureApresReclassement(o, a.vers[0]), statut: "classe", verrou: true}));
       if (a.ficheParDefaut){ Object.assign(f, {categorie: a.vers[0], sousCategorie: a.vers[1], fixe: true}); enregistrer("commercants", f); }
       faites++;
+    } else if (a.type === "ventilationFiche"){
+      const f = ficheNommee(a.fiche); if (!f) continue;
+      if (a.supprimer) delete f.ventilationType;
+      else { for (const p of [...a.parts, a.reste]) ajouterCategorieSilencieuse(p.categorie, p.sousCategorie || ""); f.ventilationType = {parts: a.parts, reste: a.reste}; }
+      enregistrer("commercants", f); faites++;
+    } else if (a.type === "ventilerOperations"){
+      const f = ficheNommee(a.fournisseur); if (!f) continue;
+      for (const p of [...a.parts, a.reste]) ajouterCategorieSilencieuse(p.categorie, p.sousCategorie || "");
+      for (const o of opsAVentiler(a, opsDeFiche(f))) enregistrer("operations", Object.assign(o, {ventilation: ventilationSelonType(o, {parts: a.parts, reste: a.reste}), statut: "classe", verrou: true}));
+      faites++;
+    } else if (a.type === "classerOperation"){
+      const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
+      if (ops.length !== 1) continue;
+      if (a.categorie){ ajouterCategorieSilencieuse(a.categorie, a.sousCategorie || ""); Object.assign(ops[0], {categorie: a.categorie, sousCategorie: a.sousCategorie || ""}); }
+      if (a.lieu !== undefined) ops[0].lieu = a.lieu;
+      enregistrer("operations", Object.assign(ops[0], {statut: "classe", verrou: true})); faites++;
     } else if (a.type === "natureOperation"){
       const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
       if (ops.length !== 1) continue;
@@ -187,6 +228,8 @@ function appliquerCorrections(lu){
       if (a.annuel != null) l.annuel = a.annuel;
       if (a.profil) l.profil = a.profil;
       if (a.nature) l.nature = a.nature;
+      if (a.lieu) l.repartition = {[a.lieu]: 1};
+      if (a.repartition) l.repartition = a.repartition;
       enregistrer("budgets", b); faites++;
     } else if (a.type === "natureCategorie"){
       for (const {o, i} of partsNatureAChanger(a)){

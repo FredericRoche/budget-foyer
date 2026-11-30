@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-60nHNbKh3qwQRpnrs5DAutHhzl/0Fzv+lfYHf7SjfAE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-3Noc1OJbHIIpytokZo6ehBKhtCjnHXLdZxC+TdJ13DE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.1505";
+const VERSION_APP = "2026-11-30.1522";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -1964,6 +1964,8 @@ function classerAutomatiquement(op){
   if (p.lieu && !op.lieu) op.lieu = p.lieu;
   if (p.natureExacte && !op.natureExacte) op.natureExacte = p.natureExacte;
   if (p.categorie && p.categorie !== "À préciser") ajouterCategorieSilencieuse(p.categorie, p.sousCategorie);
+  // Fiche à ventilation type (plusieurs contrats dans un même prélèvement) : débit découpé d'office (07b)
+  appliquerVentilationType(op);
   return op;
 }
 function ajouterCategorieSilencieuse(cat, sous){
@@ -1976,6 +1978,66 @@ function validerClassement(op, corrige){
   op.statut = "classe"; op.verrou = true;
   if (corrige) apprendreCorrection(op); else apprendre(op);
   enregistrer("operations", op);
+}
+
+/* ===== 07b-ventilation-type.js ===== */
+/* ================= Ventilation type d'une fiche fournisseur =================
+   Demande du 30/11/2026. Un même prélèvement mensuel paie parfois plusieurs contrats (l'assureur prélève en une
+   fois les contrats habitation de deux maisons). Une clé en pourcentage suit mal les échéanciers ; la fiche porte
+   donc des parts en MONTANT FIXE (la cotisation mensuelle d'un contrat, lue sur l'avis de mensualisation), et le
+   reste du débit va sur une autre ligne. Exemple : « 40 € au contrat de la ville A, le reste à la ville B ».
+   Chaque nouveau débit de la fiche est ventilé ainsi au classement automatique ; les montants se mettent à jour
+   à chaque nouvel avis (fiche, ou action de lot « ventilationFiche »). Un débit trop faible pour couvrir les parts
+   fixes reste entier (régularisation, dernier prélèvement d'un contrat).
+   Forme : fiche.ventilationType = {parts: [{montant, categorie, sousCategorie, lieu, nature?}], reste: {categorie,
+   sousCategorie, lieu, nature?}}. */
+
+function ventilationSelonType(op, vt){
+  if (!vt || !(op.montant < 0) || !Array.isArray(vt.parts) || !vt.parts.length || !vt.reste || !vt.reste.categorie) return null;
+  const fixesC = somme(vt.parts, p => Math.round((+p.montant || 0) * 100));
+  const totalC = Math.round(-op.montant * 100);
+  if (fixesC <= 0 || fixesC >= totalC) return null;
+  const part = (p, centimes) => ({montant: -centimes / 100, categorie: p.categorie, sousCategorie: p.sousCategorie || "", lieu: p.lieu || "",
+    nature: p.nature || natureParDefaut(p.categorie)});
+  return [...vt.parts.map(p => part(p, Math.round((+p.montant || 0) * 100))), part(vt.reste, totalC - fixesC)];
+}
+/* Applique la ventilation type de la fiche à une opération qui n'est pas encore ventilée. Rend true si appliquée. */
+function appliquerVentilationType(op){
+  if (op.ventilation && op.ventilation.length) return false;
+  const f = op.commercant ? obtenir("commercants", op.commercant) : null;
+  const v = ventilationSelonType(op, f?.ventilationType);
+  if (!v) return false;
+  op.ventilation = v;
+  return true;
+}
+function texteVentilationType(vt){
+  if (!vt || !vt.parts?.length) return "aucune";
+  const lib = p => p.categorie + " › " + (p.sousCategorie || "") + (p.lieu ? " (" + p.lieu + ")" : "");
+  return vt.parts.map(p => euros(+p.montant) + " à " + lib(p)).join(" ; ") + " ; le reste à " + lib(vt.reste);
+}
+/* Fiche fournisseur : saisie de la ventilation type (une ou deux parts fixes, puis le reste) */
+async function dialogueVentilationType(x){
+  const vt = x.ventilationType || {parts: [], reste: {categorie: x.categorie || "", sousCategorie: x.sousCategorie || "", lieu: x.lieu || ""}};
+  const lignes = [0, 1].map(i => {
+    const p = vt.parts[i] || {};
+    return {montant: h("input", {type: "text", value: p.montant ? nombre(p.montant, 2) : "", placeholder: "montant", style: {width: "7rem"}}),
+      cat: selectionCategorie(p.categorie || "", p.sousCategorie || ""), lieu: selectionLieu(p.lieu || "")};
+  });
+  const reste = {cat: selectionCategorie(vt.reste.categorie || "", vt.reste.sousCategorie || ""), lieu: selectionLieu(vt.reste.lieu || "")};
+  const corps = h("div", null,
+    h("p", {class: "note"}, "Chaque débit de « " + x.nom + " » est découpé : les parts en montant fixe (cotisation mensuelle d'un contrat), puis le reste. Laissez un montant vide pour ne pas utiliser la ligne. Un débit plus faible que les parts fixes reste entier."),
+    ...lignes.map((l, i) => h("div", {class: "outils", style: {marginBottom: ".4rem"}}, h("strong", null, "Part fixe " + (i + 1)), l.montant, l.cat, l.lieu)),
+    h("div", {class: "outils"}, h("strong", null, "Le reste"), reste.cat, reste.lieu));
+  const r = await dialogue({titre: "Ventilation type", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
+    x.ventilationType ? {libelle: "Retirer", classe: "discret", valeur: "retirer"} : null,
+    {libelle: "Enregistrer", classe: "primaire", valeur: true}].filter(Boolean)});
+  if (!r) return false;
+  if (r === "retirer"){ delete x.ventilationType; enregistrer("commercants", x); return true; }
+  const parts = lignes.map(l => ({montant: lireMontant(l.montant.value), ...valeurCategorie(l.cat), lieu: l.lieu.value})).filter(p => p.montant > 0);
+  if (!parts.length){ message("Indiquez au moins un montant fixe.", true); return false; }
+  x.ventilationType = {parts, reste: {...valeurCategorie(reste.cat), lieu: reste.lieu.value}};
+  enregistrer("commercants", x);
+  return true;
 }
 
 /* ===== 08-lecture-fichiers.js ===== */
@@ -3138,6 +3200,13 @@ function appliquerRegles(contenu){
      ligne, sans jamais réécrire le budget (règle du 05/11/2026).
    - ligneBudget avec reunir: true : réunit seulement les lignes en double de la sous-catégorie (après une fusion de
      sous-catégories), sans créer de ligne ni changer le montant total ; sans effet s'il n'y en a qu'une (30/11/2026)
+   - ventilationFiche {fiche, parts: [{montant, categorie, sousCategorie, lieu}], reste: {categorie, sousCategorie, lieu}}
+     (ou supprimer: true) : ventilation type de la fiche, en montants fixes, pour ses prochains débits (07b ; 30/11/2026)
+   - ventilerOperations {fournisseur, du, au, parts, reste, remplacer?} : la même découpe appliquée aux débits déjà
+     importés de la fiche entre deux dates (ceux déjà ventilés restent, sauf remplacer: true)
+   - classerOperation {fournisseur, date, montant, categorie?, sousCategorie?, lieu?} : classement ou lieu d'une seule
+     opération, désignée comme pour natureOperation (deux avis d'impôt du même jour qui visent deux biens)
+   - ligneBudget accepte aussi lieu (« Ville » : ligne entière à ce lieu) ou repartition ({lieu: part})
    - natureOperation {fournisseur, date, montant, nature} : nature d'une seule opération, désignée par sa fiche,
      sa date d'achat et son montant (constat du 29/11/2026 : « reclasser » avait remis en Courante des achats
      ponctuels ; il garde désormais Ponctuelle et Exceptionnelle). */
@@ -3146,10 +3215,13 @@ function natureApresReclassement(o, cat){
   const d = natureParDefaut(cat);
   return d === "Courante" && ["Ponctuelle", "Exceptionnelle"].includes(o.nature) ? o.nature : d;
 }
+// Débits d'une fiche entre deux dates, à découper selon les parts fixes du lot (07b)
+const opsAVentiler = (a, ops) => ops.filter(o => o.date >= a.du && o.date <= a.au && o.montant < 0 && (a.remplacer || !(o.ventilation || []).length)
+  && ventilationSelonType(o, {parts: a.parts, reste: a.reste}));
 const opsNatureOperation = (a, f) => opsDeFiche(f).filter(o => o.date === a.date && Math.abs(Math.abs(o.montant) - Math.abs(a.montant)) < 0.005 && (o.montant < 0) === (a.montant < 0));
 function lignesBudgetDe(b, cat, sous){ return (b?.lignes || []).filter(l => l.categorie === cat && (l.sousCategorie || "") === (sous || "")); }
 function texteLigneBudget(a){
-  return a.annee + " · " + a.categorie + " › " + (a.sousCategorie || "") + " : " + (a.supprimer ? "supprimée" : (a.annuel != null ? euros(a.annuel, 0) + " par an" : "") + (a.profil ? " (profil " + a.profil.join(" ") + ")" : "") + (a.nature ? " · " + a.nature : ""));
+  return a.annee + " · " + a.categorie + " › " + (a.sousCategorie || "") + " : " + (a.supprimer ? "supprimée" : (a.annuel != null ? euros(a.annuel, 0) + " par an" : "") + (a.profil ? " (profil " + a.profil.join(" ") + ")" : "") + (a.nature ? " · " + a.nature : "") + (a.lieu ? " · lieu " + a.lieu : "") + (a.repartition ? " · répartition " + Object.entries(a.repartition).map(([k, v]) => k + " " + Math.round(v * 100) + " %").join(", ") : ""));
 }
 const partsNatureAChanger = a => vivants("operations").flatMap(o => {
   const r = [];
@@ -3231,6 +3303,21 @@ function preparerCorrections(lu){
         const etat = a.supprimer ? (n ? "" : " (déjà absente)") : n > 1 ? " (" + n + " lignes réunies)" : n ? " (modifiée)" : " (créée)";
         return {ok: true, n: n || (a.supprimer ? 0 : 1), texte: "Budget " + texteLigneBudget(a) + etat};
       }
+      if (a.type === "ventilationFiche"){
+        const f = ficheNommee(a.fiche);
+        return f ? {ok: true, n: 0, texte: "« " + a.fiche + " » : ventilation type " + (a.supprimer ? "retirée" : texteVentilationType({parts: a.parts, reste: a.reste})) + " (prochains débits)"}
+          : {ok: false, texte: "Fiche « " + a.fiche + " » introuvable : ignorée"};
+      }
+      if (a.type === "ventilerOperations"){
+        const f = ficheNommee(a.fournisseur), ops = f ? opsAVentiler(a, opsV(f)) : [];
+        return f ? {ok: true, n: ops.length, texte: "« " + a.fournisseur + " » du " + dateFr(a.du) + " au " + dateFr(a.au) + " : " + ops.length + " débit(s) ventilé(s), " + texteVentilationType({parts: a.parts, reste: a.reste})}
+          : {ok: false, texte: "Fiche « " + a.fournisseur + " » introuvable : ignorée"};
+      }
+      if (a.type === "classerOperation"){
+        const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
+        const vers = [a.categorie ? a.categorie + " › " + (a.sousCategorie || "") : "", a.lieu !== undefined ? "lieu " + (a.lieu || "—") : ""].filter(Boolean).join(", ");
+        return {ok: ops.length === 1, n: ops.length, texte: "« " + a.fournisseur + " » " + a.date + ", " + euros(a.montant) + " : " + (ops.length === 1 ? vers : ops.length ? ops.length + " opérations possibles : ignorée" : "opération introuvable : ignorée")};
+      }
       if (a.type === "natureOperation"){
         const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
         return {ok: ops.length === 1, n: ops.length, texte: "« " + a.fournisseur + " » " + a.date + ", " + euros(a.montant) + " : " + (ops.length === 1 ? "nature « " + ops[0].nature + " » → « " + a.nature + " »" : ops.length ? ops.length + " opérations possibles : ignorée" : "opération introuvable : ignorée")};
@@ -3277,6 +3364,22 @@ function appliquerCorrections(lu){
         enregistrer("operations", Object.assign(o, {categorie: a.vers[0], sousCategorie: a.vers[1], nature: natureApresReclassement(o, a.vers[0]), statut: "classe", verrou: true}));
       if (a.ficheParDefaut){ Object.assign(f, {categorie: a.vers[0], sousCategorie: a.vers[1], fixe: true}); enregistrer("commercants", f); }
       faites++;
+    } else if (a.type === "ventilationFiche"){
+      const f = ficheNommee(a.fiche); if (!f) continue;
+      if (a.supprimer) delete f.ventilationType;
+      else { for (const p of [...a.parts, a.reste]) ajouterCategorieSilencieuse(p.categorie, p.sousCategorie || ""); f.ventilationType = {parts: a.parts, reste: a.reste}; }
+      enregistrer("commercants", f); faites++;
+    } else if (a.type === "ventilerOperations"){
+      const f = ficheNommee(a.fournisseur); if (!f) continue;
+      for (const p of [...a.parts, a.reste]) ajouterCategorieSilencieuse(p.categorie, p.sousCategorie || "");
+      for (const o of opsAVentiler(a, opsDeFiche(f))) enregistrer("operations", Object.assign(o, {ventilation: ventilationSelonType(o, {parts: a.parts, reste: a.reste}), statut: "classe", verrou: true}));
+      faites++;
+    } else if (a.type === "classerOperation"){
+      const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
+      if (ops.length !== 1) continue;
+      if (a.categorie){ ajouterCategorieSilencieuse(a.categorie, a.sousCategorie || ""); Object.assign(ops[0], {categorie: a.categorie, sousCategorie: a.sousCategorie || ""}); }
+      if (a.lieu !== undefined) ops[0].lieu = a.lieu;
+      enregistrer("operations", Object.assign(ops[0], {statut: "classe", verrou: true})); faites++;
     } else if (a.type === "natureOperation"){
       const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
       if (ops.length !== 1) continue;
@@ -3304,6 +3407,8 @@ function appliquerCorrections(lu){
       if (a.annuel != null) l.annuel = a.annuel;
       if (a.profil) l.profil = a.profil;
       if (a.nature) l.nature = a.nature;
+      if (a.lieu) l.repartition = {[a.lieu]: 1};
+      if (a.repartition) l.repartition = a.repartition;
       enregistrer("budgets", b); faites++;
     } else if (a.type === "natureCategorie"){
       for (const {o, i} of partsNatureAChanger(a)){
@@ -8465,6 +8570,8 @@ function panneauCommercant(x, etat, n){
     champ("Nom d'usage", nom),
     h("label", null, "Alias (raisons sociales, libellés)"), aliasListe, h("button", {class: "mini discret", style: {margin: ".3rem 0 .6rem"}, onclick: async () => { const a = await demander("Ajouter un alias", "Libellé bancaire ou raison sociale", ""); if (a){ ajouterAlias(x, a); rendreAlias(); } }}, "Ajouter un alias"),
     champ("Catégorie par défaut", cat), champ("Nature", nature), champ("Lieu", lieu),
+    h("p", {class: "petit"}, "Ventilation type : " + texteVentilationType(x.ventilationType), " ",
+      h("button", {class: "mini discret", onclick: async () => { if (await dialogueVentilationType(x)){ message("Ventilation type enregistrée : elle s'applique aux prochains débits."); rafraichirEcran(); } }}, "Modifier…")),
     h("div", {class: "case"}, h("input", {type: "checkbox", id: "f-sanspiece", checked: !!x.sansPiece, onchange: e => { x.sansPiece = e.target.checked; enregistrer("commercants", x); }}),
       h("label", {for: "f-sanspiece"}, "Pas de pièce attendue (péage, abonnement…) : ses débits ne sont pas signalés en anomalie")),
     h("dl", null, h("dt", null, "Achats"), h("dd", null, String(n)),
@@ -12126,6 +12233,33 @@ async function autotest(){
           [b2.lignes.length, b2.lignes[0]?.sousCategorie, b2.lignes[0]?.annuel, b2.lignes[0]?.jour, b2.lignes.some(l => l.sousCategorie === "Absente"), LIVRE.parametres.categories["Maison essai"].join()],
           [1, "Équipement", 500, 4, false, "Équipement"]);
         supprimer("budgets", bx.id); delete LIVRE.parametres.categories["Maison essai"];
+      }
+      {
+        // Ventilation type en montants fixes (30/11/2026) : fiche, débits existants, nouveau débit, ligne au lieu, opération classée
+        const fa = enregistrer("commercants", {nom: "Assureur essai", alias: ["ASSUREUR ESSAI"], stats: {}, natures: {}, categorie: "Assurances essai", sousCategorie: "Habitation A", fixe: true});
+        const fi = enregistrer("commercants", {nom: "Impôts essai", alias: [], stats: {}, natures: {}});
+        const op = (d, m, f) => enregistrer("operations", {compte: "x", date: d, montant: m, libelle: "ESSAI", commercant: f.id, categorie: "Assurances essai", sousCategorie: "Habitation A", nature: "Courante", lieu: "Autres", justificatifs: []});
+        const d1 = op("2043-04-30", -100.3, fa), d2 = op("2043-05-30", -110, fa), d3 = op("2043-06-30", -30, fa), t1 = op("2043-10-26", -1000, fi), t2 = op("2043-10-26", -1500, fi);
+        const bx = enregistrer("budgets", {annee: 2043, nom: "Essai ventilation", fige: false, actif: true, lignes: []});
+        const PA = {categorie: "Assurances essai", sousCategorie: "Habitation B", lieu: "Paris"}, RE = {categorie: "Assurances essai", sousCategorie: "Habitation A", lieu: "Ville"};
+        const lot = {actions: [
+          {type: "ventilerOperations", fournisseur: "Assureur essai", du: "2043-04-30", au: "2043-04-30", parts: [Object.assign({montant: 40.1}, PA)], reste: RE},
+          {type: "ventilerOperations", fournisseur: "Assureur essai", du: "2043-05-01", au: "2043-12-31", parts: [Object.assign({montant: 41}, PA)], reste: RE},
+          {type: "ventilationFiche", fiche: "Assureur essai", parts: [Object.assign({montant: 41}, PA)], reste: RE},
+          {type: "classerOperation", fournisseur: "Impôts essai", date: "2043-10-26", montant: -1500, categorie: "Impôts essai", sousCategorie: "TF A", lieu: "Ville"},
+          {type: "ligneBudget", annee: 2043, categorie: "Assurances essai", sousCategorie: "Habitation B", annuel: 600, lieu: "Paris"}]};
+        const ap = preparerCorrections(lot);
+        appliquerCorrections(lot);
+        const v1 = obtenir("operations", d1.id).ventilation, v2 = obtenir("operations", d2.id).ventilation;
+        const nouveau = classerAutomatiquement({compte: "x", date: "2043-07-30", montant: -120, libelle: "ASSUREUR ESSAI", commercant: fa.id});
+        const lb = obtenir("budgets", bx.id).lignes.find(l => l.sousCategorie === "Habitation B");
+        v("ventilation type : débits ventilés (parts fixes, reste), petit débit entier, nouveau débit découpé, opération classée seule, ligne au lieu",
+          [ap.lignes.map(l => l.n).join(","), v1.map(x => x.montant + " " + x.lieu).join(" | "), v2.map(x => x.montant).join(" | "), !!obtenir("operations", d3.id).ventilation,
+           (nouveau.ventilation || []).map(x => x.montant).join(" | "), obtenir("operations", t2.id).sousCategorie + " " + obtenir("operations", t2.id).lieu, obtenir("operations", t1.id).lieu,
+           lb?.annuel + " " + JSON.stringify(lb?.repartition), partsDe(obtenir("operations", d2.id)).map(p => p.lieu).join(",")],
+          ["1,1,0,1,1", "-40.1 Paris | -60.2 Ville", "-41 | -69", false, "-41 | -79", "TF A Ville", "Autres", '600 {"Paris":1}', "Paris,Ville"]);
+        for (const o of [d1, d2, d3, t1, t2]) supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("commercants", fi.id); supprimer("budgets", bx.id);
+        delete LIVRE.parametres.categories["Assurances essai"]; delete LIVRE.parametres.categories["Impôts essai"];
       }
       {
         // Courses non détaillées : détail par fournisseur et répartition estimée par la clé de ses tickets ventilés

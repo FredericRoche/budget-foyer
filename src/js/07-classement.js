@@ -234,6 +234,8 @@ function classerAutomatiquement(op){
   if (p.lieu && !op.lieu) op.lieu = p.lieu;
   if (p.natureExacte && !op.natureExacte) op.natureExacte = p.natureExacte;
   if (p.categorie && p.categorie !== "À préciser") ajouterCategorieSilencieuse(p.categorie, p.sousCategorie);
+  // Fiche à ventilation type (plusieurs contrats dans un même prélèvement) : débit découpé d'office (07b)
+  appliquerVentilationType(op);
   return op;
 }
 function ajouterCategorieSilencieuse(cat, sous){
