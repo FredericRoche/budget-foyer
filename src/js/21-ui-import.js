@@ -126,9 +126,13 @@ declarerEcran("import", {titre: "Importer", rendre(c, etat){
 function exportsSemaine(){
   const r = [];
   for (const c of vivants("comptes").filter(c => c.actif !== false && c.carte !== "LCL-NV" && ["courant", "carte"].includes(c.type))){
+    // Fin des données connues : la plus tardive entre la fin du dernier export CSV et la dernière opération du compte,
+    // quelle qu'en soit la source (relevé PDF, export d'un autre compte) ; un compte calme ne paraît plus en retard (30/11/2026)
     const csv = vivants("imports").filter(i => i.compte === c.id && i.periode?.fin && /\.(csv|xlsx?)$/i.test(i.fichier || ""));
-    const fin = csv.reduce((m, i) => i.periode.fin > m ? i.periode.fin : m, "");
-    const le = csv.filter(i => i.periode.fin === fin).map(i => i.date.slice(0, 10)).sort().pop() || "";
+    const finCsv = csv.reduce((m, i) => i.periode.fin > m ? i.periode.fin : m, "");
+    const derniereOp = vivants("operations").reduce((m, o) => o.compte === c.id && o.date > m ? o.date : m, "");
+    const fin = derniereOp > finCsv ? derniereOp : finCsv;
+    const le = vivants("imports").filter(i => i.compte === c.id && i.date).map(i => i.date.slice(0, 10)).sort().pop() || "";
     r.push({compte: c, fin, le, debut: fin ? ajouterJours(fin, -2) : "", jours: fin ? ecartJours(fin, aujourdhui()) : null});
   }
   return r.sort((a, b) => (a.compte.banque || "").localeCompare(b.compte.banque || "") || a.compte.nom.localeCompare(b.compte.nom, "fr"));
@@ -138,10 +142,10 @@ function carteExportsSemaine(){
   if (!lignes.length) return h("span");
   return h("section", {class: "carte", style: {marginTop: "1rem"}},
     h("h2", {style: {marginTop: 0}}, "Exports CSV de la semaine : dates à saisir"),
-    tableau([{titre: "Compte ou carte"}, {titre: "Dernier export allait jusqu'au"}, {titre: "Importé le"}, {titre: "Prochain export : du"}, {titre: "au"}], lignes, {classe: "serre", ligne: x =>
-      h("tr", null, h("td", null, x.compte.nom), h("td", {class: x.jours != null && x.jours > 10 ? "neg" : ""}, x.fin ? dateFr(x.fin) + (x.jours != null ? " (il y a " + x.jours + " j)" : "") : "jamais en CSV"),
+    tableau([{titre: "Compte ou carte"}, {titre: "Données connues jusqu'au"}, {titre: "Dernier import le"}, {titre: "Prochain export : du"}, {titre: "au"}], lignes, {classe: "serre", ligne: x =>
+      h("tr", null, h("td", null, x.compte.nom), h("td", {class: x.jours != null && x.jours > 10 ? "neg" : ""}, x.fin ? dateFr(x.fin) + (x.jours != null ? " (il y a " + x.jours + " j)" : "") : "aucune donnée"),
         h("td", null, x.le ? dateFr(x.le) : "—"), h("td", null, h("strong", null, x.debut ? dateFr(x.debut) : "—")), h("td", null, h("strong", null, dateFr(aujourdhui()))))}),
-    h("p", {class: "note"}, "Le début repart deux jours avant la fin précédente : les achats encore « en attente » la dernière fois y figurent, et ce qui a déjà été importé est reconnu et écarté. Ne pas ouvrir le CSV dans Excel avant de l'importer."));
+    h("p", {class: "note"}, "« Données connues » : la fin du dernier export CSV, ou la dernière opération du compte si elle est plus récente (relevé PDF…). Le début repart deux jours avant : les achats encore « en attente » la dernière fois y figurent, et ce qui a déjà été importé est reconnu et écarté. Ne pas ouvrir le CSV dans Excel avant de l'importer."));
 }
 function carteRoutine(){
   const ul = h("ul", {class: "liste-traiter"});

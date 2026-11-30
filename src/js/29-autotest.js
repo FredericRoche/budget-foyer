@@ -1499,7 +1499,10 @@ async function autotest(){
         const i2 = enregistrer("imports", {fichier: "activity (1).csv", compte: ce.id, periode: {debut: "2044-01-18", fin: "2044-01-27"}, date: "2044-01-28T10:00:00Z"});
         const i3 = enregistrer("imports", {fichier: "releve.pdf", compte: ce.id, periode: {debut: "2044-01-01", fin: "2044-02-05"}, date: "2044-02-06T10:00:00Z"});
         const x = exportsSemaine().find(e => e.compte.id === ce.id);
-        v("exports de la semaine : fin du dernier CSV, date d'import, début suivant", [x?.fin, x?.le, x?.debut], ["2044-01-27", "2044-01-28", "2044-01-25"]);
+        const ox = enregistrer("operations", {compte: ce.id, date: "2044-02-03", montant: -5, libelle: "OP PDF ESSAI", justificatifs: []});
+        const x2 = exportsSemaine().find(e => e.compte.id === ce.id);
+        v("exports de la semaine : fin = dernier CSV ou dernière opération si plus récente ; dernier import ; début suivant", [x?.fin, x?.debut, x2?.fin, x2?.le, x2?.debut], ["2044-01-27", "2044-01-25", "2044-02-03", "2044-02-06", "2044-02-01"]);
+        supprimer("operations", ox.id);
         for (const i of [i1, i2, i3]) supprimer("imports", i.id); supprimer("comptes", ce.id);
       }
       {
