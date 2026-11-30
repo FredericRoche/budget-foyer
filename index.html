@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VjSuoNJmB0kH5Q9+KcQjYp0pK82AtzT1HSaCl9VHbLc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-60nHNbKh3qwQRpnrs5DAutHhzl/0Fzv+lfYHf7SjfAE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.1500";
+const VERSION_APP = "2026-11-30.1505";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -831,7 +831,7 @@ const CATEGORIES_DEFAUT = {
   "Assurances": ["Habitation", "Assistance", "Prévoyance"],
   "Santé": ["Soins et pharmacie", "Optique", "Mutuelle", "Remboursements"],
   "Soins personnels": ["Beauté, parfumerie, coiffeur"],
-  "Habillement": ["Vêtements, chaussures, pressing"],
+  "Habillement": ["Vêtements, chaussures"],
   "Culture et loisirs": ["Livres, sorties, jeux", "Abonnements presse et revues"],
   "Transports": ["Train et transports en commun", "Taxis", "Vélo"],
   "Voiture": ["Assurance", "Carburant et recharge", "Entretien", "Péages", "Stationnement"],
@@ -1910,7 +1910,7 @@ const MCC = [
   [[5912, 8011, 8021, 8031, 8042, 8043, 8049, 8062, 8071, 8099], "Santé", "Soins et pharmacie"],
   [[5541, 5542, 5552], "Voiture", "Carburant et recharge"], [[4784], "Voiture", "Péages"], [[7523], "Voiture", "Stationnement"],
   [[7531, 7538, 5533], "Voiture", "Entretien"], [[4121], "Transports", "Taxis"], [[4111, 4112, 4131], "Transports", "Train et transports en commun"],
-  [[7011, 3501], "Voyages", "Hôtels"], [[5611, 5621, 5631, 5651, 5655, 5661, 5691, 5699, 7210, 7216], "Habillement", "Vêtements, chaussures, pressing"],
+  [[7011, 3501], "Voyages", "Hôtels"], [[5611, 5621, 5631, 5651, 5655, 5661, 5691, 5699, 7210, 7216], "Habillement", "Vêtements, chaussures"],
   [[5192, 5942, 5994, 7832, 7922, 7991, 7996], "Culture et loisirs", "Livres, sorties, jeux"],
   [[7230, 7298, 5977], "Soins personnels", "Beauté, parfumerie, coiffeur"],
   [[5200, 5211, 5231, 5251, 5261], "Maison", "Bricolage et jardin"], [[5992], "Maison", "Fleurs"],
@@ -1919,7 +1919,7 @@ const MCC = [
 const CATEGORIES_LCL = [
   [/restaurant/i, "Alimentation", "Restaurants et cafés"], [/epicerie|alimentation/i, "Alimentation", "Courses"],
   [/pharmacie|medecin|dentiste|sante/i, "Santé", "Soins et pharmacie"], [/journaux|loisirs|culture/i, "Culture et loisirs", "Livres, sorties, jeux"],
-  [/habillement/i, "Habillement", "Vêtements, chaussures, pressing"], [/automobile|carburant/i, "Voiture", "Carburant et recharge"],
+  [/habillement/i, "Habillement", "Vêtements, chaussures"], [/automobile|carburant/i, "Voiture", "Carburant et recharge"],
   [/liquide/i, "Espèces", "Retraits"]
 ];
 function classementSecours(op){
@@ -3136,6 +3136,8 @@ function appliquerRegles(contenu){
      site), créée si elle n'existe pas, ou supprimée. Plusieurs lignes de même catégorie (après une fusion de
      sous-catégories) sont réunies en une seule. Demande du 29/11/2026 : reporter une revue du budget ligne à
      ligne, sans jamais réécrire le budget (règle du 05/11/2026).
+   - ligneBudget avec reunir: true : réunit seulement les lignes en double de la sous-catégorie (après une fusion de
+     sous-catégories), sans créer de ligne ni changer le montant total ; sans effet s'il n'y en a qu'une (30/11/2026)
    - natureOperation {fournisseur, date, montant, nature} : nature d'une seule opération, désignée par sa fiche,
      sa date d'achat et son montant (constat du 29/11/2026 : « reclasser » avait remis en Courante des achats
      ponctuels ; il garde désormais Ponctuelle et Exceptionnelle). */
@@ -3225,6 +3227,7 @@ function preparerCorrections(lu){
         // Une sous-catégorie déplacée plus haut dans le lot compte comme la ligne visée
         const n = lignesBudgetDe(b, a.categorie, a.sousCategorie).length + lu.actions.filter(x => x.type === "deplacerSousCategorie" && x.vers[0] === a.categorie && x.vers[1] === a.sousCategorie)
           .reduce((s, x) => s + lignesBudgetDe(b, x.de[0], x.de[1]).length, 0);
+        if (a.reunir) return {ok: true, n: n > 1 ? n : 0, texte: "Budget " + a.annee + " · " + a.categorie + " › " + (a.sousCategorie || "") + (n > 1 ? " : " + n + " lignes réunies en une (montants additionnés)" : " : une seule ligne ou aucune, rien à réunir")};
         const etat = a.supprimer ? (n ? "" : " (déjà absente)") : n > 1 ? " (" + n + " lignes réunies)" : n ? " (modifiée)" : " (créée)";
         return {ok: true, n: n || (a.supprimer ? 0 : 1), texte: "Budget " + texteLigneBudget(a) + etat};
       }
@@ -3282,6 +3285,11 @@ function appliquerCorrections(lu){
       const b = budgetActif(a.annee); if (!b) continue;
       const ls = lignesBudgetDe(b, a.categorie, a.sousCategorie);
       if (a.supprimer){ b.lignes = b.lignes.filter(l => !ls.includes(l)); enregistrer("budgets", b); faites++; continue; }
+      if (a.reunir){
+        if (ls.length < 2) continue;
+        ls[0].annuel = somme(ls, x => x.annuel || 0); b.lignes = b.lignes.filter(x => !ls.slice(1).includes(x));
+        enregistrer("budgets", b); faites++; continue;
+      }
       let l = ls[0];
       if (!l){
         ajouterCategorieSilencieuse(a.categorie, a.sousCategorie || "");
@@ -10610,7 +10618,7 @@ async function formulaireMobile(corps, saisie, t){
   cm.addEventListener("change", majSugg);
   const puces = h("div", {class: "puces"}); const pucesLieu = h("div", {class: "puces"});
   const frequentes = (await reglage("mobile_categories", null)) || [["Alimentation", "Courses"], ["Alimentation", "Restaurants et cafés"], ["Santé", "Soins et pharmacie"], ["Maison", "Équipement, électroménager"],
-    ["Habillement", "Vêtements, chaussures, pressing"], ["Soins personnels", "Beauté, parfumerie, coiffeur"], ["Famille", "Cadeaux"]];
+    ["Habillement", "Vêtements, chaussures"], ["Soins personnels", "Beauté, parfumerie, coiffeur"], ["Famille", "Cadeaux"]];
   const lieux = ex?.lieux || ["Autres"];
   if (!saisie.lieu) saisie.lieu = dernier.lieu || "";
   const rendrePuces = () => {
@@ -12102,6 +12110,22 @@ async function autotest(){
           [as.length, as[0]?.annuel, as[0]?.jour, as[0]?.repartition?.Ville, b2.lignes.some(l => l.sousCategorie === "Trajets"), pe?.annuel, Math.round(budgetDuMois(pe, 1)), Math.round(budgetDuMois(pe, 4))],
           [1, 1337, 6, 1, false, 13500, 0, 1500]);
         supprimer("budgets", bx.id); delete LIVRE.parametres.categories["Voiture essai"]; delete LIVRE.parametres.categories["Enfants essai"];
+      }
+      {
+        // Fusion de sous-catégories : lignes de budget réunies seulement (reunir), jamais créées (30/11/2026)
+        const bx = enregistrer("budgets", {annee: 2042, nom: "Essai réunion", fige: false, actif: true, lignes: [
+          {id: "lb-r1", nature: "Courante", categorie: "Maison essai", sousCategorie: "Électroménager", annuel: 200, jour: 4},
+          {id: "lb-r2", nature: "Courante", categorie: "Maison essai", sousCategorie: "Équipement", annuel: 300}]});
+        LIVRE.parametres.categories["Maison essai"] = ["Électroménager", "Équipement"];
+        const lot = {actions: [{type: "deplacerSousCategorie", de: ["Maison essai", "Électroménager"], vers: ["Maison essai", "Équipement"]},
+          {type: "ligneBudget", annee: 2042, categorie: "Maison essai", sousCategorie: "Équipement", reunir: true},
+          {type: "ligneBudget", annee: 2042, categorie: "Maison essai", sousCategorie: "Absente", reunir: true}]};
+        appliquerCorrections(lot);
+        const b2 = obtenir("budgets", bx.id);
+        v("correction : fusion de sous-catégories, lignes de budget réunies (montants additionnés), aucune ligne créée",
+          [b2.lignes.length, b2.lignes[0]?.sousCategorie, b2.lignes[0]?.annuel, b2.lignes[0]?.jour, b2.lignes.some(l => l.sousCategorie === "Absente"), LIVRE.parametres.categories["Maison essai"].join()],
+          [1, "Équipement", 500, 4, false, "Équipement"]);
+        supprimer("budgets", bx.id); delete LIVRE.parametres.categories["Maison essai"];
       }
       {
         // Courses non détaillées : détail par fournisseur et répartition estimée par la clé de ses tickets ventilés

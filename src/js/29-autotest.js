@@ -1411,6 +1411,22 @@ async function autotest(){
         supprimer("budgets", bx.id); delete LIVRE.parametres.categories["Voiture essai"]; delete LIVRE.parametres.categories["Enfants essai"];
       }
       {
+        // Fusion de sous-catégories : lignes de budget réunies seulement (reunir), jamais créées (30/11/2026)
+        const bx = enregistrer("budgets", {annee: 2042, nom: "Essai réunion", fige: false, actif: true, lignes: [
+          {id: "lb-r1", nature: "Courante", categorie: "Maison essai", sousCategorie: "Électroménager", annuel: 200, jour: 4},
+          {id: "lb-r2", nature: "Courante", categorie: "Maison essai", sousCategorie: "Équipement", annuel: 300}]});
+        LIVRE.parametres.categories["Maison essai"] = ["Électroménager", "Équipement"];
+        const lot = {actions: [{type: "deplacerSousCategorie", de: ["Maison essai", "Électroménager"], vers: ["Maison essai", "Équipement"]},
+          {type: "ligneBudget", annee: 2042, categorie: "Maison essai", sousCategorie: "Équipement", reunir: true},
+          {type: "ligneBudget", annee: 2042, categorie: "Maison essai", sousCategorie: "Absente", reunir: true}]};
+        appliquerCorrections(lot);
+        const b2 = obtenir("budgets", bx.id);
+        v("correction : fusion de sous-catégories, lignes de budget réunies (montants additionnés), aucune ligne créée",
+          [b2.lignes.length, b2.lignes[0]?.sousCategorie, b2.lignes[0]?.annuel, b2.lignes[0]?.jour, b2.lignes.some(l => l.sousCategorie === "Absente"), LIVRE.parametres.categories["Maison essai"].join()],
+          [1, "Équipement", 500, 4, false, "Équipement"]);
+        supprimer("budgets", bx.id); delete LIVRE.parametres.categories["Maison essai"];
+      }
+      {
         // Courses non détaillées : détail par fournisseur et répartition estimée par la clé de ses tickets ventilés
         const ND = "Courses non détaillées (essai)", fm = enregistrer("commercants", {nom: "Épicerie mixte essai", alias: [], stats: {}, natures: {}});
         const op = (d, m, extra) => enregistrer("operations", Object.assign({compte: "x", date: d, montant: m, libelle: "MIXTE ESSAI", commercant: fm.id, categorie: "Alimentation", sousCategorie: ND, nature: "Courante"}, extra || {}));

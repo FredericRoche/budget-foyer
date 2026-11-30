@@ -179,7 +179,7 @@ async function formulaireMobile(corps, saisie, t){
   cm.addEventListener("change", majSugg);
   const puces = h("div", {class: "puces"}); const pucesLieu = h("div", {class: "puces"});
   const frequentes = (await reglage("mobile_categories", null)) || [["Alimentation", "Courses"], ["Alimentation", "Restaurants et cafés"], ["Santé", "Soins et pharmacie"], ["Maison", "Équipement, électroménager"],
-    ["Habillement", "Vêtements, chaussures, pressing"], ["Soins personnels", "Beauté, parfumerie, coiffeur"], ["Famille", "Cadeaux"]];
+    ["Habillement", "Vêtements, chaussures"], ["Soins personnels", "Beauté, parfumerie, coiffeur"], ["Famille", "Cadeaux"]];
   const lieux = ex?.lieux || ["Autres"];
   if (!saisie.lieu) saisie.lieu = dernier.lieu || "";
   const rendrePuces = () => {

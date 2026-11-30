@@ -180,7 +180,7 @@ const MCC = [
   [[5912, 8011, 8021, 8031, 8042, 8043, 8049, 8062, 8071, 8099], "Santé", "Soins et pharmacie"],
   [[5541, 5542, 5552], "Voiture", "Carburant et recharge"], [[4784], "Voiture", "Péages"], [[7523], "Voiture", "Stationnement"],
   [[7531, 7538, 5533], "Voiture", "Entretien"], [[4121], "Transports", "Taxis"], [[4111, 4112, 4131], "Transports", "Train et transports en commun"],
-  [[7011, 3501], "Voyages", "Hôtels"], [[5611, 5621, 5631, 5651, 5655, 5661, 5691, 5699, 7210, 7216], "Habillement", "Vêtements, chaussures, pressing"],
+  [[7011, 3501], "Voyages", "Hôtels"], [[5611, 5621, 5631, 5651, 5655, 5661, 5691, 5699, 7210, 7216], "Habillement", "Vêtements, chaussures"],
   [[5192, 5942, 5994, 7832, 7922, 7991, 7996], "Culture et loisirs", "Livres, sorties, jeux"],
   [[7230, 7298, 5977], "Soins personnels", "Beauté, parfumerie, coiffeur"],
   [[5200, 5211, 5231, 5251, 5261], "Maison", "Bricolage et jardin"], [[5992], "Maison", "Fleurs"],
@@ -189,7 +189,7 @@ const MCC = [
 const CATEGORIES_LCL = [
   [/restaurant/i, "Alimentation", "Restaurants et cafés"], [/epicerie|alimentation/i, "Alimentation", "Courses"],
   [/pharmacie|medecin|dentiste|sante/i, "Santé", "Soins et pharmacie"], [/journaux|loisirs|culture/i, "Culture et loisirs", "Livres, sorties, jeux"],
-  [/habillement/i, "Habillement", "Vêtements, chaussures, pressing"], [/automobile|carburant/i, "Voiture", "Carburant et recharge"],
+  [/habillement/i, "Habillement", "Vêtements, chaussures"], [/automobile|carburant/i, "Voiture", "Carburant et recharge"],
   [/liquide/i, "Espèces", "Retraits"]
 ];
 function classementSecours(op){

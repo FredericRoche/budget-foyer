@@ -32,7 +32,7 @@ const CATEGORIES_DEFAUT = {
   "Assurances": ["Habitation", "Assistance", "Prévoyance"],
   "Santé": ["Soins et pharmacie", "Optique", "Mutuelle", "Remboursements"],
   "Soins personnels": ["Beauté, parfumerie, coiffeur"],
-  "Habillement": ["Vêtements, chaussures, pressing"],
+  "Habillement": ["Vêtements, chaussures"],
   "Culture et loisirs": ["Livres, sorties, jeux", "Abonnements presse et revues"],
   "Transports": ["Train et transports en commun", "Taxis", "Vélo"],
   "Voiture": ["Assurance", "Carburant et recharge", "Entretien", "Péages", "Stationnement"],
