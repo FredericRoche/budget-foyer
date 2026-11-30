@@ -1542,6 +1542,13 @@ async function autotest(){
         v("ventilation préparée sur le ticket, reportée au rapprochement", (obtenir("operations", ov.id).ventilation || []).map(x => x.sousCategorie + " " + x.montant).join(" | "), "Beauté -10.9 | Soins et pharmacie -18.8");
         delier(obtenir("justificatifs", jv.id)); supprimer("justificatifs", jv.id); supprimer("operations", ov.id); supprimer("comptes", cv.id);
       }
+      {
+        // Orientation EXIF (30/11/2026) : étiquette lue dans un JPEG minimal (APP1 Exif, IFD0, tag 0x0112 = 6) et dimensions SOF
+        const o = [0xFF,0xD8, 0xFF,0xE1,0x00,0x22, 0x45,0x78,0x69,0x66,0x00,0x00, 0x4D,0x4D,0x00,0x2A,0x00,0x00,0x00,0x08, 0x00,0x01, 0x01,0x12,0x00,0x03,0x00,0x00,0x00,0x01,0x00,0x06,0x00,0x00, 0x00,0x00,0x00,0x00,
+          0xFF,0xC0,0x00,0x11,0x08,0x01,0x2C,0x01,0x90, 0x03,0x01,0x22,0x00,0x02,0x11,0x01,0x03,0x11,0x01];
+        const jp = new Uint8Array(o);
+        v("photo : orientation EXIF et dimensions brutes lues", [orientationExif(jp), JSON.stringify(dimensionsJpeg(jp)), orientationExif(new Uint8Array([0x89, 0x50, 0x4E, 0x47]))], [6, '{"h":300,"w":400}', 1]);
+      }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,

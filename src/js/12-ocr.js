@@ -45,8 +45,57 @@ function cadrerPapier(src){
 /* Copie gardée de la photo : 1 200 px au plus, niveaux de gris, JPEG 0,6 (environ 0,1 Mo au lieu de 0,5 Mo en couleur
    à 1 600 px, le 07/11/2026 ; le ticket reste lisible à l'écran). La lecture, elle, part de la photo d'origine :
    cadrée sur le ticket, agrandie si besoin, en niveaux de gris contrastés. */
+/* Photo chargée dans le bon sens (constat du 30/11/2026 : une photo prise droite sur l'iPhone arrivait couchée).
+   L'iPhone enregistre les pixels « en paysage » et une étiquette EXIF d'orientation ; createImageBitmap l'ignore dans
+   certains navigateurs. On lit l'étiquette nous-mêmes et on redresse l'image, sauf si le navigateur l'a déjà fait
+   (dimensions déjà permutées). */
+function orientationExif(octets){
+  const v = new DataView(octets.buffer, octets.byteOffset, octets.byteLength);
+  if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return 1;
+  let o = 2;
+  while (o + 4 < v.byteLength){
+    const m = v.getUint16(o), n = v.getUint16(o + 2);
+    if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966){
+      const t = o + 10, le = v.getUint16(t) === 0x4949, u16 = x => v.getUint16(x, le), u32 = x => v.getUint32(x, le);
+      const ifd = t + u32(t + 4), nb = u16(ifd);
+      for (let i = 0; i < nb; i++){ const e = ifd + 2 + i * 12; if (e + 10 > v.byteLength) break; if (u16(e) === 0x0112) return u16(e + 8); }
+      return 1;
+    }
+    if ((m & 0xFF00) !== 0xFF00) break;
+    o += 2 + n;
+  }
+  return 1;
+}
+async function imageRedressee(blob){
+  const octets = new Uint8Array(await blob.arrayBuffer());
+  const ori = /jpe?g/i.test(blob.type || "image/jpeg") ? orientationExif(octets) : 1;
+  let img;
+  try { img = await createImageBitmap(blob, {imageOrientation: "from-image"}); } catch (e){ img = await createImageBitmap(blob); }
+  // Seuls les quarts de tour (6 et 8, le cas des photos d'iPhone tenu droit ou à l'envers du côté) sont traités : on sait
+  // alors si le navigateur a déjà redressé l'image, en comparant aux dimensions brutes du JPEG (marqueur SOF) ; un
+  // demi-tour (3) ne se distingue pas ainsi et la lecture sur le PC essaie de toute façon plusieurs sens.
+  if (ori !== 6 && ori !== 8) return img;
+  const brut = dimensionsJpeg(octets);
+  if (!brut || (img.width === brut.h && img.height === brut.w)) return img;
+  const c = document.createElement("canvas"), x = c.getContext("2d");
+  [c.width, c.height] = [img.height, img.width];
+  x.translate(c.width / 2, c.height / 2);
+  x.rotate(ori === 6 ? Math.PI / 2 : -Math.PI / 2);
+  x.drawImage(img, -img.width / 2, -img.height / 2);
+  return c;
+}
+function dimensionsJpeg(octets){
+  const v = new DataView(octets.buffer, octets.byteOffset, octets.byteLength); let o = 2;
+  while (o + 9 < v.byteLength){
+    const m = v.getUint16(o);
+    if (m >= 0xFFC0 && m <= 0xFFC3) return {h: v.getUint16(o + 5), w: v.getUint16(o + 7)};
+    if ((m & 0xFF00) !== 0xFF00) return null;
+    o += 2 + v.getUint16(o + 2);
+  }
+  return null;
+}
 async function preparerImage(blob, cote){
-  const img = await createImageBitmap(blob);
+  const img = await imageRedressee(blob);
   const k = Math.min(1, (cote || 1200) / Math.max(img.width, img.height));
   const photo = document.createElement("canvas"); photo.width = Math.round(img.width * k); photo.height = Math.round(img.height * k);
   const px = photo.getContext("2d"); px.drawImage(img, 0, 0, photo.width, photo.height);
