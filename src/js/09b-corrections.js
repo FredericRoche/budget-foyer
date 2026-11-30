@@ -28,6 +28,8 @@
    - classerOperation {fournisseur, date, montant, categorie?, sousCategorie?, lieu?} : classement ou lieu d'une seule
      opération, désignée comme pour natureOperation (deux avis d'impôt du même jour qui visent deux biens)
    - ligneBudget accepte aussi lieu (« Ville » : ligne entière à ce lieu) ou repartition ({lieu: part})
+   - fichesDistinctes {fiches: [nomA, nomB]} : la paire n'est plus proposée en « doublons probables » (bouton
+     « Distinctes » de l'écran Fournisseurs, en lot ; 30/11/2026)
    - natureOperation {fournisseur, date, montant, nature} : nature d'une seule opération, désignée par sa fiche,
      sa date d'achat et son montant (constat du 29/11/2026 : « reclasser » avait remis en Courante des achats
      ponctuels ; il garde désormais Ponctuelle et Exceptionnelle). */
@@ -124,6 +126,11 @@ function preparerCorrections(lu){
         const etat = a.supprimer ? (n ? "" : " (déjà absente)") : n > 1 ? " (" + n + " lignes réunies)" : n ? " (modifiée)" : " (créée)";
         return {ok: true, n: n || (a.supprimer ? 0 : 1), texte: "Budget " + texteLigneBudget(a) + etat};
       }
+      if (a.type === "fichesDistinctes"){
+        const fs = (a.fiches || []).map(ficheNommee);
+        return fs.length === 2 && fs.every(Boolean) && fs[0] !== fs[1] ? {ok: true, n: 0, texte: "« " + a.fiches.join(" » et « ") + " » : distinctes, plus proposées en doublon"}
+          : {ok: false, texte: "Paire « " + (a.fiches || []).join(" » / « ") + " » : fiche introuvable ou fusionnée, ignorée"};
+      }
       if (a.type === "ventilationFiche"){
         const f = ficheNommee(a.fiche);
         return f ? {ok: true, n: 0, texte: "« " + a.fiche + " » : ventilation type " + (a.supprimer ? "retirée" : texteVentilationType({parts: a.parts, reste: a.reste})) + " (prochains débits)"}
@@ -184,6 +191,12 @@ function appliquerCorrections(lu){
       for (const o of opsDeFiche(f).filter(o => deCategorie(o, a.de)))
         enregistrer("operations", Object.assign(o, {categorie: a.vers[0], sousCategorie: a.vers[1], nature: natureApresReclassement(o, a.vers[0]), statut: "classe", verrou: true}));
       if (a.ficheParDefaut){ Object.assign(f, {categorie: a.vers[0], sousCategorie: a.vers[1], fixe: true}); enregistrer("commercants", f); }
+      faites++;
+    } else if (a.type === "fichesDistinctes"){
+      const fs = (a.fiches || []).map(ficheNommee);
+      if (fs.length !== 2 || !fs.every(Boolean) || fs[0] === fs[1]) continue;
+      const k = fs.map(x => x.id).sort().join("|");
+      if (!(LIVRE.parametres.doublonsIgnores || []).includes(k)) modifierParametres({doublonsIgnores: [...(LIVRE.parametres.doublonsIgnores || []), k]});
       faites++;
     } else if (a.type === "ventilationFiche"){
       const f = ficheNommee(a.fiche); if (!f) continue;

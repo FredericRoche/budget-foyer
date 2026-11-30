@@ -1454,6 +1454,16 @@ async function autotest(){
         delete LIVRE.parametres.categories["Assurances essai"]; delete LIVRE.parametres.categories["Impôts essai"];
       }
       {
+        // Fiches distinctes en lot (30/11/2026) : la paire disparaît des doublons probables
+        const x1 = enregistrer("commercants", {nom: "Zorglub essai Nord", alias: [], stats: {}, natures: {}}), x2 = enregistrer("commercants", {nom: "Zorglub essai", alias: [], stats: {}, natures: {}});
+        const avantDI = (LIVRE.parametres.doublonsIgnores || []).slice();
+        const paire = () => doublonsProbables(vivants("commercants"), LIVRE.parametres.doublonsIgnores).some(g => g.some(x => x.id === x1.id) && g.some(x => x.id === x2.id));
+        const avant = paire();
+        appliquerCorrections({actions: [{type: "fichesDistinctes", fiches: ["Zorglub essai Nord", "Zorglub essai"]}]});
+        v("fiches distinctes : paire proposée puis écartée par le lot", [avant, paire()], [true, false]);
+        LIVRE.parametres.doublonsIgnores = avantDI; supprimer("commercants", x1.id); supprimer("commercants", x2.id);
+      }
+      {
         // Courses non détaillées : détail par fournisseur et répartition estimée par la clé de ses tickets ventilés
         const ND = "Courses non détaillées (essai)", fm = enregistrer("commercants", {nom: "Épicerie mixte essai", alias: [], stats: {}, natures: {}});
         const op = (d, m, extra) => enregistrer("operations", Object.assign({compte: "x", date: d, montant: m, libelle: "MIXTE ESSAI", commercant: fm.id, categorie: "Alimentation", sousCategorie: ND, nature: "Courante"}, extra || {}));
