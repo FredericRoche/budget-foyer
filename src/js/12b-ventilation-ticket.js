@@ -339,11 +339,17 @@ async function ventilerDepuisTicket(op, opts){
   if (!j) return message("Aucun ticket lu n'est rattaché à cette opération.", true);
   const p = propositionTicket(op, j);
   // Rien de lisible : la fenêtre s'ouvre quand même s'il y a une photo, pour saisir les articles en la lisant
-  if (!p.lignes.length && j.sansPiece) return message("Le texte lu ne donne ni lignes d'articles ni récapitulatif de TVA utilisable, et aucune photo n'est jointe.", true);
-  const lignes = p.lignes.map(l => Object.assign({}, l, {propose: l.categorie + "|" + l.sousCategorie}));
+  if (!p.lignes.length && j.sansPiece && !(surPiece ? j.ventilationPrevue : op.ventilation)?.length) return message("Le texte lu ne donne ni lignes d'articles ni récapitulatif de TVA utilisable, et aucune photo n'est jointe.", true);
+  // Ventilation déjà faite (sur la pièce, ou sur l'opération) : la fenêtre la reprend telle quelle, pour la modifier,
+  // au lieu de relire le ticket (constat du 30/11/2026)
+  const dejaFaite = surPiece ? (j.ventilationPrevue || []) : (op.ventilation || []);
+  const lignes = dejaFaite.length
+    ? dejaFaite.map(x => ({libelle: x.natureExacte || "", montant: Math.round(Math.abs(x.montant) * 100) / 100, code: "", categorie: x.categorie, sousCategorie: x.sousCategorie || "",
+        source: "ajout", ajoutee: true, choisie: true, propose: x.categorie + "|" + (x.sousCategorie || "")}))
+    : p.lignes.map(l => Object.assign({}, l, {propose: l.categorie + "|" + l.sousCategorie}));
   const corps = h("div");
   const recapTexte = p.recap.length ? "Récapitulatif de TVA lu : " + p.recap.map(x => nombre(x.taux, x.taux % 1 ? 1 : 0) + " % " + euros(x.ttc) + (x.deduit ? " (déduit du total)" : "")).join(" · ") : "Pas de récapitulatif de TVA lisible.";
-  corps.append(h("p", null, "Ticket de " + euros(p.total) + " : " + (lignes.length ? lignes.length + " ligne(s) lue(s). Corrigez la catégorie des lignes au besoin ; les lignes d'une même catégorie forment une part." : "la lecture n'a rien donné d'utilisable. Saisissez les articles d'après la photo avec « Ajouter une ligne » ; le reste ira dans la catégorie choisie.")),
+  corps.append(h("p", null, "Ticket de " + euros(p.total) + " : " + (dejaFaite.length ? "ventilation enregistrée, " + lignes.length + " part(s) ; modifiez les montants ou les catégories au besoin, ou relisez la photo pour repartir du ticket." : "") + (dejaFaite.length ? "" : lignes.length ? lignes.length + " ligne(s) lue(s). Corrigez la catégorie des lignes au besoin ; les lignes d'une même catégorie forment une part." : "la lecture n'a rien donné d'utilisable. Saisissez les articles d'après la photo avec « Ajouter une ligne » ; le reste ira dans la catégorie choisie.")),
     h("p", {class: "note"}, recapTexte + (p.avertissement ? " " + p.avertissement : "")));
   const table = h("table", {class: "serre"});
   table.appendChild(h("tr", null, h("th", null, "Ligne lue"), h("th", {class: "num"}, "Montant"), h("th", null, "TVA"), h("th", null, "Catégorie")));
