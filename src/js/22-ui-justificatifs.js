@@ -252,6 +252,13 @@ function ecranRapprochement(j, etat, attente){
         message("Saisie enregistrée" + (!reste ? " et rapprochée." : (obtenir("justificatifs", j.id)?.propositions || []).length ? " ; débit trouvé, à confirmer ci-contre." : ".") + (n > 1 ? " " + n + " rapprochement(s) fait(s) d'office." : ""));
         etat.choisi = reste ? j.id : null;
       } else { message("Saisie enregistrée."); etat.choisi = null; } rafraichirEcran(); }}, j.aValider ? "Valider la saisie" : "Enregistrer la saisie"),
+    // Ventiler dès la reprise du ticket (30/11/2026) : la ventilation est gardée sur la pièce et reportée sur l'opération
+    // au rapprochement ; une fois rapprochée, la pièce se ventile depuis l'opération (écran Opérations, « Ventiler… »)
+    j.statut === "a_rapprocher" && j.montant > 0 && !estNoteFrais(j) && j.type !== "devis" && (j.texteOCR || !j.sansPiece) ? h("button", {class: "mini", onclick: async () => {
+      if (enregistrerSaisie() === false) return;
+      const x = obtenir("justificatifs", j.id);
+      await ventilerDepuisTicket({montant: -Math.abs(x.montant), categorie: x.categorie || "À préciser", sousCategorie: x.sousCategorie || "", lieu: x.lieu || "", nature: x.nature || natureParDefaut(x.categorie)}, {justificatif: x});
+    }}, (j.ventilationPrevue || []).length ? "Ventilation prévue : " + j.ventilationPrevue.length + " parts (modifier…)" : "Ventiler le ticket…") : null,
     h("button", {class: "mini danger", onclick: async () => { if (await confirmer("Supprimer ce justificatif ?", "Supprimer", true)){ for (const x of groupe){ delier(x); supprimer("justificatifs", x.id); } etat.choisi = null; rafraichirEcran(); } }}, "Supprimer")));
   if (j.texteOCR) saisie.appendChild(h("details", {style: {marginTop: ".5rem"}}, h("summary", {class: "petit"}, "Texte lu sur la pièce"), h("div", {class: "texte-brut"}, j.texteOCR)));
   grille.appendChild(saisie);

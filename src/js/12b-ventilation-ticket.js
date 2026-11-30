@@ -329,8 +329,12 @@ function choisirDansSelection(sel, cat, sous){
 }
 
 /* ---------- Dialogue ---------- */
-async function ventilerDepuisTicket(op){
-  const j = ticketDeOperation(op);
+/* Avec une pièce seule (opts.justificatif, demande du 30/11/2026) : la ventilation se prépare dès la reprise du ticket,
+   sans attendre le relevé ; elle est gardée sur la pièce (ventilationPrevue) et reportée sur l'opération au
+   rapprochement (lier, 11-rapprochement). */
+async function ventilerDepuisTicket(op, opts){
+  const surPiece = !!opts?.justificatif;
+  const j = surPiece ? opts.justificatif : ticketDeOperation(op);
   if (!j) return message("Aucun ticket lu n'est rattaché à cette opération.", true);
   const p = propositionTicket(op, j);
   // Rien de lisible : la fenêtre s'ouvre quand même s'il y a une photo, pour saisir les articles en la lisant
@@ -400,6 +404,14 @@ async function ventilerDepuisTicket(op){
   if (!ok) return;
   const parts = partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste(), resteCat);
   for (const x of parts) ajouterCategorieSilencieuse(x.categorie, x.sousCategorie);
+  if (surPiece){
+    if (parts.length > 1) j.ventilationPrevue = parts;
+    else { delete j.ventilationPrevue; Object.assign(j, {categorie: parts[0].categorie, sousCategorie: parts[0].sousCategorie}); }
+    enregistrer("justificatifs", j);
+    const n = apprendreLexique(lignes);
+    message("Ventilation préparée : " + parts.length + " part(s), reportée sur l'opération au rapprochement" + (n ? " ; " + n + " libellé(s) retenu(s)." : "."));
+    return rafraichirEcran();
+  }
   op.ventilation = parts.length > 1 ? parts : undefined;
   if (!op.ventilation){ delete op.ventilation; Object.assign(op, {categorie: parts[0].categorie, sousCategorie: parts[0].sousCategorie}); }
   enregistrer("operations", op);

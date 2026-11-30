@@ -1532,6 +1532,16 @@ async function autotest(){
         v("reclasser : montant et période", [o1, o2, o3, o4].map(o => obtenir("operations", o.id).sousCategorie).join(","), "Jeux,Jeux,Essai,Essai");
         for (const o of [o1, o2, o3, o4]) supprimer("operations", o.id); supprimer("commercants", fr.id); delete LIVRE.parametres.categories["Culture et loisirs essai"];
       }
+      {
+        // Ventilation préparée sur la pièce (30/11/2026) : reportée sur l'opération au rapprochement, montants concordants
+        const cv = enregistrer("comptes", {nom: "Carte essai ventil", type: "carte", banque: "Essai", carte: "XV7", actif: true});
+        const ov = enregistrer("operations", {compte: cv.id, date: "2047-11-30", montant: -29.7, libelle: "PHARMACIE ESSAI", categorie: "Santé", sousCategorie: "Soins et pharmacie", statut: "classe", justificatifs: []});
+        const jv = enregistrer("justificatifs", {type: "ticket", date: "2047-11-30", montant: 29.7, carte: "XV7", statut: "a_rapprocher", operations: [], categorie: "Santé", sousCategorie: "Soins et pharmacie",
+          ventilationPrevue: [{montant: -10.9, categorie: "Soins personnels", sousCategorie: "Beauté", lieu: "", nature: "Courante"}, {montant: -18.8, categorie: "Santé", sousCategorie: "Soins et pharmacie", lieu: "", nature: "Courante"}]});
+        lier([jv], ov, false);
+        v("ventilation préparée sur le ticket, reportée au rapprochement", (obtenir("operations", ov.id).ventilation || []).map(x => x.sousCategorie + " " + x.montant).join(" | "), "Beauté -10.9 | Soins et pharmacie -18.8");
+        delier(obtenir("justificatifs", jv.id)); supprimer("justificatifs", jv.id); supprimer("operations", ov.id); supprimer("comptes", cv.id);
+      }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,

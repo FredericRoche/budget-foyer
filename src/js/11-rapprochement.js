@@ -109,6 +109,11 @@ function lier(js, op, auto){
     Object.assign(j, {dateLue: j.date, date: op.date});
   op.justificatifs = [...new Set([...(op.justificatifs || []), ...js.map(j => j.id)])];
   const j0 = js[0];
+  // Ventilation préparée sur la pièce à la reprise du ticket (12b) : reportée sur l'opération, si elle n'en a pas et
+  // si les montants concordent
+  const vp = js.length === 1 && j0.ventilationPrevue;
+  if (vp && !(op.ventilation || []).length && Math.abs(somme(vp, x => x.montant) - op.montant) < 0.005)
+    op.ventilation = vp.map(x => Object.assign({}, x, {lieu: x.lieu || op.lieu || ""}));
   if (js.length > 1){
     op.ventilation = js.map(j => ({montant: -Math.abs(j.montant), natureExacte: j.natureExacte || "", categorie: j.categorie || op.categorie,
       sousCategorie: j.sousCategorie || op.sousCategorie, lieu: j.lieu || op.lieu, justificatif: j.id, commercantNom: j.commercantNom || ""}));
