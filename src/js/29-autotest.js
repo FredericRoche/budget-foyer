@@ -1487,6 +1487,11 @@ async function autotest(){
           [210, 2, "Légumes essai=67 Crèmerie essai=27", "Légumes essai=140 Crèmerie essai=56", 54]);
         for (const o of [o1, o2, o3, o4]) supprimer("operations", o.id); supprimer("commercants", fm.id);
       }
+      v("justificatifs : recherche par fournisseur, nature, montant (virgule ou point) et date",
+        [filtrerJustificatifs([{commercantNom: "Librairie essai", natureExacte: "Musique ancienne", montant: 5.99, date: "2041-10-29"}, {commercantNom: "Autre", montant: 12, date: "2041-01-02"}], "musique").length,
+         filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}, {commercantNom: "Autre", montant: 12, date: "2041-01-02"}], "5,99").length,
+         filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}], "librairie 5.99").length,
+         filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}], "29/10/2041").length, filtrerJustificatifs([{montant: 1}], "").length], [1, 1, 1, 1, 1]);
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,

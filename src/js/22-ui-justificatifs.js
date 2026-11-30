@@ -50,9 +50,15 @@ declarerEcran("justificatifs", {titre: "Justificatifs", rendre(c, etat){
     c.appendChild(h("p", {class: "vide"}, aRapprocher.length ? "Rien à valider ni à trancher : " + aRapprocher.length + " justificatif(s) attendent leur opération au relevé. Cliquez sur une ligne pour l'ouvrir." : "Aucun justificatif à rapprocher."));
   } else c.appendChild(ecranRapprochement(j, etat, attente));
   c.appendChild(blocAnomalies);
-  c.appendChild(h("h2", {style: {marginTop: "1rem"}}, "Tous les justificatifs"));
+  // Recherche dans la liste (demande du 30/11/2026) : fournisseur, raison sociale ou enseigne lues, nature exacte,
+  // texte lu, montant (« 5,99 », « 5.99 » ou « 5 »), date ; même comportement que l'écran Opérations
+  const recherche = h("input", {type: "search", placeholder: "Rechercher (fournisseur, nature, texte lu, montant, date…)", value: etat.recherche || "", style: {width: "22rem"}});
+  let minuterie = 0;
+  recherche.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(() => { etat.recherche = recherche.value; rafraichirEcran(); setTimeout(() => { const r = document.querySelector("#contenu input[type=search]"); if (r){ r.focus(); r.setSelectionRange(r.value.length, r.value.length); } }, 0); }, 250); });
+  const visibles = filtrerJustificatifs(tous, etat.recherche);
+  c.appendChild(h("div", {class: "outils", style: {marginTop: "1rem", justifyContent: "space-between"}}, h("h2", {style: {margin: 0}}, "Tous les justificatifs" + (etat.recherche ? " · " + visibles.length + " trouvé(s)" : "")), recherche));
   c.appendChild(tableau([{titre: "Date", cle: x => x.date}, {titre: "Type"}, {titre: "Fournisseur", cle: x => x.commercantNom || ""}, {titre: "Nature exacte"}, {titre: "Montant", num: true, cle: x => x.montant},
-    {titre: "Origine"}, {titre: "Statut", cle: x => x.statut}], tous, {classe: "serre", limite: 200, ligne: x => h("tr", {class: "cliquable" + (x === j ? " choisie" : ""), onclick: () => { etat.choisi = x.id; rafraichirEcran(); window.scrollTo(0, 0); }},
+    {titre: "Origine"}, {titre: "Statut", cle: x => x.statut}], visibles, {vide: "Aucun justificatif ne correspond.", classe: "serre", limite: 200, ligne: x => h("tr", {class: "cliquable" + (x === j ? " choisie" : ""), onclick: () => { etat.choisi = x.id; rafraichirEcran(); window.scrollTo(0, 0); }},
       h("td", null, dateFr(x.date)), h("td", null, TYPES_JUSTIF[x.type] || ""), h("td", null, (x.commercant && obtenir("commercants", x.commercant)?.nom) || x.commercantNom || x.raisonSociale || "—"), h("td", null, x.natureExacte || ""), h("td", {class: "num"}, euros(x.montant)),
       h("td", null, x.origine === "mobile" ? "téléphone" : x.origine === "depot" ? "dépôt" : x.sansPiece ? "PC, sans pièce" : "PC"), h("td", null, x.statut === "engagement" ? h("span", {class: "discret"}, x.dateSignature ? "devis signé le " + dateCourte(x.dateSignature) : "devis à l'étude") : x.statut === "rapproche" ? h("span", {class: "pos"}, "rapproché") : pieceClose(x) ? h("span", {class: "discret", title: "Antérieure au début du contrôle des anomalies : considérée comme réglée"}, "close") : h("span", {class: "neg"}, x.aValider ? "à valider" : estNoteFrais(x) ? "remboursement attendu" : raisonDe.has(x.id) ? "anomalie" : x.datePaiement ? "payée le " + dateCourte(x.datePaiement) + ", attend le relevé" : projetDePiece(x) ? "à payer" : "attend le relevé")))}));
 }});
@@ -461,4 +467,17 @@ async function dialogueExporterPieces(){
   const j = aujourdhui();
   telecharger(r.zip, (j.slice(0, 4) + " Budget du foyer - Pièces " + (fiche ? fiche.nom : "tous fournisseurs") + " du " + dateFr(du.value) + " au " + dateFr(au.value) + " - " + j.slice(8, 10) + "-" + j.slice(5, 7)).replace(/[\/:*?"<>|]+/g, "-") + ".zip");
   message(r.n + " pièce(s) exportée(s)" + (photos.checked ? ", dont " + r.photos + " avec photo ou PDF." : ", textes seuls."));
+}
+
+/* Filtre de la liste des justificatifs : tous les mots doivent se trouver dans la fiche (fournisseur, raison sociale,
+   enseigne, nature exacte, texte lu, numéro de pièce, montant écrit de plusieurs façons, date). */
+function filtrerJustificatifs(liste, recherche){
+  const mots = norm(recherche || "").split(/\s+/).filter(Boolean);
+  if (!mots.length) return liste;
+  return liste.filter(x => {
+    const m = Math.abs(x.montant || 0);
+    const t = norm([(x.commercant && obtenir("commercants", x.commercant)?.nom) || "", x.commercantNom, x.raisonSociale, x.enseigne, x.natureExacte, x.numero, x.texteOCR,
+      TYPES_JUSTIF[x.type] || "", euros(x.montant), String(m), String(m).replace(".", ","), m.toFixed(2), m.toFixed(2).replace(".", ","), x.date, x.date ? dateFr(x.date) : ""].join(" "));
+    return mots.every(w => t.includes(w));
+  });
 }
