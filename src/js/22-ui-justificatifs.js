@@ -293,7 +293,7 @@ function ecranRapprochement(j, etat, attente){
     }
     liste.forEach((x, i) => {
       cand.appendChild(h("div", {class: "candidat" + (i === 0 && !propositionsGroupe.length ? " meilleur" : "")}, h("div", null, libelleCompte(x.op.compte) + " · " + dateCourte(x.op.date) + " · " + x.op.libelle, h("br"),
-        h("span", {class: "petit"}, euros(x.op.montant) + " · écart de date " + (x.ecart > 0 ? "+" : "") + x.ecart + " j" + (x.sim > 0.4 ? " · nom proche" : ""))),
+        h("span", {class: "petit"}, euros(x.op.montant) + (x.parDatePhoto ? " · trouvé par la date de la photo (date lue " + dateFr(x.dateLue) + ", sans doute mal lue : corrigée au rapprochement)" : " · écart de date " + (x.ecart > 0 ? "+" : "") + x.ecart + " j") + (x.sim > 0.4 ? " · nom proche" : ""))),
         h("div", {style: {textAlign: "right"}}, h("div", {class: "score"}, x.score + " %"), h("button", {class: "mini" + (i === 0 ? " primaire" : ""), onclick: () => { if (enregistrerSaisie() === false) return; lier(groupe, x.op, false); rafraichirEcran(); }}, "Rapprocher"))));
     });
     const nf = estNoteFrais(jv);

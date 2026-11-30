@@ -1502,6 +1502,24 @@ async function autotest(){
         v("exports de la semaine : fin du dernier CSV, date d'import, début suivant", [x?.fin, x?.le, x?.debut], ["2044-01-27", "2044-01-28", "2044-01-25"]);
         for (const i of [i1, i2, i3]) supprimer("imports", i.id); supprimer("comptes", ce.id);
       }
+      {
+        // Date mal lue sur un ticket photographié (30/11/2026) : débit trouvé par la date de la photo, jamais d'office, date corrigée au rapprochement
+        const ca = enregistrer("comptes", {nom: "Carte essai photo", type: "carte", banque: "Essai", carte: "XP9", actif: true});
+        const od = enregistrer("operations", {compte: ca.id, date: "2045-11-25", montant: -48.37, libelle: "STATION ESSAI", categorie: "Voiture", sousCategorie: "Carburant", statut: "classe", justificatifs: []});
+        const jp = enregistrer("justificatifs", {type: "ticket", date: "2045-02-05", photoLe: "2045-11-25", montant: 48.37, carte: "XP9", commercantNom: "Station essai", statut: "a_rapprocher", operations: []});
+        const c = candidats([jp]);
+        const close = pieceClose(Object.assign({}, jp, {date: "2001-02-05"})) || !pieceClose(Object.assign({}, jp, {date: "2001-02-05", photoLe: "2001-02-06"}));
+        lier([jp], od, false);
+        v("ticket à date mal lue : trouvé par la photo, non sûr, pas close, date corrigée au rapprochement",
+          [c.length, c[0]?.op.id === od.id, c[0]?.parDatePhoto, c[0]?.score <= 55, close, obtenir("justificatifs", jp.id).date, obtenir("justificatifs", jp.id).dateLue], [1, true, true, true, false, "2045-11-25", "2045-02-05"]);
+        delier(obtenir("justificatifs", jp.id)); supprimer("justificatifs", jp.id); supprimer("operations", od.id); supprimer("comptes", ca.id);
+      }
+      {
+        // Téléphone (30/11/2026) : date lue à plus de trois jours de la photo remplacée d'office par celle de la photo
+        const corps = h("div"), tk = {date: "2045-02-05", photoLe: "2045-11-25", montant: 48.37, confiance: {}};
+        await formulaireMobile(corps, nouvelleSaisieMobile(), tk);
+        v("téléphone : date mal lue remplacée par la date de la photo, date lue gardée", [tk.date, tk.dateLue, /remplacée par celle de la photo/.test(corps.textContent)], ["2045-11-25", "2045-02-05", true]);
+      }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,

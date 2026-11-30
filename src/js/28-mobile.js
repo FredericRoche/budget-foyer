@@ -135,11 +135,18 @@ async function formulaireMobile(corps, saisie, t){
   const fiche = t ? commercantPourTicket(t, commercantsExtrait()) : null;
   const dernier = await reglage("mobile_dernier", {});
   const montant = h("input", {type: "text", inputmode: "decimal", class: "montant", value: t?.montant ? nombre(t.montant) : ""});
+  // Date lue qui s'écarte de plus de trois jours du jour de la photo : la date de la photo est retenue d'office (décision du
+  // 30/11/2026 : les tickets sont photographiés au fil de l'eau et la lecture des dates se trompe souvent, « 05/02 » pour
+  // « 25/11 ») ; la date lue reste proposée d'un clic, pour un vieux ticket photographié après coup.
+  if (t && !t.dateLue && t.date && t.photoLe && alerteDateLue(t.date, t.photoLe)) Object.assign(t, {dateLue: t.date, date: t.photoLe});
   const date = champDate({value: t?.date || aujourdhui()});
-  // Date lue qui s'écarte du jour de la photo : signalée en rouge, avec de quoi reprendre le jour de la photo (rien d'office)
   const alerteDate = h("div", {class: "legende-tel neg", style: {margin: ".2rem 0 0"}});
   const majAlerteDate = () => {
     vider(alerteDate);
+    if (t?.dateLue && date.value === t.photoLe){
+      alerteDate.append("Date lue sur le ticket : " + dateFr(t.dateLue) + ", remplacée par celle de la photo. ", h("button", {type: "button", class: "lien", onclick: () => { date.value = t.dateLue; majAlerteDate(); }}, "Garder la date lue"));
+      return;
+    }
     const msg = t?.photoLe ? alerteDateLue(date.value, t.photoLe) : "";
     if (msg) alerteDate.append(msg + " ", h("button", {type: "button", class: "lien", onclick: () => { date.value = t.photoLe; majAlerteDate(); }}, "Mettre le " + dateFr(t.photoLe)));
   };

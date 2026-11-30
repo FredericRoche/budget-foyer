@@ -56,7 +56,7 @@ function candidats(js){
   if (!j.carte && j.carte4) j.carte = carteDesChiffres(j.carte4);
   // Facture marquée payée : on cherche le débit autour de la date du paiement (−2 / +10 jours), pas de la facture
   const ref = j.datePaiement || j.date;
-  const [avant, apres] = j.datePaiement ? [2, 10] : fenetre(j);
+  const [avant, apres] = j.datePaiement ? [2, 10] : js.parDatePhoto ? [7, 3] : fenetre(j);
   const nomJ = js.map(x => [x.commercantNom, x.raisonSociale].filter(Boolean).join(" ")).join(" ");
   const credit = estNoteFrais(j);   // remboursement attendu : on cherche un crédit
   const r = [];
@@ -78,6 +78,13 @@ function candidats(js){
     if (dejaTypes.length) score += 5;     // l'autre pièce du même achat est déjà là
     r.push({op, score: Math.max(0, Math.min(100, score)), ecart: dj, sim});
   }
+  // Date mal lue sur un ticket photographié (constat du 30/11/2026 : erreurs fréquentes de lecture sur le téléphone,
+  // « 05/02 » pour « 25/11 ») : rien autour de la date lue, mais une photo prise loin de cette date. On cherche alors
+  // autour de la date de la photo (l'achat la précède de peu). Ces candidats ne sont jamais « sûrs » : score plafonné,
+  // proposés à confirmer ; au rapprochement, la date de la pièce est corrigée (lier).
+  if (!r.length && !js.parDatePhoto && j.photoLe && !j.datePaiement && alerteDateLue(j.date, j.photoLe) && Math.abs(ecartJours(j.date, j.photoLe)) > 3)
+    return candidats(Object.assign(js.map(x => Object.assign({}, x, {date: x.photoLe || x.date})), {parDatePhoto: true}))
+      .map(c => Object.assign(c, {score: Math.min(c.score, 55), parDatePhoto: true, dateLue: j.date}));
   return r.sort((a, b) => b.score - a.score);
 }
 /* Combinaisons de 2 ou 3 justificatifs du même jour et de la même carte dont la somme égale une opération. */
@@ -97,6 +104,9 @@ function achatsGroupes(libres){
 }
 
 function lier(js, op, auto){
+  // Date lue fausse (photo prise près du débit, date lue loin des deux) : la pièce prend la date de l'opération
+  for (const j of js) if (j.photoLe && alerteDateLue(j.date, j.photoLe) && Math.abs(ecartJours(j.photoLe, op.date)) <= 7 && Math.abs(ecartJours(j.date, op.date)) > 7)
+    Object.assign(j, {dateLue: j.date, date: op.date});
   op.justificatifs = [...new Set([...(op.justificatifs || []), ...js.map(j => j.id)])];
   const j0 = js[0];
   if (js.length > 1){
@@ -219,7 +229,8 @@ const debutAnomalies = () => LIVRE.parametres.anomaliesDepuis || "2026-10-01";
 /* Pièce antérieure au début du contrôle, jamais rapprochée : close (comptée comme réglée, hors compteurs, hors
    dépenses en attente). Rien n'est écrit : changer la date de début la rouvre. Saisie à valider et note de frais
    (remboursement attendu) restent ouvertes. */
-const pieceClose = j => j.statut === "a_rapprocher" && !j.aValider && !estNoteFrais(j) && (j.date || "") < debutAnomalies();
+// Une pièce photographiée après le début du contrôle n'est pas close, même si sa date lue est ancienne (date mal lue)
+const pieceClose = j => j.statut === "a_rapprocher" && !j.aValider && !estNoteFrais(j) && (j.date || "") < debutAnomalies() && !((j.photoLe || "") >= debutAnomalies());
 const pieceOuverte = j => j.statut === "a_rapprocher" && !pieceClose(j);
 function anomaliesRapprochement(){
   const comptes = vivants("comptes");
