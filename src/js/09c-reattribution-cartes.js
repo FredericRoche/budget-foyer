@@ -11,8 +11,8 @@
    - une carte du relevé inconnue de l'application (ancienne carte remplacée) est créée, inactive, avec son
      titulaire, rattaché au titulaire déjà employé dans les comptes quand le prénom correspond ;
    - une même section (carte, mois) lue dans deux relevés n'est comptée qu'une fois.
-   Essai sur l'export du 30/11/2026 : 1 807 des 1 840 achats sans titulaire retrouvés à la date exacte
-   (une tolérance d'un à trois jours n'en ajoutait aucun : elle n'est pas employée). */
+   Essai sur deux ans de relevés réels (30/11/2026) : environ 98 % des achats sans titulaire retrouvés à la date
+   exacte ; une tolérance d'un à trois jours n'en ajoutait aucun : elle n'est pas employée. */
 
 /* Titulaire lu sur le relevé (« MARIE ESSAI ») rapproché d'un titulaire déjà saisi (« Marie ») par le prénom */
 function titulaireDeCarte(nomReleve){
