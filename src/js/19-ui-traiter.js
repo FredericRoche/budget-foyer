@@ -44,7 +44,9 @@ declarerEcran("traiter", {titre: "À traiter", rendre(c, etat){
   /* 2. Doublons douteux : lignes identiques le même jour hors export LCL */
   const doublons = [];
   for (const g of regrouper(vivants("operations").filter(o => !o.doublonVu && o.origine !== "reprise" && obtenir("comptes", o.compte)?.carte !== "LCL-NV"), o => [o.compte, o.date, versCentimes(o.montant), cleEmpreinte(o.libelle)].join("|")).values())
-    if (g.length > 1) doublons.push(g);
+    // Pas douteux (30/11/2026) : tous rangés sur leur carte par la réattribution (chacun apparié à sa ligne du relevé
+    // PDF), ou chacun rapproché de sa propre pièce (plusieurs albums au même prix)
+    if (g.length > 1 && !g.every(o => o.reattribue) && !(g.every(o => (o.justificatifs || []).length) && new Set(g.flatMap(o => o.justificatifs)).size >= g.length)) doublons.push(g);
   const deux = h("div", {class: "deux"});
   const secD = h("section", {class: "carte"}, h("h2", null, "Doublons douteux (" + doublons.length + ")"));
   if (!doublons.length) secD.appendChild(h("p", {class: "vide"}, "Aucun."));

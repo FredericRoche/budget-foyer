@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-NVcLAKN53/LGnc4p2oUIfnlGxmQZLAEZH/kC+X1FVrk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-eu7Gn4wmkWai6Ybkk1bZnlq+KgAWIlcwImTWdy0xOOo=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.1834";
+const VERSION_APP = "2026-11-30.1840";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -7039,7 +7039,9 @@ declarerEcran("traiter", {titre: "À traiter", rendre(c, etat){
   /* 2. Doublons douteux : lignes identiques le même jour hors export LCL */
   const doublons = [];
   for (const g of regrouper(vivants("operations").filter(o => !o.doublonVu && o.origine !== "reprise" && obtenir("comptes", o.compte)?.carte !== "LCL-NV"), o => [o.compte, o.date, versCentimes(o.montant), cleEmpreinte(o.libelle)].join("|")).values())
-    if (g.length > 1) doublons.push(g);
+    // Pas douteux (30/11/2026) : tous rangés sur leur carte par la réattribution (chacun apparié à sa ligne du relevé
+    // PDF), ou chacun rapproché de sa propre pièce (plusieurs albums au même prix)
+    if (g.length > 1 && !g.every(o => o.reattribue) && !(g.every(o => (o.justificatifs || []).length) && new Set(g.flatMap(o => o.justificatifs)).size >= g.length)) doublons.push(g);
   const deux = h("div", {class: "deux"});
   const secD = h("section", {class: "carte"}, h("h2", null, "Doublons douteux (" + doublons.length + ")"));
   if (!doublons.length) secD.appendChild(h("p", {class: "vide"}, "Aucun."));
