@@ -254,8 +254,13 @@ function ecranRapprochement(j, etat, attente){
       } else { message("Saisie enregistrée."); etat.choisi = null; } rafraichirEcran(); }}, j.aValider ? "Valider la saisie" : "Enregistrer la saisie"),
     // Ventiler dès la reprise du ticket (30/11/2026) : la ventilation est gardée sur la pièce et reportée sur l'opération
     // au rapprochement ; une fois rapprochée, la pièce se ventile depuis l'opération (écran Opérations, « Ventiler… »)
+    // Pièce à valider (constat du 03/12/2026) : l'enregistrement préalable la sortait de la file « à valider », et l'écran
+    // passait à la saisie suivante après la ventilation ; elle reste à valider et à l'écran, jusqu'à « Valider la saisie »
     j.statut === "a_rapprocher" && j.montant > 0 && !estNoteFrais(j) && j.type !== "devis" && (j.texteOCR || !j.sansPiece) ? h("button", {class: "mini", onclick: async () => {
+      const resteAValider = groupe.filter(x => x.aValider);
       if (enregistrerSaisie() === false) return;
+      for (const x of resteAValider) enregistrer("justificatifs", Object.assign(x, {aValider: true}));
+      etat.choisi = j.id;
       const x = obtenir("justificatifs", j.id);
       await ventilerDepuisTicket({montant: -Math.abs(x.montant), categorie: x.categorie || "À préciser", sousCategorie: x.sousCategorie || "", lieu: x.lieu || "", nature: x.nature || natureParDefaut(x.categorie)}, {justificatif: x});
     }}, (j.ventilationPrevue || []).length ? "Ventilation prévue : " + j.ventilationPrevue.length + " parts (modifier…)" : "Ventiler le ticket…") : null,

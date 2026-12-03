@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hw6Q0iO0NQ9XHnTyaW1fZyAcbJCBosQGpbLApdcQOiQ=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-LhMEJ3r4J7TO5ag0Ls0mRlTbHSlV+gjlslMIhXsTCag=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-11-30.2036";
+const VERSION_APP = "2026-12-03.1100";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -8439,8 +8439,13 @@ function ecranRapprochement(j, etat, attente){
       } else { message("Saisie enregistrée."); etat.choisi = null; } rafraichirEcran(); }}, j.aValider ? "Valider la saisie" : "Enregistrer la saisie"),
     // Ventiler dès la reprise du ticket (30/11/2026) : la ventilation est gardée sur la pièce et reportée sur l'opération
     // au rapprochement ; une fois rapprochée, la pièce se ventile depuis l'opération (écran Opérations, « Ventiler… »)
+    // Pièce à valider (constat du 03/12/2026) : l'enregistrement préalable la sortait de la file « à valider », et l'écran
+    // passait à la saisie suivante après la ventilation ; elle reste à valider et à l'écran, jusqu'à « Valider la saisie »
     j.statut === "a_rapprocher" && j.montant > 0 && !estNoteFrais(j) && j.type !== "devis" && (j.texteOCR || !j.sansPiece) ? h("button", {class: "mini", onclick: async () => {
+      const resteAValider = groupe.filter(x => x.aValider);
       if (enregistrerSaisie() === false) return;
+      for (const x of resteAValider) enregistrer("justificatifs", Object.assign(x, {aValider: true}));
+      etat.choisi = j.id;
       const x = obtenir("justificatifs", j.id);
       await ventilerDepuisTicket({montant: -Math.abs(x.montant), categorie: x.categorie || "À préciser", sousCategorie: x.sousCategorie || "", lieu: x.lieu || "", nature: x.nature || natureParDefaut(x.categorie)}, {justificatif: x});
     }}, (j.ventilationPrevue || []).length ? "Ventilation prévue : " + j.ventilationPrevue.length + " parts (modifier…)" : "Ventiler le ticket…") : null,
