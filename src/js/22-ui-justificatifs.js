@@ -188,7 +188,13 @@ function ecranRapprochement(j, etat, attente){
     saisie.append(ligneOcr("Type", type, "reconnu"), ligneOcr("Montant", montant, x.origine === "mobile" || x.sansPiece ? "saisi" : "lu"), ligneDate, ligneOcr("N° de facture", num, x.numero ? "lu" : ""),
       ligneOcr("Raison sociale lue", h("input", {type: "text", value: x.raisonSociale || "", readonly: true}), "lu, conservé"),
       ligneOcr("Fournisseur", h("span", {class: "pile"}, listeF, cm), connu && x.fournisseurDevine ? h("span", {class: "neg"}, "deviné dans le texte de la pièce : à confirmer") : connu ? "fichier des fournisseurs" : x.commercantNom ? (x.origine === "mobile" ? "provisoire, saisi sur le téléphone : à confirmer" : "nouveau, lu sur la pièce") : ""), ligneOcr("Nature exacte", nat, ""), sugg,
-      ligneOcr("Catégorie", cat, fiche?.categorie ? "par défaut du fournisseur" : ""), ligneOcr("Lieu", lieu, ""), ligneCarte, ligneCheque, lignePayee, ligneSigne, ligneAssocies);
+      // Pièce ventilée : les parts prennent la place de la catégorie, qu'elles remplacent (demande du 03/12/2026 : la
+      // ventilation doit se voir au moment de valider, pas dans un encadré sous les boutons)
+      (x.ventilationPrevue || []).length ? ligneOcr("Ventilation", h("div", null, (cat.hidden = true, cat),
+          h("table", {class: "serre", style: {width: "100%"}}, h("tbody", null, x.ventilationPrevue.map(v => h("tr", null,
+            h("td", {class: "num", style: {whiteSpace: "nowrap"}}, euros(Math.abs(v.montant))), h("td", null, v.categorie + " › " + (v.sousCategorie || "")), h("td", {class: "petit discret"}, v.natureExacte || ""))))),
+          h("div", {class: "petit discret"}, x.ventilationPrevue.length + " parts, reportées sur l'opération au rapprochement")), "")
+        : ligneOcr("Catégorie", cat, fiche?.categorie ? "par défaut du fournisseur" : ""), ligneOcr("Lieu", lieu, ""), ligneCarte, ligneCheque, lignePayee, ligneSigne, ligneAssocies);
     champsParJ.push({x, type, montant, date, cm, selF, nat, cat, lieu, carte, cheque, num, payeeLe, signeLe, associes});
   });
   const enregistrerSaisie = () => {
@@ -243,7 +249,7 @@ function ecranRapprochement(j, etat, attente){
     })();
   };
   saisie.appendChild(h("div", {class: "outils", style: {marginTop: ".6rem"}}, h("button", {class: "mini" + (j.aValider ? " primaire" : ""), onclick: () => { const v = groupe.some(x => x.aValider); if (enregistrerSaisie() === false) return;
-      if (v){ const n = rapprocherTout(); message("Saisie validée" + (n ? " ; " + n + " rapprochement(s) fait(s) d'office." : "."));
+      if (v){ const n = rapprocherTout(); message("Saisie validée" + ((j.ventilationPrevue || []).length ? ", ventilée en " + j.ventilationPrevue.length + " parts" : "") + (n ?" ; " + n + " rapprochement(s) fait(s) d'office." : "."));
         // Saisie suivante à valider, sinon justificatif suivant
         const suivant = attente.find(x => x.aValider && !groupe.includes(x)) || attente[idx + 1]; etat.choisi = suivant ? suivant.id : null;
       } else if (groupe.some(x => x.statut === "a_rapprocher")){
@@ -265,11 +271,6 @@ function ecranRapprochement(j, etat, attente){
       await ventilerDepuisTicket({montant: -Math.abs(x.montant), categorie: x.categorie || "À préciser", sousCategorie: x.sousCategorie || "", lieu: x.lieu || "", nature: x.nature || natureParDefaut(x.categorie)}, {justificatif: x});
     }}, (j.ventilationPrevue || []).length ? "Ventilation prévue : " + j.ventilationPrevue.length + " parts (modifier…)" : "Ventiler le ticket…") : null,
     h("button", {class: "mini danger", onclick: async () => { if (await confirmer("Supprimer ce justificatif ?", "Supprimer", true)){ for (const x of groupe){ delier(x); supprimer("justificatifs", x.id); } etat.choisi = null; rafraichirEcran(); } }}, "Supprimer")));
-  // Ventilation préparée : détail des parts sous la saisie (demande du 30/11/2026 : le seul bouton ne la montrait pas)
-  if ((j.ventilationPrevue || []).length) saisie.appendChild(h("div", {class: "carte", style: {marginTop: ".6rem", padding: ".5rem .8rem"}},
-    h("div", {class: "petit"}, h("strong", null, "Ventilation prévue"), " — reportée sur l'opération au rapprochement ; elle remplace la catégorie ci-dessus"),
-    h("table", {class: "serre", style: {marginTop: ".3rem"}}, h("tbody", null, j.ventilationPrevue.map(x => h("tr", null,
-      h("td", {class: "num"}, euros(Math.abs(x.montant))), h("td", null, x.categorie + " › " + (x.sousCategorie || "")), h("td", {class: "petit discret"}, x.natureExacte || "")))))));
   if (j.texteOCR) saisie.appendChild(h("details", {style: {marginTop: ".5rem"}}, h("summary", {class: "petit"}, "Texte lu sur la pièce"), h("div", {class: "texte-brut"}, j.texteOCR)));
   grille.appendChild(saisie);
   // 3. Candidats
