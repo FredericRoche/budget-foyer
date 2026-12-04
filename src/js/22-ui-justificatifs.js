@@ -87,6 +87,10 @@ function piecesVoisines(j){
   return vivants("justificatifs").filter(x => x.id !== j.id && x.groupe !== j.id && !x.aValider && x.date && j.date && Math.abs(ecartJours(x.date, j.date)) <= 45
     && ((j.montant && Math.abs((x.montant || 0) - j.montant) < 0.01) || (j.commercant && x.commercant === j.commercant) || (j.numero && x.numero === j.numero))).slice(0, 3);
 }
+/* Corrections en cours d'une fiche, pas encore enregistrées : gardées d'un écran à l'autre (constat du 04/12/2026 :
+   la date corrigée disparaissait quand on allait vérifier un fournisseur, et la pièce était validée avec la date mal
+   lue). En mémoire seulement, jamais écrites : effacées à l'enregistrement ou par « Fermer ✕ ». */
+const BROUILLONS_JUSTIF = new Map();
 function ecranRapprochement(j, etat, attente){
   const groupe = j.groupe ? vivants("justificatifs").filter(x => x.groupe === j.groupe) : [j];
   const idx = attente.indexOf(j);
@@ -101,7 +105,7 @@ function ecranRapprochement(j, etat, attente){
     idx >= 0 ? h("div", {class: "outils"}, h("button", {class: "discret", disabled: idx <= 0, onclick: () => { etat.choisi = attente[idx - 1].id; rafraichirEcran(); }}, "‹ Précédent"),
       h("span", {class: "discret"}, (idx + 1) + " sur " + attente.length),
       h("button", {class: "discret", disabled: idx >= attente.length - 1, onclick: () => { etat.choisi = attente[idx + 1].id; rafraichirEcran(); }}, "Suivant ›")) : null,
-    h("button", {class: "discret", title: "Refermer la fiche sans rien enregistrer", onclick: () => { etat.choisi = null; etat.ferme = j.id; etat.listeSeule = true; rafraichirEcran(); }}, "Fermer ✕")));
+    h("button", {class: "discret", title: "Refermer la fiche sans rien enregistrer (les corrections en cours sont abandonnées)", onclick: () => { for (const x of groupe) BROUILLONS_JUSTIF.delete(x.id); etat.choisi = null; etat.ferme = j.id; etat.listeSeule = true; rafraichirEcran(); }}, "Fermer ✕")));
   const grille = h("div", {class: "trois rappro"});
   // 1. Pièces
   const pieces = h("section", null, h("h2", null, groupe.length > 1 ? "Tickets" : "Pièce"));
@@ -124,6 +128,7 @@ function ecranRapprochement(j, etat, attente){
   // 2. Lecture et saisie
   const saisie = h("section", null, h("h2", null, "Lecture et saisie"));
   const champsParJ = [];
+  let repris = false;
   groupe.forEach((x, k) => {
     if (groupe.length > 1) saisie.appendChild(h("h3", null, "Ticket " + (k + 1)));
     const type = selection(Object.entries(TYPES_JUSTIF), x.type);
@@ -196,7 +201,25 @@ function ecranRapprochement(j, etat, attente){
           h("div", {class: "petit discret"}, x.ventilationPrevue.length + " parts, reportées sur l'opération au rapprochement")), "")
         : ligneOcr("Catégorie", cat, fiche?.categorie ? "par défaut du fournisseur" : ""), ligneOcr("Lieu", lieu, ""), ligneCarte, ligneCheque, lignePayee, ligneSigne, ligneAssocies);
     champsParJ.push({x, type, montant, date, cm, selF, nat, cat, lieu, carte, cheque, num, payeeLe, signeLe, associes});
+    // Corrections en cours : reprises si l'on revient sur la fiche, notées à chaque frappe
+    const ctl = {type, montant, date, selF, cm, nat, cat, lieu, carte, cheque, num, payeeLe, signeLe};
+    const br = BROUILLONS_JUSTIF.get(x.id);
+    if (br){
+      for (const [k, v] of Object.entries(br)) if (ctl[k]) ctl[k].value = v;
+      cm.hidden = selF.value !== "__nouveau__";
+      for (const c of [date, carte, type]) c.dispatchEvent(new Event("change"));
+      repris = true;
+    }
+    const noter = () => {
+      const avant = BROUILLONS_JUSTIF.get(x.id) || {};
+      const v = Object.fromEntries(Object.entries(ctl).map(([k, c]) => [k, c.value]));
+      for (const k of ["date", "payeeLe", "signeLe"]) if (!v[k] && avant[k]) v[k] = avant[k];   // date en cours de frappe : la précédente reste
+      BROUILLONS_JUSTIF.set(x.id, v);
+    };
+    for (const c of Object.values(ctl)){ c.addEventListener("input", noter); c.addEventListener("change", noter); }
+    sugg.addEventListener("click", () => setTimeout(noter));
   });
+  if (repris) saisie.insertBefore(h("p", {class: "note neg"}, "Corrections non enregistrées reprises (date, fournisseur…) : vérifiez-les, puis « " + (j.aValider ? "Valider la saisie" : "Enregistrer la saisie") + " »."), saisie.children[1] || null);
   const enregistrerSaisie = () => {
     const aliasAProposer = [], aRanger = [];
     for (const f of champsParJ){
@@ -229,6 +252,7 @@ function ecranRapprochement(j, etat, attente){
         aliasAProposer.push({fiche: ficheFinale, nom: f.x.raisonSociale, x: f.x});
       f.x.fournisseurDevine = false;
       enregistrer("justificatifs", f.x);
+      BROUILLONS_JUSTIF.delete(f.x.id);
       if (f.x.fichierArchive) aRanger.push(f.x);   // nom de la convention et dossier qui revient (rien à faire s'ils sont déjà bons)
       if (apprendreChiffresCarte(f.x.carte4, f.x.carte)) message("Mémorisé : carte ****" + String(f.x.carte4).slice(-4) + " = " + libelleMoyen(f.x.carte) + ".");
       if (f.x.carte === "ESPECES" && !estNoteFrais(f.x) && !(f.x.operations || []).length) creerOperationEspeces(f.x);
