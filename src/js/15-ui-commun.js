@@ -170,6 +170,21 @@ function champDate(attrs){
   const verifier = () => { const brut = natif.get.call(el), iso = lireDateFr(brut); el.classList.toggle("invalide", iso === null); el.title = iso === null ? "Date illisible : jj/mm/aaaa" : ""; if (iso) natif.set.call(el, dateFr(iso)); };
   el.addEventListener("blur", verifier);
   el.addEventListener("keydown", e => { if (e.key === "Enter") verifier(); });
+  // Pavé numérique de l'iPhone sans « / » (constat du 04/12/2026 : date mal lue impossible à corriger sur le
+  // téléphone) : les barres se posent seules pendant la frappe des chiffres (28112026 → 28/11/2026). Une barre tapée
+  // à la main (PC) n'est pas touchée, ni l'effacement.
+  const masque = d => d.length <= 2 ? d : d.length <= 4 ? d.slice(0, 2) + "/" + d.slice(2) : d.slice(0, 2) + "/" + d.slice(2, 4) + "/" + d.slice(4, 8);
+  el.addEventListener("input", e => {
+    const brut = natif.get.call(el), chiffres = brut.replace(/\D/g, "");
+    if (chiffres.length > 8) return;
+    if (/^\d{3,8}$/.test(brut)){ natif.set.call(el, masque(brut)); return; }   // chiffres seuls (collés ou tapés d'un bloc)
+    if (!e.data || !/^\d+$/.test(e.data)) return;
+    const avant = brut.slice(0, brut.length - e.data.length);
+    if (avant !== masque(avant.replace(/\D/g, ""))) return;
+    natif.set.call(el, masque(chiffres));
+  });
+  // Écran tactile : toucher le champ sélectionne la date entière, que la frappe remplace d'un coup
+  if (matchMedia("(pointer: coarse)").matches) el.addEventListener("focus", () => setTimeout(() => el.select(), 0));
   return el;
 }
 function tableau(colonnes, lignes, options){
