@@ -245,7 +245,14 @@ const debutAnomalies = () => LIVRE.parametres.anomaliesDepuis || "2026-10-01";
    dépenses en attente). Rien n'est écrit : changer la date de début la rouvre. Saisie à valider et note de frais
    (remboursement attendu) restent ouvertes. */
 // Une pièce photographiée après le début du contrôle n'est pas close, même si sa date lue est ancienne (date mal lue)
-const pieceClose = j => j.statut === "a_rapprocher" && !j.aValider && !estNoteFrais(j) && (j.date || "") < debutAnomalies() && !((j.photoLe || "") >= debutAnomalies());
+/* Ticket saisi après le début du contrôle mais daté d'avant (04/12/2026) : un ticket du 28/11 lu « 13/01/2026 »,
+   sans date de photo, était close d'office et restait invisible. Un ticket (ou toute pièce du téléphone) se saisit
+   au fil de l'eau : une date antérieure au contrôle y est douteuse. Elle n'est jamais close, et l'anomalie la
+   signale (« date à vérifier »). Les factures saisies sur le PC ou déposées gardent la règle : on y range des
+   archives anciennes, réglées avant le contrôle. */
+const dateAvantControle = j => !!j.cree && j.cree.slice(0, 10) >= debutAnomalies() && (j.date || "") < debutAnomalies()
+  && (j.type === "ticket" || j.type === "facturette" || j.origine === "mobile");
+const pieceClose = j => j.statut === "a_rapprocher" && !j.aValider && !estNoteFrais(j) && (j.date || "") < debutAnomalies() && !((j.photoLe || "") >= debutAnomalies()) && !dateAvantControle(j);
 const pieceOuverte = j => j.statut === "a_rapprocher" && !pieceClose(j);
 function anomaliesRapprochement(){
   const comptes = vivants("comptes");
@@ -281,6 +288,7 @@ function anomaliesRapprochement(){
       if (!ailleurs && ticketNommeAmex(j) && jj.carte !== "AMEX") raison += " ; le ticket nomme American Express";
     }
     if (alerteDateLue(j.date, j.photoLe)) raison += " ; " + alerteDateLue(j.date, j.photoLe);
+    else if (dateAvantControle(j)) raison += " ; saisie le " + dateFr(j.cree.slice(0, 10)) + ", date lue antérieure au début du contrôle : date à vérifier";
     r.push({genre, j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), raison});
   }
   // Fournisseur non reconnu (pièces rapprochées ou non)
@@ -313,7 +321,9 @@ function anomaliesRapprochement(){
   }
   // Une pièce appariée à un débit n'est pas signalée une seconde fois de son côté
   const appariees = new Set(r.filter(a => a.piece).map(a => a.piece.id));
-  return r.filter(a => a.date >= debutAnomalies() && !(a.j && appariees.has(a.j.id) && a.genre !== "fournisseur non reconnu")).sort((a, b) => a.date < b.date ? 1 : -1);
+  // Pièce à date douteuse (antérieure au contrôle) : gardée, et rangée à sa date de saisie
+  const tri = a => a.j && a.date < debutAnomalies() ? a.j.cree.slice(0, 10) : a.date;
+  return r.filter(a => (a.date >= debutAnomalies() || (a.j && dateAvantControle(a.j))) && !(a.j && appariees.has(a.j.id) && a.genre !== "fournisseur non reconnu")).sort((a, b) => tri(a) < tri(b) ? 1 : -1);
 }
 /* Pièce encore ouverte qui paraît être celle d'un débit, à un écart de montant près : même fournisseur (fiche
    ou nom proche) et écart d'au plus 25 %, ou montant à 3 % près ; date à 3 jours près (facture : jusqu'à 30

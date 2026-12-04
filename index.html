@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-G5P94Yi4ScYq3kwZWPbUmscD6HmoI7y9j+4N3XY5TgA=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-28u9NLMykpt4kOsItiz8ta76CuZK0OUF6pkWV02lvqc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-04.1833";
+const VERSION_APP = "2026-12-04.1845";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4044,7 +4044,14 @@ const debutAnomalies = () => LIVRE.parametres.anomaliesDepuis || "2026-10-01";
    dépenses en attente). Rien n'est écrit : changer la date de début la rouvre. Saisie à valider et note de frais
    (remboursement attendu) restent ouvertes. */
 // Une pièce photographiée après le début du contrôle n'est pas close, même si sa date lue est ancienne (date mal lue)
-const pieceClose = j => j.statut === "a_rapprocher" && !j.aValider && !estNoteFrais(j) && (j.date || "") < debutAnomalies() && !((j.photoLe || "") >= debutAnomalies());
+/* Ticket saisi après le début du contrôle mais daté d'avant (04/12/2026) : un ticket du 28/11 lu « 13/01/2026 »,
+   sans date de photo, était close d'office et restait invisible. Un ticket (ou toute pièce du téléphone) se saisit
+   au fil de l'eau : une date antérieure au contrôle y est douteuse. Elle n'est jamais close, et l'anomalie la
+   signale (« date à vérifier »). Les factures saisies sur le PC ou déposées gardent la règle : on y range des
+   archives anciennes, réglées avant le contrôle. */
+const dateAvantControle = j => !!j.cree && j.cree.slice(0, 10) >= debutAnomalies() && (j.date || "") < debutAnomalies()
+  && (j.type === "ticket" || j.type === "facturette" || j.origine === "mobile");
+const pieceClose = j => j.statut === "a_rapprocher" && !j.aValider && !estNoteFrais(j) && (j.date || "") < debutAnomalies() && !((j.photoLe || "") >= debutAnomalies()) && !dateAvantControle(j);
 const pieceOuverte = j => j.statut === "a_rapprocher" && !pieceClose(j);
 function anomaliesRapprochement(){
   const comptes = vivants("comptes");
@@ -4080,6 +4087,7 @@ function anomaliesRapprochement(){
       if (!ailleurs && ticketNommeAmex(j) && jj.carte !== "AMEX") raison += " ; le ticket nomme American Express";
     }
     if (alerteDateLue(j.date, j.photoLe)) raison += " ; " + alerteDateLue(j.date, j.photoLe);
+    else if (dateAvantControle(j)) raison += " ; saisie le " + dateFr(j.cree.slice(0, 10)) + ", date lue antérieure au début du contrôle : date à vérifier";
     r.push({genre, j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), raison});
   }
   // Fournisseur non reconnu (pièces rapprochées ou non)
@@ -4112,7 +4120,9 @@ function anomaliesRapprochement(){
   }
   // Une pièce appariée à un débit n'est pas signalée une seconde fois de son côté
   const appariees = new Set(r.filter(a => a.piece).map(a => a.piece.id));
-  return r.filter(a => a.date >= debutAnomalies() && !(a.j && appariees.has(a.j.id) && a.genre !== "fournisseur non reconnu")).sort((a, b) => a.date < b.date ? 1 : -1);
+  // Pièce à date douteuse (antérieure au contrôle) : gardée, et rangée à sa date de saisie
+  const tri = a => a.j && a.date < debutAnomalies() ? a.j.cree.slice(0, 10) : a.date;
+  return r.filter(a => (a.date >= debutAnomalies() || (a.j && dateAvantControle(a.j))) && !(a.j && appariees.has(a.j.id) && a.genre !== "fournisseur non reconnu")).sort((a, b) => tri(a) < tri(b) ? 1 : -1);
 }
 /* Pièce encore ouverte qui paraît être celle d'un débit, à un écart de montant près : même fournisseur (fiche
    ou nom proche) et écart d'au plus 25 %, ou montant à 3 % près ; date à 3 jours près (facture : jusqu'à 30
@@ -12168,6 +12178,16 @@ async function autotest(){
       v("pièce antérieure au contrôle : close, hors en-cours ; note de frais et saisie à valider restent ouvertes",
         [pieceClose(jv), encoursSaisis().lignes.some(l => (l.justificatifs || []).includes?.(jv.id)) || JSON.stringify(encoursSaisis()).includes(jv.id), pieceOuverte(jn), pieceClose(Object.assign({}, jv, {aValider: true}))], [true, false, true, false]);
       supprimer("justificatifs", jv.id); supprimer("justificatifs", jn.id);
+      {
+        // Ticket du 28/11 lu « 13/01/2026 », sans date de photo (04/12/2026) : jamais close, signalé ; une facture d'archive reste close
+        const dc = debutAnomalies(), apres = ajouterJours(dc, 58) + "T10:00:00.000Z", avant = ajouterJours(dc, -261);
+        const jt = enregistrer("justificatifs", {type: "ticket", date: avant, cree: apres, montant: 23.45, carte: "X333", commercantNom: "Essai date douteuse", statut: "a_rapprocher", operations: []});
+        const ja = enregistrer("justificatifs", {type: "facture", date: avant, cree: apres, origine: "pc", montant: 23.45, commercantNom: "Essai archive", statut: "a_rapprocher", operations: []});
+        const an = anomaliesRapprochement().find(a => a.j && a.j.id === jt.id && a.genre !== "fournisseur non reconnu");
+        v("ticket saisi après le début du contrôle, daté d'avant : pas close, anomalie « date à vérifier » ; facture d'archive close",
+          [pieceClose(jt), !!an, /date à vérifier/.test(an?.raison || ""), pieceClose(ja), anomaliesRapprochement().some(a => a.j && a.j.id === ja.id)], [false, true, true, true, false]);
+        supprimer("justificatifs", jt.id); supprimer("justificatifs", ja.id);
+      }
       {
         // Export du compte : une ligne carte n'est écartée que si l'achat est déjà sur une carte LCL (à un jour près)
         const ox = enregistrer("operations", {compte: carte.id, date: "2027-02-05", montant: -10, libelle: "DEJA SUR CARTE"});

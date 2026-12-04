@@ -944,6 +944,16 @@ async function autotest(){
         [pieceClose(jv), encoursSaisis().lignes.some(l => (l.justificatifs || []).includes?.(jv.id)) || JSON.stringify(encoursSaisis()).includes(jv.id), pieceOuverte(jn), pieceClose(Object.assign({}, jv, {aValider: true}))], [true, false, true, false]);
       supprimer("justificatifs", jv.id); supprimer("justificatifs", jn.id);
       {
+        // Ticket du 28/11 lu « 13/01/2026 », sans date de photo (04/12/2026) : jamais close, signalé ; une facture d'archive reste close
+        const dc = debutAnomalies(), apres = ajouterJours(dc, 58) + "T10:00:00.000Z", avant = ajouterJours(dc, -261);
+        const jt = enregistrer("justificatifs", {type: "ticket", date: avant, cree: apres, montant: 23.45, carte: "X333", commercantNom: "Essai date douteuse", statut: "a_rapprocher", operations: []});
+        const ja = enregistrer("justificatifs", {type: "facture", date: avant, cree: apres, origine: "pc", montant: 23.45, commercantNom: "Essai archive", statut: "a_rapprocher", operations: []});
+        const an = anomaliesRapprochement().find(a => a.j && a.j.id === jt.id && a.genre !== "fournisseur non reconnu");
+        v("ticket saisi après le début du contrôle, daté d'avant : pas close, anomalie « date à vérifier » ; facture d'archive close",
+          [pieceClose(jt), !!an, /date à vérifier/.test(an?.raison || ""), pieceClose(ja), anomaliesRapprochement().some(a => a.j && a.j.id === ja.id)], [false, true, true, true, false]);
+        supprimer("justificatifs", jt.id); supprimer("justificatifs", ja.id);
+      }
+      {
         // Export du compte : une ligne carte n'est écartée que si l'achat est déjà sur une carte LCL (à un jour près)
         const ox = enregistrer("operations", {compte: carte.id, date: "2027-02-05", montant: -10, libelle: "DEJA SUR CARTE"});
         const lu = {genre: "compte", banque: "LCL", numero: "000099Z", periode: {debut: "2027-02-01", fin: "2027-02-28"}, soldeDebut: 0, soldeFin: -52.94,
