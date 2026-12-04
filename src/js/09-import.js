@@ -141,7 +141,16 @@ function preparerReleve(lu, compte){
     // sur une carte LCL ; sinon gardées sur le compte « sans titulaire ». Avant le 05/11/2026, elles étaient écartées dès
     // qu'un export par carte couvrait leur date : un export d'encours tiré avant que les paiements récents (téléphone)
     // n'y figurent faisait perdre ces achats.
-    const d = dedoublonnerCartesLcl(cartes);
+    // Règle ⌈n/2⌉ : des exports ont présenté chaque ligne carte en double. Mais des achats réellement identiques
+    // existent (le 04/12/2026 : plusieurs achats au même prix, le même jour, chez le même marchand, écartés à tort,
+    // le solde manquant de leur montant). Quand le solde de l'export tombe juste avec toutes les lignes et pas avec
+    // la règle, toutes sont gardées.
+    const factures = vivants("factures").filter(f => f.compteDebit === compte?.id && f.dateDebit > lu.periode.debut && f.dateDebit <= lu.periode.fin);
+    let d = dedoublonnerCartesLcl(cartes);
+    if (d.ecartees && !factures.length){
+      const juste = ls => Math.abs(versCentimes(lu.soldeFin) - versCentimes(lu.soldeDebut) - somme(lignes, l => versCentimes(l.montant)) - somme(ls, l => versCentimes(l.montant))) < 2;
+      if (juste(cartes) && !juste(d.gardees)){ d = {gardees: cartes, ecartees: 0}; res.identiquesGardees = true; }
+    }
     res.doublonsLcl = d.ecartees;
     const lcl = new Set(vivants("comptes").filter(c => c.type === "carte" && c.banque === "LCL").map(c => c.id));
     const reserve = new Map();
@@ -159,8 +168,8 @@ function preparerReleve(lu, compte){
       return true;
     }).map(l => Object.assign({}, l, {dateDebit: dDebit}));
     res.dateDebitCartes = dDebit;
-    const factures = vivants("factures").filter(f => f.compteDebit === compte?.id && f.dateDebit > lu.periode.debut && f.dateDebit <= lu.periode.fin);
     res.controles.push(controleSoldeExportLcl(lu, lignes, d.gardees, factures, dDebit));
+    if (res.identiquesGardees) res.controles[res.controles.length - 1].texte += " ; achats identiques tous gardés, le solde le confirme";
   }
   if (lu.genre === "carte" && lu.controle) res.controles.push(lu.controle);
   const cid = compte ? compte.id : "?";

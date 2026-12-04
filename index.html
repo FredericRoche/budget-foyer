@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-2tE2MknKfJQY+POi88hYZZ+IXo4ExXG4zyKpjRm1Ggc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-iCZ/JsKEtdm2k/ICrJST7ZbaPT+BjyxLPukzESKvGzY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-04.1749";
+const VERSION_APP = "2026-12-04.1800";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -2656,7 +2656,16 @@ function preparerReleve(lu, compte){
     // sur une carte LCL ; sinon gardées sur le compte « sans titulaire ». Avant le 05/11/2026, elles étaient écartées dès
     // qu'un export par carte couvrait leur date : un export d'encours tiré avant que les paiements récents (téléphone)
     // n'y figurent faisait perdre ces achats.
-    const d = dedoublonnerCartesLcl(cartes);
+    // Règle ⌈n/2⌉ : des exports ont présenté chaque ligne carte en double. Mais des achats réellement identiques
+    // existent (le 04/12/2026 : plusieurs achats au même prix, le même jour, chez le même marchand, écartés à tort,
+    // le solde manquant de leur montant). Quand le solde de l'export tombe juste avec toutes les lignes et pas avec
+    // la règle, toutes sont gardées.
+    const factures = vivants("factures").filter(f => f.compteDebit === compte?.id && f.dateDebit > lu.periode.debut && f.dateDebit <= lu.periode.fin);
+    let d = dedoublonnerCartesLcl(cartes);
+    if (d.ecartees && !factures.length){
+      const juste = ls => Math.abs(versCentimes(lu.soldeFin) - versCentimes(lu.soldeDebut) - somme(lignes, l => versCentimes(l.montant)) - somme(ls, l => versCentimes(l.montant))) < 2;
+      if (juste(cartes) && !juste(d.gardees)){ d = {gardees: cartes, ecartees: 0}; res.identiquesGardees = true; }
+    }
     res.doublonsLcl = d.ecartees;
     const lcl = new Set(vivants("comptes").filter(c => c.type === "carte" && c.banque === "LCL").map(c => c.id));
     const reserve = new Map();
@@ -2674,8 +2683,8 @@ function preparerReleve(lu, compte){
       return true;
     }).map(l => Object.assign({}, l, {dateDebit: dDebit}));
     res.dateDebitCartes = dDebit;
-    const factures = vivants("factures").filter(f => f.compteDebit === compte?.id && f.dateDebit > lu.periode.debut && f.dateDebit <= lu.periode.fin);
     res.controles.push(controleSoldeExportLcl(lu, lignes, d.gardees, factures, dDebit));
+    if (res.identiquesGardees) res.controles[res.controles.length - 1].texte += " ; achats identiques tous gardés, le solde le confirme";
   }
   if (lu.genre === "carte" && lu.controle) res.controles.push(lu.controle);
   const cid = compte ? compte.id : "?";
@@ -12118,6 +12127,10 @@ async function autotest(){
         const pr = preparerReleve(lu, cj);
         v("export du compte : achat déjà sur une carte écarté, achat absent gardé (sans titulaire)", [pr.ecartees.length, (pr.cartesSansTitulaire || []).map(l => l.libelle)], [1, ["MANQUANT CARTE"]]);
         v("export du compte : sans relevé CB importé, les lignes carte comptent comme débit des cartes (solde juste)", pr.controles.map(x => x.ok), [true]);
+        // Achats réellement identiques (même jour, montant, marchand) : gardés tous quand le solde le prouve
+        const id2 = Object.assign({}, lu, {soldeFin: -40, lignes: [1, 2, 3, 4].map(() => ({date: "2027-02-07", montant: -10, libelle: "ALBUM IDENTIQUE", type: "Carte"}))});
+        const pi = preparerReleve(id2, cj);
+        v("export du compte : achats identiques gardés tous quand le solde l'exige, règle ⌈n/2⌉ sinon", [pi.controles[0].ok, pi.doublonsLcl, preparerReleve(Object.assign({}, id2, {soldeFin: -20}), cj).doublonsLcl], [true, 0, 2]);
         v("export du compte : débit daté au dernier jour ouvré compris dans l'export, même s'il déborde sur le mois suivant", [dateDebitCartesExport({debut: "2026-10-25", fin: "2026-11-03"}), dateDebitCartesExport({debut: "2026-10-01", fin: "2026-10-29"})], ["2026-10-30", "2026-10-30"]);
         supprimer("operations", ox.id);
       }

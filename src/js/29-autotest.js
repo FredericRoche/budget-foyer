@@ -951,6 +951,10 @@ async function autotest(){
         const pr = preparerReleve(lu, cj);
         v("export du compte : achat déjà sur une carte écarté, achat absent gardé (sans titulaire)", [pr.ecartees.length, (pr.cartesSansTitulaire || []).map(l => l.libelle)], [1, ["MANQUANT CARTE"]]);
         v("export du compte : sans relevé CB importé, les lignes carte comptent comme débit des cartes (solde juste)", pr.controles.map(x => x.ok), [true]);
+        // Achats réellement identiques (même jour, montant, marchand) : gardés tous quand le solde le prouve
+        const id2 = Object.assign({}, lu, {soldeFin: -40, lignes: [1, 2, 3, 4].map(() => ({date: "2027-02-07", montant: -10, libelle: "ALBUM IDENTIQUE", type: "Carte"}))});
+        const pi = preparerReleve(id2, cj);
+        v("export du compte : achats identiques gardés tous quand le solde l'exige, règle ⌈n/2⌉ sinon", [pi.controles[0].ok, pi.doublonsLcl, preparerReleve(Object.assign({}, id2, {soldeFin: -20}), cj).doublonsLcl], [true, 0, 2]);
         v("export du compte : débit daté au dernier jour ouvré compris dans l'export, même s'il déborde sur le mois suivant", [dateDebitCartesExport({debut: "2026-10-25", fin: "2026-11-03"}), dateDebitCartesExport({debut: "2026-10-01", fin: "2026-10-29"})], ["2026-10-30", "2026-10-30"]);
         supprimer("operations", ox.id);
       }
