@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-iCZ/JsKEtdm2k/ICrJST7ZbaPT+BjyxLPukzESKvGzY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-5a+G1CVIgCgP0QRj+mvK2zCA/HHEeYH4yu+PtG4gc2M=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-04.1800";
+const VERSION_APP = "2026-12-04.1806";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -3855,7 +3855,13 @@ function candidats(js){
   if (!j.carte && j.carte4) j.carte = carteDesChiffres(j.carte4);
   // Facture marquée payée : on cherche le débit autour de la date du paiement (−2 / +10 jours), pas de la facture
   const ref = j.datePaiement || j.date;
-  const [avant, apres] = j.datePaiement ? [2, 10] : js.parDatePhoto ? [7, 3] : fenetre(j);
+  let [avant, apres] = j.datePaiement ? [2, 10] : js.parDatePhoto ? [7, 3] : fenetre(j);
+  // Ticket daté du jour de sa photo (date non lue, ou prise du jour) mais photographié quelques jours après l'achat
+  // (constat du 04/12/2026 : tickets du 01/12 photographiés le 04/12, débits restés « sans pièce ») : l'achat est
+  // cherché jusqu'à 7 jours avant. Au-delà de la fenêtre ordinaire, jamais sûr : proposé à confirmer.
+  const avantOrdinaire = avant;
+  const dateDeLaPhoto = !j.datePaiement && !js.parDatePhoto && !estNoteFrais(j) && j.type !== "facture" && j.type !== "devis" && j.photoLe && j.date === String(j.photoLe).slice(0, 10);
+  if (dateDeLaPhoto) avant = Math.max(avant, 7);
   const nomJ = js.map(x => [x.commercantNom, x.raisonSociale].filter(Boolean).join(" ")).join(" ");
   const credit = estNoteFrais(j);   // remboursement attendu : on cherche un crédit
   const r = [];
@@ -3875,6 +3881,7 @@ function candidats(js){
     let score = 100 - 6 * Math.abs(dj) - (dj < 0 ? 4 : 0) + Math.round(25 * sim) - 15;
     if (correspondCarte4(j, compte)) score += 15;
     if (dejaTypes.length) score += 5;     // l'autre pièce du même achat est déjà là
+    if (dateDeLaPhoto && dj < -avantOrdinaire){ r.push({op, score: Math.max(0, Math.min(55, score)), ecart: dj, sim, avantPhoto: true}); continue; }
     r.push({op, score: Math.max(0, Math.min(100, score)), ecart: dj, sim});
   }
   // Date mal lue sur un ticket photographié (constat du 30/11/2026 : erreurs fréquentes de lecture sur le téléphone,
@@ -3906,6 +3913,9 @@ function lier(js, op, auto){
   // Date lue fausse (photo prise près du débit, date lue loin des deux) : la pièce prend la date de l'opération
   for (const j of js) if (j.photoLe && alerteDateLue(j.date, j.photoLe) && Math.abs(ecartJours(j.photoLe, op.date)) <= 7 && Math.abs(ecartJours(j.date, op.date)) > 7)
     Object.assign(j, {dateLue: j.date, date: op.date});
+  // Ticket daté du jour de sa photo, rapproché d'un achat antérieur de quelques jours : il prend la date de l'achat
+  for (const j of js) if (j.photoLe && j.date === String(j.photoLe).slice(0, 10) && op.date < j.date && ecartJours(j.date, op.date) >= -7 && j.type !== "facture" && j.type !== "devis" && !estNoteFrais(j))
+    Object.assign(j, {dateLue: j.dateLue || j.date, date: op.date});
   op.justificatifs = [...new Set([...(op.justificatifs || []), ...js.map(j => j.id)])];
   const j0 = js[0];
   // Ventilation préparée sur la pièce à la reprise du ticket (12b) : reportée sur l'opération, si elle n'en a pas et
@@ -8544,7 +8554,7 @@ function ecranRapprochement(j, etat, attente){
     }
     liste.forEach((x, i) => {
       cand.appendChild(h("div", {class: "candidat" + (i === 0 && !propositionsGroupe.length ? " meilleur" : "")}, h("div", null, libelleCompte(x.op.compte) + " · " + dateCourte(x.op.date) + " · " + x.op.libelle, h("br"),
-        h("span", {class: "petit"}, euros(x.op.montant) + (x.parDatePhoto ? " · trouvé par la date de la photo (date lue " + dateFr(x.dateLue) + ", sans doute mal lue : corrigée au rapprochement)" : " · écart de date " + (x.ecart > 0 ? "+" : "") + x.ecart + " j") + (x.sim > 0.4 ? " · nom proche" : ""))),
+        h("span", {class: "petit"}, euros(x.op.montant) + (x.avantPhoto ? " · achat du " + dateFr(x.op.date) + ", " + (-x.ecart) + " j avant la photo (le ticket prendra cette date)" : x.parDatePhoto ?" · trouvé par la date de la photo (date lue " + dateFr(x.dateLue) + ", sans doute mal lue : corrigée au rapprochement)" : " · écart de date " + (x.ecart > 0 ? "+" : "") + x.ecart + " j") + (x.sim > 0.4 ? " · nom proche" : ""))),
         h("div", {style: {textAlign: "right"}}, h("div", {class: "score"}, x.score + " %"), h("button", {class: "mini" + (i === 0 ? " primaire" : ""), onclick: () => { if (enregistrerSaisie() === false) return; lier(groupe, x.op, false); rafraichirEcran(); }}, "Rapprocher"))));
     });
     const nf = estNoteFrais(jv);
@@ -12712,7 +12722,16 @@ async function autotest(){
         lier([jp], od, false);
         v("ticket à date mal lue : trouvé par la photo, non sûr, pas close, date corrigée au rapprochement",
           [c.length, c[0]?.op.id === od.id, c[0]?.parDatePhoto, c[0]?.score <= 55, close, obtenir("justificatifs", jp.id).date, obtenir("justificatifs", jp.id).dateLue], [1, true, true, true, false, "2045-11-25", "2045-02-05"]);
-        delier(obtenir("justificatifs", jp.id)); supprimer("justificatifs", jp.id); supprimer("operations", od.id); supprimer("comptes", ca.id);
+        delier(obtenir("justificatifs", jp.id)); supprimer("justificatifs", jp.id); supprimer("operations", od.id);
+        // Ticket daté du jour de sa photo, achat débité trois jours plus tôt (04/12/2026) : proposé, non sûr ; date de l'achat au rapprochement
+        const o3 = enregistrer("operations", {compte: ca.id, date: "2045-12-01", montant: -27.6, libelle: "TRAITEUR ESSAI", statut: "propose", justificatifs: []});
+        const j3 = enregistrer("justificatifs", {type: "ticket", date: "2045-12-04", photoLe: "2045-12-04", montant: 27.6, carte: "XP9", commercantNom: "Traiteur essai", statut: "a_rapprocher", operations: []});
+        const j4 = Object.assign({}, j3, {photoLe: ""});
+        const c3 = candidats([j3]);
+        lier([j3], o3, false);
+        v("ticket daté du jour de sa photo : achat 3 j avant trouvé, non sûr ; la pièce prend la date de l'achat ; sans photo, fenêtre ordinaire",
+          [c3.length, c3[0]?.avantPhoto, c3[0]?.score <= 55, obtenir("justificatifs", j3.id).date, obtenir("justificatifs", j3.id).dateLue, candidats([j4]).length], [1, true, true, "2045-12-01", "2045-12-04", 0]);
+        delier(obtenir("justificatifs", j3.id)); supprimer("justificatifs", j3.id); supprimer("operations", o3.id); supprimer("comptes", ca.id);
       }
       {
         // Téléphone (30/11/2026) : date lue à plus de trois jours de la photo remplacée d'office par celle de la photo

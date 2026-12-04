@@ -56,7 +56,13 @@ function candidats(js){
   if (!j.carte && j.carte4) j.carte = carteDesChiffres(j.carte4);
   // Facture marquée payée : on cherche le débit autour de la date du paiement (−2 / +10 jours), pas de la facture
   const ref = j.datePaiement || j.date;
-  const [avant, apres] = j.datePaiement ? [2, 10] : js.parDatePhoto ? [7, 3] : fenetre(j);
+  let [avant, apres] = j.datePaiement ? [2, 10] : js.parDatePhoto ? [7, 3] : fenetre(j);
+  // Ticket daté du jour de sa photo (date non lue, ou prise du jour) mais photographié quelques jours après l'achat
+  // (constat du 04/12/2026 : tickets du 01/12 photographiés le 04/12, débits restés « sans pièce ») : l'achat est
+  // cherché jusqu'à 7 jours avant. Au-delà de la fenêtre ordinaire, jamais sûr : proposé à confirmer.
+  const avantOrdinaire = avant;
+  const dateDeLaPhoto = !j.datePaiement && !js.parDatePhoto && !estNoteFrais(j) && j.type !== "facture" && j.type !== "devis" && j.photoLe && j.date === String(j.photoLe).slice(0, 10);
+  if (dateDeLaPhoto) avant = Math.max(avant, 7);
   const nomJ = js.map(x => [x.commercantNom, x.raisonSociale].filter(Boolean).join(" ")).join(" ");
   const credit = estNoteFrais(j);   // remboursement attendu : on cherche un crédit
   const r = [];
@@ -76,6 +82,7 @@ function candidats(js){
     let score = 100 - 6 * Math.abs(dj) - (dj < 0 ? 4 : 0) + Math.round(25 * sim) - 15;
     if (correspondCarte4(j, compte)) score += 15;
     if (dejaTypes.length) score += 5;     // l'autre pièce du même achat est déjà là
+    if (dateDeLaPhoto && dj < -avantOrdinaire){ r.push({op, score: Math.max(0, Math.min(55, score)), ecart: dj, sim, avantPhoto: true}); continue; }
     r.push({op, score: Math.max(0, Math.min(100, score)), ecart: dj, sim});
   }
   // Date mal lue sur un ticket photographié (constat du 30/11/2026 : erreurs fréquentes de lecture sur le téléphone,
@@ -107,6 +114,9 @@ function lier(js, op, auto){
   // Date lue fausse (photo prise près du débit, date lue loin des deux) : la pièce prend la date de l'opération
   for (const j of js) if (j.photoLe && alerteDateLue(j.date, j.photoLe) && Math.abs(ecartJours(j.photoLe, op.date)) <= 7 && Math.abs(ecartJours(j.date, op.date)) > 7)
     Object.assign(j, {dateLue: j.date, date: op.date});
+  // Ticket daté du jour de sa photo, rapproché d'un achat antérieur de quelques jours : il prend la date de l'achat
+  for (const j of js) if (j.photoLe && j.date === String(j.photoLe).slice(0, 10) && op.date < j.date && ecartJours(j.date, op.date) >= -7 && j.type !== "facture" && j.type !== "devis" && !estNoteFrais(j))
+    Object.assign(j, {dateLue: j.dateLue || j.date, date: op.date});
   op.justificatifs = [...new Set([...(op.justificatifs || []), ...js.map(j => j.id)])];
   const j0 = js[0];
   // Ventilation préparée sur la pièce à la reprise du ticket (12b) : reportée sur l'opération, si elle n'en a pas et
