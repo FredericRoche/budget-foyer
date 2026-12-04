@@ -771,6 +771,10 @@ async function autotest(){
           const an = aujourdhui().slice(0, 4), j = aujourdhui().slice(8, 10), m = aujourdhui().slice(5, 7);
           const fe = extraireTicket("Facture\nn° Date\n2 6 – 11 – 10 3 " + (+j) + " / " + m[0] + " " + m[1] + " /" + an.slice(0, 3) + " " + an[3] + "\nMontant à régler TTC 2 880 €");
           v("facture : date émiettée par le PDF lue en entier, numéro sans la date collée", [fe.date, fe.numero], [aujourdhui(), "2611103"]);
+          // Dates fixes : le cas ci-dessus suit le jour d'exécution et n'échouait que du 1er au 9 du mois (constaté le 04/12/2026)
+          const emiettee = jour => extraireTicket("Facture\nn° Date\n2 6 – 11 – 10 3 " + jour + " / 1 1 /202 6\nMontant à régler TTC 2 880 €");
+          v("facture : date émiettée, jour d'un ou de deux chiffres collé au numéro", [emiettee("4").date, emiettee("4").numero, emiettee("11").date, emiettee("11").numero],
+            ["2026-11-04", "2611103", "2026-11-11", "2611103"]);
           const jd = enregistrer("justificatifs", {type: "facture", date: "2031-04-02", montant: 2880, commercant: "cm-essai-doublon", numero: "2611103", statut: "a_rapprocher", operations: []});
           v("doublon : même fournisseur, montant et jour signalés quand le numéro manque d'un côté", [justificatifDejaLa({montant: 2880, date: "2031-04-02", commercant: "cm-essai-doublon"})?.id, justificatifDejaLa({montant: 2880, date: "2031-04-02", commercant: "cm-essai-doublon", numero: "999"})], [jd.id, null]);
           supprimer("justificatifs", jd.id);

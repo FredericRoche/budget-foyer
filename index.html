@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-fzWNbaj3grJ/SAYdLth/yh6ee7H6pgisjsEtvEluT9Q=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-2tE2MknKfJQY+POi88hYZZ+IXo4ExXG4zyKpjRm1Ggc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-04.1746";
+const VERSION_APP = "2026-12-04.1749";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4947,7 +4947,13 @@ function extraireTicket(texte){
   }
   // Date émiettée par le PDF (« 10 3 11 / 1 1 /202 6 ») : relue sur la ligne sans espaces, année en quatre chiffres
   if (!dates.length) for (const l of lignes){
-    for (const m of l.replace(/\s+/g, "").matchAll(/(\d{1,2})\/(\d{1,2})\/(20\d{2})(?!\d)/g)){ const d = lireDate(m[0]); if (d) dates.push(d); }
+    // Jour d'un seul chiffre (« 10 3 4 / 1 2 /202 6 ») : une fois les espaces ôtés, le dernier chiffre du numéro s'y colle
+    // (« 34/12/2026 ») ; la date impossible est relue sur un chiffre. Limite : un numéro finissant par 1, 2 ou 3 devant
+    // un jour de 0 à 9 donne une date possible (« 31/12 » pour le 1er) et n'est pas détecté.
+    for (const m of l.replace(/\s+/g, "").matchAll(/(\d{1,2})\/(\d{1,2})\/(20\d{2})(?!\d)/g)){
+      const d = lireDate(m[0]) || (m[1].length === 2 ? lireDate(m[0].slice(1)) : null);
+      if (d) dates.push(d);
+    }
   }
   const auj = aujourdhui();
   // Date sans année (« LE 17/10 ») : propre aux tickets et facturettes ; une facture porte toujours son année
@@ -11932,6 +11938,10 @@ async function autotest(){
           const an = aujourdhui().slice(0, 4), j = aujourdhui().slice(8, 10), m = aujourdhui().slice(5, 7);
           const fe = extraireTicket("Facture\nn° Date\n2 6 – 11 – 10 3 " + (+j) + " / " + m[0] + " " + m[1] + " /" + an.slice(0, 3) + " " + an[3] + "\nMontant à régler TTC 2 880 €");
           v("facture : date émiettée par le PDF lue en entier, numéro sans la date collée", [fe.date, fe.numero], [aujourdhui(), "2611103"]);
+          // Dates fixes : le cas ci-dessus suit le jour d'exécution et n'échouait que du 1er au 9 du mois (constaté le 04/12/2026)
+          const emiettee = jour => extraireTicket("Facture\nn° Date\n2 6 – 11 – 10 3 " + jour + " / 1 1 /202 6\nMontant à régler TTC 2 880 €");
+          v("facture : date émiettée, jour d'un ou de deux chiffres collé au numéro", [emiettee("4").date, emiettee("4").numero, emiettee("11").date, emiettee("11").numero],
+            ["2026-11-04", "2611103", "2026-11-11", "2611103"]);
           const jd = enregistrer("justificatifs", {type: "facture", date: "2031-04-02", montant: 2880, commercant: "cm-essai-doublon", numero: "2611103", statut: "a_rapprocher", operations: []});
           v("doublon : même fournisseur, montant et jour signalés quand le numéro manque d'un côté", [justificatifDejaLa({montant: 2880, date: "2031-04-02", commercant: "cm-essai-doublon"})?.id, justificatifDejaLa({montant: 2880, date: "2031-04-02", commercant: "cm-essai-doublon", numero: "999"})], [jd.id, null]);
           supprimer("justificatifs", jd.id);

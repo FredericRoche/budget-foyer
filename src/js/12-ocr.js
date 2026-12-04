@@ -252,7 +252,13 @@ function extraireTicket(texte){
   }
   // Date émiettée par le PDF (« 10 3 11 / 1 1 /202 6 ») : relue sur la ligne sans espaces, année en quatre chiffres
   if (!dates.length) for (const l of lignes){
-    for (const m of l.replace(/\s+/g, "").matchAll(/(\d{1,2})\/(\d{1,2})\/(20\d{2})(?!\d)/g)){ const d = lireDate(m[0]); if (d) dates.push(d); }
+    // Jour d'un seul chiffre (« 10 3 4 / 1 2 /202 6 ») : une fois les espaces ôtés, le dernier chiffre du numéro s'y colle
+    // (« 34/12/2026 ») ; la date impossible est relue sur un chiffre. Limite : un numéro finissant par 1, 2 ou 3 devant
+    // un jour de 0 à 9 donne une date possible (« 31/12 » pour le 1er) et n'est pas détecté.
+    for (const m of l.replace(/\s+/g, "").matchAll(/(\d{1,2})\/(\d{1,2})\/(20\d{2})(?!\d)/g)){
+      const d = lireDate(m[0]) || (m[1].length === 2 ? lireDate(m[0].slice(1)) : null);
+      if (d) dates.push(d);
+    }
   }
   const auj = aujourdhui();
   // Date sans année (« LE 17/10 ») : propre aux tickets et facturettes ; une facture porte toujours son année
