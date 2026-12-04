@@ -236,41 +236,73 @@ function extraireTicket(texte){
     }
   }
 
-  /* Date et heure */
-  const dates = [], datesHeure = [];
+  /* Date et heure
+     Constats sur les tickets réels (analyse du 04/12/2026, 194 pièces : 50 dates non lues, 14 fausses) :
+     - l'année est souvent mal lue alors que le jour et le mois sont justes (« 28-11-2076 », « 03/11/2006 »,
+       « 19/11/76 ») : la date, hors de la fenêtre plausible, était jetée. Elle est reprise avec l'année plausible
+       la plus proche, en second choix (jamais devant une date lue entière) ;
+     - l'année « espacée » des PDF (« 202 6 ») avalait l'heure qui suit une année à deux chiffres
+       (« 05/11/26 11:01 » lu en 2611) : elle doit désormais commencer par 20 ;
+     - les dates de validité (« points à utiliser avant le … », « expiration ») ne sont prises qu'à défaut d'autre ;
+     - formats ajoutés : ISO (« 2026-11-27 14:12:46 »), séparateur perdu (« 01 12-2026 », « 1711/2086 »),
+       année tronquée (« LE 28/11/2 ») traitée comme une date sans année. Une date d'échéance reste une date
+       ordinaire (« Avis d'échéance du … » est la date de la pièce). */
+  const auj = aujourdhui();
+  const plausible = d => d <= ajouterJours(auj, 1) && d >= ajouterJours(auj, -400);
+  // Année mal lue : même jour et même mois, dans l'année plausible la plus proche
+  const anneeProche = d => {
+    let c = auj.slice(0, 4) + d.slice(4);
+    if (c > ajouterJours(auj, 1)) c = (+auj.slice(0, 4) - 1) + d.slice(4);
+    return lireDate(c.slice(8, 10) + "/" + c.slice(5, 7) + "/" + c.slice(0, 4)) === c && plausible(c) ? c : null;
+  };
+  const dates = [], datesHeure = [], secondaires = [], corrigees = [], corrigeesHeure = [];
   for (const l of lignes){
-    const n0 = dates.length;
+    const n0 = dates.length, c0 = corrigees.length;
+    const validite = /AVANT LE|EXPIR|VALABLE|JUSQU|A UTILISER|VALIDITE/.test(norm(l).toUpperCase());
+    const trouvees = [];
     // (les PDF découpent parfois la date : « 12 / 10 /202 6 »)
-    for (const m of l.matchAll(/\b(\d{1,2}) ?[\/.\-] ?(\d{1,2}) ?[\/.\-] ?(\d ?\d ?\d ?\d|\d{2})(?!\d)/g)){ const d = lireDate(m[0].replace(/ /g, "")); if (d) dates.push(d); }
+    for (const m of l.matchAll(/\b(\d{1,2}) ?[\/.\-] ?(\d{1,2}) ?[\/.\-] ?(2 ?0 ?\d ?\d|\d{2})(?!\d)/g)){ const d = lireDate(m[0].replace(/ /g, "")); if (d) trouvees.push(d); }
+    for (const m of l.matchAll(/\b(20\d{2})-(\d{2})-(\d{2})\b/g)){ const d = lireDate(m[3] + "/" + m[2] + "/" + m[1]); if (d) trouvees.push(d); }
+    if (!trouvees.length) for (const m of l.matchAll(/(?<![\d\/.,\-] ?)\b(\d{1,2}) (\d{1,2}) ?[\/.\-] ?(20\d{2})\b|\b(\d{2})(\d{2})\/(20\d{2})\b/g)){
+      const d = lireDate((m[1] || m[4]) + "/" + (m[2] || m[5]) + "/" + (m[3] || m[6])); if (d) trouvees.push(d);
+    }
     for (const m of norm(l).matchAll(/\b(\d{1,2}) (janv|fevr|mars|avr|mai|juin|juil|aout|sept|oct|nov|dec)[a-z]*\.? (\d{4})\b/g)){
       const mois = ["janv", "fevr", "mars", "avr", "mai", "juin", "juil", "aout", "sept", "oct", "nov", "dec"].indexOf(m[2]) + 1;
-      dates.push(`${m[3]}-${pad2(mois)}-${pad2(m[1])}`);
+      trouvees.push(`${m[3]}-${pad2(mois)}-${pad2(m[1])}`);
+    }
+    for (const d of trouvees){
+      if (validite) secondaires.push(d);
+      else if (plausible(d)) dates.push(d);
+      else if (anneeProche(d)) corrigees.push(anneeProche(d));
     }
     const h = l.match(/\b([01]?\d|2[0-3])[:hH]([0-5]\d)(?:[:]([0-5]\d))?\b/); if (h && !res.heure) res.heure = pad2(h[1]) + ":" + h[2];
     // Date imprimée avec l'heure (« 18:00:16 7/11/2026 ») : c'est celle de l'achat ; elle passe avant toute autre suite de chiffres
     if (h && dates.length > n0){ datesHeure.push(...dates.slice(n0)); res.heure = pad2(h[1]) + ":" + h[2]; }
+    if (h && corrigees.length > c0) corrigeesHeure.push(...corrigees.slice(c0));
   }
   // Date émiettée par le PDF (« 10 3 11 / 1 1 /202 6 ») : relue sur la ligne sans espaces, année en quatre chiffres
-  if (!dates.length) for (const l of lignes){
+  if (!dates.length && !corrigees.length) for (const l of lignes){
     // Jour d'un seul chiffre (« 10 3 4 / 1 2 /202 6 ») : une fois les espaces ôtés, le dernier chiffre du numéro s'y colle
     // (« 34/12/2026 ») ; la date impossible est relue sur un chiffre. Limite : un numéro finissant par 1, 2 ou 3 devant
     // un jour de 0 à 9 donne une date possible (« 31/12 » pour le 1er) et n'est pas détecté.
     for (const m of l.replace(/\s+/g, "").matchAll(/(\d{1,2})\/(\d{1,2})\/(20\d{2})(?!\d)/g)){
       const d = lireDate(m[0]) || (m[1].length === 2 ? lireDate(m[0].slice(1)) : null);
-      if (d) dates.push(d);
+      if (d && plausible(d)) dates.push(d);
     }
   }
-  const auj = aujourdhui();
-  // Date sans année (« LE 17/10 ») : propre aux tickets et facturettes ; une facture porte toujours son année
-  if (!dates.length && !["facture", "engagement"].includes(res.type)) for (const l of lignes){
-    const m = l.match(/(?<![\d\/.])(\d{1,2}) ?[\/.] ?(\d{1,2})(?![\d\/.]| ?[\/.] ?\d)/);
+  // Date sans année (« LE 17/10 »), ou année tronquée (« LE 28/11/2 ») : propre aux tickets et facturettes ; une facture porte toujours son année
+  // Seulement avec une barre oblique, sur une ligne qui a l'air d'une date (« LE », « DATE », une heure, sur elle ou la suivante) : les prix
+  // (« 3.05 € », « 1.05 € ») et les débris de lecture (« 8/9 », « 2/8B… ») donnaient des dates fausses (analyse du 04/12/2026)
+  if (!dates.length && !corrigees.length && !["facture", "engagement"].includes(res.type)) for (const [k, l] of lignes.entries()){
+    if (![l, lignes[k + 1] || ""].some(x => /\bLE\b|DATE|\b([01]?\d|2[0-3])[:hH][0-5]\d\b/i.test(x))) continue;
+    const m = l.match(/(?<![\d\/.])(\d{1,2}) ?\/ ?(\d{1,2})(?![\d\/.]| ?[\/.] ?\d)/) || l.match(/(?<![\d\/.])(\d{1,2})\/(\d{1,2})\/\d?(?![\d\/.])/);
     if (!m || +m[1] < 1 || +m[1] > 31 || +m[2] < 1 || +m[2] > 12) continue;
     let d = auj.slice(0, 4) + "-" + pad2(+m[2]) + "-" + pad2(+m[1]);
     if (d > ajouterJours(auj, 1)) d = (+auj.slice(0, 4) - 1) + "-" + pad2(+m[2]) + "-" + pad2(+m[1]);
     if (lireDate(d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4))){ dates.push(d); break; }
   }
-  const plausibles = [...datesHeure, ...dates].filter(d => d <= ajouterJours(auj, 1) && d >= ajouterJours(auj, -400));
-  if (plausibles.length){ res.date = plausibles[0]; res.confiance.date = "sûr"; }
+  const choix = [...datesHeure, ...dates, ...corrigeesHeure, ...corrigees, ...secondaires.filter(plausible)];
+  if (choix.length){ res.date = choix[0]; res.confiance.date = datesHeure.length || dates.length ? "sûr" : "à vérifier"; }
 
   /* Numéro de facture : « Facture n° X », « N°D26-011 », ou le n° posé sur la ligne suivante (les dates en sont retirées) */
   res.numero = numeroFacture(lignes, res.date);

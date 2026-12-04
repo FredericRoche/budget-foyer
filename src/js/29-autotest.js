@@ -161,6 +161,17 @@ async function autotest(){
       const tk = extraireTicket("Jean Dupont, architecte essai\nFacture\nn° Date\n2 6 – 0 7 – 10 2 12 / 10 /202 6\nMontant à régler TTC\n980 €");
       v("facture : date fragmentée et fournisseur nommé dans le texte", [tk.date, commercantPourTicket(tk)?.id === fp.id], ["2026-10-12", true]);
       {
+        // Dates mal lues sur les tickets photographiés (analyse du 04/12/2026) : année fausse, heure collée à l'année
+        // courte, ISO, séparateur perdu, année tronquée, date de validité, prix pris pour une date
+        const d = ajouterJours(aujourdhui(), -3), jj = d.slice(8, 10), mm = d.slice(5, 7), aa = d.slice(0, 4);
+        const autre = ajouterJours(aujourdhui(), -40), lu = t => extraireTicket("ESSAI\nTOTAL 12,30\n" + t).date;
+        v("tickets : dates mal lues reprises ; validité et prix écartés",
+          [lu("LE " + jj + "/" + mm + "/2076 A 10:22:38"), lu("Date : " + jj + "/" + mm + "/" + aa.slice(2) + " 11:01"), lu("Date: " + d + " 14:12:46"),
+           lu("Heure: " + jj + " " + mm + "-" + aa + " 153239"), lu("LE " + jj + "/" + mm + "/2 _ A 10:51"),
+           lu("Points à utiliser avant le " + dateFr(autre) + "\nLe " + jj + "/" + mm + "/2006 à 09 20-04"), lu("T1 3.05 Eur\nREMISE 1.05")],
+          [d, d, d, d, d, d, null]);
+      }
+      {
         // Titre du document et qualité de l'émetteur écartés ; le site donne le nom à défaut
         const rel = extraireTicket(["RELEVES INDIVIDUELS PAR REPARTITION", "Administrateur de Biens", "1 rue Essai", "SAS au capital de 1 000 €", "www.gerance-essai.com", "Total : 100,00"].join("\n"));
         const avis = extraireTicket(["AVIS D'ECHEANCE", "Cabinet Essai Gestion", "Total : 100,00"].join("\n"));
