@@ -91,6 +91,29 @@ function compteDuFichier(lu){
   return null;
 }
 
+/* Écart du contrôle de solde d'un export LCL : dire la cause au lieu de la poser en question. Le cas courant est le
+   débit différé des cartes, présent dans l'export (lignes « Carte ») avant que les factures CB du mois soient importées :
+   l'écart est alors exactement le total de ces lignes (constaté le 04/12/2026 sur l'export de fin novembre). */
+function texteEcartCartes(ecart, cartes, factures, periode){
+  const totalCartes = somme(cartes, l => versCentimes(l.montant));
+  const debits = [];
+  for (let m = debutDeMois(periode.debut); m <= periode.fin; m = ajouterMois(m, 1)){
+    const j = dernierJourOuvre(m);
+    if (j > periode.debut && j <= periode.fin) debits.push(j);
+  }
+  const quand = debits.length === 1 ? " prélevés le " + dateCourte(debits[0]) : debits.length ? " prélevés en fin de mois" : "";
+  const mois = debits.length === 1 ? " de " + MOIS_LONG[+debits[0].slice(5, 7) - 1] : "";
+  const dates = cartes.map(l => l.date).sort();
+  const etendue = dates.length ? " (" + dateCourte(dates[0]) + " – " + dateCourte(dates[dates.length - 1]) + ")" : "";
+  if (cartes.length && !factures.length && Math.abs(ecart - totalCartes) < 2)
+    return cartes.length + (cartes.length > 1 ? " achats carte" : " achat carte") + etendue + (cartes.length > 1 ? quand : quand.replace("prélevés", "prélevé")) + ", total " + euros(totalCartes / 100)
+      + " : factures CB" + mois + " pas encore importées. Le solde tombera juste une fois importées.";
+  if (!cartes.length && !factures.length) return "écart de " + euros(ecart / 100) + " sur le solde, sans ligne carte dans l'export : opération manquante ou solde mal lu ?";
+  return "écart de " + euros(ecart / 100) + " sur le solde. Lignes carte de l'export : " + euros(totalCartes / 100)
+    + (factures.length ? " ; factures CB importées : " + euros(-somme(factures, f => versCentimes(f.montant)) / 100) + " → facture manquante ou incomplète ?"
+      : " → facture CB à importer, ou opération manquante ?");
+}
+
 /* ---------- Relevés (compte courant ou carte) ---------- */
 function preparerReleve(lu, compte){
   const idx = indexEmpreintes();
@@ -127,7 +150,7 @@ function preparerReleve(lu, compte){
     const ecart = versCentimes(lu.soldeFin) - calc;
     res.controles.push({ok: Math.abs(ecart) < 2, texte: Math.abs(ecart) < 2
       ? "solde " + euros(lu.soldeFin) + " (hors lignes carte, factures de cartes incluses)"
-      : "écart de " + euros(ecart / 100) + " sur le solde : facture de cartes à importer ?"});
+      : texteEcartCartes(ecart, d.gardees, factures, lu.periode)});
   }
   if (lu.genre === "carte" && lu.controle) res.controles.push(lu.controle);
   const cid = compte ? compte.id : "?";
