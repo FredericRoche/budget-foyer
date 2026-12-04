@@ -91,27 +91,42 @@ function compteDuFichier(lu){
   return null;
 }
 
-/* Écart du contrôle de solde d'un export LCL : dire la cause au lieu de la poser en question. Le cas courant est le
-   débit différé des cartes, présent dans l'export (lignes « Carte ») avant que les factures CB du mois soient importées :
-   l'écart est alors exactement le total de ces lignes (constaté le 04/12/2026 sur l'export de fin novembre). */
-function texteEcartCartes(ecart, cartes, factures, periode){
-  const totalCartes = somme(cartes, l => versCentimes(l.montant));
-  const debits = [];
+/* Débit différé des cartes LCL dans l'export du compte. LCL n'y met pas la ligne globale « RELEVE CB AU … » que montrent
+   l'application et le relevé PDF : il la remplace par le détail des achats prélevés (lignes « Carte », à leur date
+   d'achat), insérés à la date du débit. Constaté le 04/12/2026 sur un export du 25/11 au 03/12 : achats du 31/10 au
+   26/11 entre deux opérations du 30/11, dont le total faisait exactement l'écart de solde.
+   Date du débit : dernier jour ouvré d'un mois compris dans la période de l'export (le dernier, s'il y en a deux) et
+   déjà passé. Avant le 04/12/2026, seul le mois de la fin de l'export était regardé : un export qui débordait sur le
+   mois suivant ne datait pas le débit, et les achats restaient « non débités » sur les cartes. */
+function dateDebitCartesExport(periode){
+  let r = null;
   for (let m = debutDeMois(periode.debut); m <= periode.fin; m = ajouterMois(m, 1)){
     const j = dernierJourOuvre(m);
-    if (j > periode.debut && j <= periode.fin) debits.push(j);
+    if (j >= periode.debut && j <= periode.fin && j <= aujourdhui()) r = j;
   }
-  const quand = debits.length === 1 ? " prélevés le " + dateCourte(debits[0]) : debits.length ? " prélevés en fin de mois" : "";
-  const mois = debits.length === 1 ? " de " + MOIS_LONG[+debits[0].slice(5, 7) - 1] : "";
+  if (r) return r;
+  const j = dernierJourOuvre(periode.fin);   // export arrêté juste avant le débit (fin de mois un week-end)
+  return j <= aujourdhui() ? j : null;
+}
+
+/* Contrôle du solde d'un export LCL : solde initial + opérations hors carte + débit des cartes = solde final.
+   Le débit des cartes est le montant des factures CB (« RELEVE CB AU … ») importées pour la période ; à défaut, le
+   total des lignes carte de l'export, qui en sont le détail. */
+function controleSoldeExportLcl(lu, horsCartes, cartes, factures, dDebit){
+  const totalCartes = somme(cartes, l => versCentimes(l.montant));
+  const debit = factures.length ? -somme(factures, f => versCentimes(f.montant)) : totalCartes;
+  const ecart = versCentimes(lu.soldeFin) - (versCentimes(lu.soldeDebut) + somme(horsCartes, l => versCentimes(l.montant)) + debit);
   const dates = cartes.map(l => l.date).sort();
-  const etendue = dates.length ? " (" + dateCourte(dates[0]) + " – " + dateCourte(dates[dates.length - 1]) + ")" : "";
-  if (cartes.length && !factures.length && Math.abs(ecart - totalCartes) < 2)
-    return cartes.length + (cartes.length > 1 ? " achats carte" : " achat carte") + etendue + (cartes.length > 1 ? quand : quand.replace("prélevés", "prélevé")) + ", total " + euros(totalCartes / 100)
-      + " : factures CB" + mois + " pas encore importées. Le solde tombera juste une fois importées.";
-  if (!cartes.length && !factures.length) return "écart de " + euros(ecart / 100) + " sur le solde, sans ligne carte dans l'export : opération manquante ou solde mal lu ?";
-  return "écart de " + euros(ecart / 100) + " sur le solde. Lignes carte de l'export : " + euros(totalCartes / 100)
-    + (factures.length ? " ; factures CB importées : " + euros(-somme(factures, f => versCentimes(f.montant)) / 100) + " → facture manquante ou incomplète ?"
-      : " → facture CB à importer, ou opération manquante ?");
+  const detail = cartes.length + (cartes.length > 1 ? " achats" : " achat") + (dates.length ? " du " + dateCourte(dates[0]) + " au " + dateCourte(dates[dates.length - 1]) : "");
+  const quoi = factures.length ? "débit cartes " + euros(debit / 100) + " (relevé CB importé)"
+    : cartes.length ? "débit cartes" + (dDebit ? " du " + dateCourte(dDebit) : "") + " " + euros(debit / 100) + " (" + detail + ", détaillés dans l'export)" : "";
+  if (Math.abs(ecart) < 2) return {ok: true, texte: "solde " + euros(lu.soldeFin) + (quoi ? " ; " + quoi : "")};
+  // Lignes carte présentes mais pas prélevées dans la période (cas non rencontré à ce jour, gardé par prudence) :
+  // le solde tombe juste sans elles.
+  if (!factures.length && cartes.length && Math.abs(ecart + debit) < 2)
+    return {ok: true, texte: "solde " + euros(lu.soldeFin) + " ; " + detail + " carte pas encore prélevés dans la période"};
+  return {ok: false, texte: "écart de " + euros(ecart / 100) + " sur le solde" + (quoi ? ", " + quoi + " compté" : "")
+    + (factures.length && cartes.length ? " ; lignes carte de l'export : " + euros(totalCartes / 100) : "") + " : opération manquante ou solde mal lu ?"};
 }
 
 /* ---------- Relevés (compte courant ou carte) ---------- */
@@ -133,7 +148,7 @@ function preparerReleve(lu, compte){
     for (const o of vivants("operations").filter(o => lcl.has(o.compte))){ const k = o.date + "|" + versCentimes(o.montant); if (!reserve.has(k)) reserve.set(k, []); reserve.get(k).push(o); }
     const prendre = k => { const l = reserve.get(k); return l && l.length ? l.shift() : null; };
     // Les lignes carte de l'export du compte sont celles débitées en fin de mois (débit différé) : date de débit connue
-    const dDebit = dernierJourOuvre(lu.periode.fin) <= aujourdhui() ? dernierJourOuvre(lu.periode.fin) : null;
+    const dDebit = dateDebitCartesExport(lu.periode);
     res.debitsCartes = [];
     const restent = [];
     for (const l of d.gardees){ const o = prendre(l.date + "|" + versCentimes(l.montant)); if (o){ res.ecartees.push(l); res.debitsCartes.push(o); } else restent.push(l); }
@@ -144,13 +159,8 @@ function preparerReleve(lu, compte){
       return true;
     }).map(l => Object.assign({}, l, {dateDebit: dDebit}));
     res.dateDebitCartes = dDebit;
-    // Contrôle du solde : solde initial + opérations hors carte + factures de cartes débitées = solde final
     const factures = vivants("factures").filter(f => f.compteDebit === compte?.id && f.dateDebit > lu.periode.debut && f.dateDebit <= lu.periode.fin);
-    const calc = versCentimes(lu.soldeDebut) + somme(lignes, l => versCentimes(l.montant)) - somme(factures, f => versCentimes(f.montant));
-    const ecart = versCentimes(lu.soldeFin) - calc;
-    res.controles.push({ok: Math.abs(ecart) < 2, texte: Math.abs(ecart) < 2
-      ? "solde " + euros(lu.soldeFin) + " (hors lignes carte, factures de cartes incluses)"
-      : texteEcartCartes(ecart, d.gardees, factures, lu.periode)});
+    res.controles.push(controleSoldeExportLcl(lu, lignes, d.gardees, factures, dDebit));
   }
   if (lu.genre === "carte" && lu.controle) res.controles.push(lu.controle);
   const cid = compte ? compte.id : "?";

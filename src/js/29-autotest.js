@@ -942,10 +942,12 @@ async function autotest(){
       {
         // Export du compte : une ligne carte n'est écartée que si l'achat est déjà sur une carte LCL (à un jour près)
         const ox = enregistrer("operations", {compte: carte.id, date: "2027-02-05", montant: -10, libelle: "DEJA SUR CARTE"});
-        const lu = {genre: "compte", banque: "LCL", numero: "000099Z", periode: {debut: "2027-02-01", fin: "2027-02-28"}, soldeDebut: 0, soldeFin: 0,
+        const lu = {genre: "compte", banque: "LCL", numero: "000099Z", periode: {debut: "2027-02-01", fin: "2027-02-28"}, soldeDebut: 0, soldeFin: -52.94,
           lignes: [{date: "2027-02-06", montant: -10, libelle: "DEJA SUR CARTE", type: "Carte"}, {date: "2027-02-06", montant: -42.94, libelle: "MANQUANT CARTE", type: "Carte"}]};
         const pr = preparerReleve(lu, cj);
         v("export du compte : achat déjà sur une carte écarté, achat absent gardé (sans titulaire)", [pr.ecartees.length, (pr.cartesSansTitulaire || []).map(l => l.libelle)], [1, ["MANQUANT CARTE"]]);
+        v("export du compte : sans relevé CB importé, les lignes carte comptent comme débit des cartes (solde juste)", pr.controles.map(x => x.ok), [true]);
+        v("export du compte : débit daté au dernier jour ouvré compris dans l'export, même s'il déborde sur le mois suivant", [dateDebitCartesExport({debut: "2026-10-25", fin: "2026-11-03"}), dateDebitCartesExport({debut: "2026-10-01", fin: "2026-10-29"})], ["2026-10-30", "2026-10-30"]);
         supprimer("operations", ox.id);
       }
       {
