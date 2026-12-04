@@ -343,9 +343,15 @@ function ecranRapprochement(j, etat, attente){
       ? "Aucun virement reçu de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates : le remboursement n'est pas encore arrivé, ou le relevé n'est pas importé."
       : "Aucune opération de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates. Le relevé n'est peut-être pas encore importé."));
     const [av, ap] = fenetre(jv);
+    // La fenêtre dite est celle que suit candidats() (11-rapprochement) : paiement noté, date de la photo, date mal lue
+    const facture = jv.type === "facture" || jv.type === "devis", photo = String(jv.photoLe || "").slice(0, 10);
+    const fenetreDite = jv.datePaiement ? "date du paiement (" + dateFr(jv.datePaiement) + ") −2 / +10 jours (facture marquée payée)"
+      : "date −" + av + " / +" + ap + " jours (" + (facture ? "facture ou devis" : "ticket ou facturette") + ")"
+        + (!facture && photo && jv.date === photo ? " ; date du ticket = jour de sa photo : achat cherché jusqu'à 7 jours avant, proposé à confirmer au-delà de " + av + " jours"
+          : photo && alerteDateLue(jv.date, photo) && Math.abs(ecartJours(jv.date, photo)) > 3 ? " ; rien autour de la date lue : recherche autour de la photo du " + dateFr(photo) + " (−7 / +3 jours), proposé à confirmer" : "");
     cand.appendChild(h("p", {class: "note"}, nf
       ? "Note de frais : on attend un crédit (virement de remboursement) du montant exact, date −" + av + " / +" + ap + " jours. Les dépenses avancées restent rapprochées de leurs propres débits. Un seul candidat sûr : proposé en tête, à confirmer (le virement change de catégorie)."
-      : "Recherche : montant exact (seul ou en somme), carte cohérente, date −" + av + " / +" + ap + " jours (" + (jv.type === "facture" || jv.type === "devis" ? "facture ou devis" : "ticket ou facturette") + "). Un seul candidat sûr : rapproché d'office s'il ne change ni fournisseur ni catégorie, sinon proposé en tête."));
+      : "Recherche : montant exact (seul ou en somme), carte cohérente, " + fenetreDite + ". Un seul candidat sûr : rapproché d'office s'il ne change ni fournisseur ni catégorie, sinon proposé en tête."));
     cand.appendChild(h("div", {class: "outils", style: {marginTop: ".6rem"}},
       nf ? null : h("button", {class: "discret", onclick: () => { if (enregistrerSaisie() === false) return; for (const x of groupe) x.carte = "ESPECES"; groupe.forEach(x => { if (!(x.operations || []).length) creerOperationEspeces(x); }); rafraichirEcran(); }}, "Aucune : paiement en espèces"),
       h("button", {class: "discret", onclick: () => { if (enregistrerSaisie() === false) return; for (const x of groupe) enregistrer("justificatifs", Object.assign(x, {reporte: aujourdhui()})); const suivant = attente[idx + 1]; etat.choisi = suivant ? suivant.id : null; rafraichirEcran(); }}, "Reporter")));
