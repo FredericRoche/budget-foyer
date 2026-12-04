@@ -79,7 +79,12 @@ function candidats(js){
     const cOp = op.commercant ? obtenir("commercants", op.commercant) : null;
     const sim = Math.max(similarite(nomJ, op.libelle), cOp ? similarite(nomJ, cOp.nom + " " + (cOp.alias || []).join(" ")) : 0,
       js.some(x => x.commercant && x.commercant === op.commercant) ? 1 : 0);
-    let score = 100 - 6 * Math.abs(dj) - (dj < 0 ? 4 : 0) + Math.round(25 * sim) - 15;
+    // Facture ou devis prélevé après son émission (04/12/2026) : un prélèvement à 10 jours, montant exact, même
+    // fournisseur, candidat unique, ne valait que 50 % (6 points par jour, barème des tickets). Après l'émission,
+    // 5 jours sans pénalité puis 2 points par jour ; sans nom proche, au-delà de 5 jours, jamais sûr (59 au plus).
+    const facture = !j.datePaiement && !credit && (j.type === "facture" || j.type === "devis") && dj > 0;
+    let score = 100 - (facture ? 2 * Math.max(0, dj - 5) : 6 * Math.abs(dj)) - (dj < 0 ? 4 : 0) + Math.round(25 * sim) - 15;
+    if (facture && sim < 0.4 && dj > 5) score = Math.min(score, 59);
     if (correspondCarte4(j, compte)) score += 15;
     if (dejaTypes.length) score += 5;     // l'autre pièce du même achat est déjà là
     if (dateDeLaPhoto && dj < -avantOrdinaire){ r.push({op, score: Math.max(0, Math.min(55, score)), ecart: dj, sim, avantPhoto: true}); continue; }

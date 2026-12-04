@@ -1556,6 +1556,17 @@ async function autotest(){
         v("ticket daté du jour de sa photo : achat 3 j avant trouvé, non sûr ; la pièce prend la date de l'achat ; sans photo, fenêtre ordinaire",
           [c3.length, c3[0]?.avantPhoto, c3[0]?.score <= 55, obtenir("justificatifs", j3.id).date, obtenir("justificatifs", j3.id).dateLue, candidats([j4]).length], [1, true, true, "2045-12-01", "2045-12-04", 0]);
         delier(obtenir("justificatifs", j3.id)); supprimer("justificatifs", j3.id); supprimer("operations", o3.id); supprimer("comptes", ca.id);
+        // Facture prélevée 10 jours après émission, même fournisseur, montant exact, seule candidate (04/12/2026) : sûre ;
+        // sans nom proche, proposée à confirmer
+        const cp = enregistrer("comptes", {nom: "Compte essai prélèvement", type: "courant", banque: "Essai", actif: true});
+        const fe = enregistrer("commercants", {nom: "Fournisseur prélèvement essai", alias: [], stats: {}, natures: {}});
+        const op1 = enregistrer("operations", {compte: cp.id, date: "2045-06-15", montant: -86.41, libelle: "PRLV SEPA FOURNISSEUR PRELEVEMENT ESSAI", commercant: fe.id, justificatifs: []});
+        const op2 = enregistrer("operations", {compte: cp.id, date: "2045-06-15", montant: -73.19, libelle: "PRLV SEPA SANS RAPPORT", justificatifs: []});
+        const jf1 = {type: "facture", date: "2045-06-05", montant: 86.41, commercant: fe.id, commercantNom: fe.nom, statut: "a_rapprocher", operations: []};
+        const jf2 = {type: "facture", date: "2045-06-05", montant: 73.19, commercantNom: "Autre émetteur", statut: "a_rapprocher", operations: []};
+        const s1 = candidats([jf1])[0]?.score, s2 = candidats([jf2])[0]?.score, s3 = candidats([Object.assign({}, jf1, {date: "2045-04-20"})])[0]?.score;
+        v("facture prélevée à 10 jours : sûre avec le même fournisseur, à confirmer sans nom proche, faible à 56 jours", [s1 >= 85, s2 >= 40 && s2 <= 59, s3 < 60], [true, true, true]);
+        supprimer("operations", op1.id); supprimer("operations", op2.id); supprimer("commercants", fe.id); supprimer("comptes", cp.id);
       }
       {
         // Téléphone (30/11/2026) : date lue à plus de trois jours de la photo remplacée d'office par celle de la photo

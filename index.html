@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-28u9NLMykpt4kOsItiz8ta76CuZK0OUF6pkWV02lvqc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-auM6usRkD1HIk5obG/ajQhHKN31P2VpuFsBiEdpmNFg=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-04.1845";
+const VERSION_APP = "2026-12-04.1847";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -3878,7 +3878,12 @@ function candidats(js){
     const cOp = op.commercant ? obtenir("commercants", op.commercant) : null;
     const sim = Math.max(similarite(nomJ, op.libelle), cOp ? similarite(nomJ, cOp.nom + " " + (cOp.alias || []).join(" ")) : 0,
       js.some(x => x.commercant && x.commercant === op.commercant) ? 1 : 0);
-    let score = 100 - 6 * Math.abs(dj) - (dj < 0 ? 4 : 0) + Math.round(25 * sim) - 15;
+    // Facture ou devis prélevé après son émission (04/12/2026) : un prélèvement à 10 jours, montant exact, même
+    // fournisseur, candidat unique, ne valait que 50 % (6 points par jour, barème des tickets). Après l'émission,
+    // 5 jours sans pénalité puis 2 points par jour ; sans nom proche, au-delà de 5 jours, jamais sûr (59 au plus).
+    const facture = !j.datePaiement && !credit && (j.type === "facture" || j.type === "devis") && dj > 0;
+    let score = 100 - (facture ? 2 * Math.max(0, dj - 5) : 6 * Math.abs(dj)) - (dj < 0 ? 4 : 0) + Math.round(25 * sim) - 15;
+    if (facture && sim < 0.4 && dj > 5) score = Math.min(score, 59);
     if (correspondCarte4(j, compte)) score += 15;
     if (dejaTypes.length) score += 5;     // l'autre pièce du même achat est déjà là
     if (dateDeLaPhoto && dj < -avantOrdinaire){ r.push({op, score: Math.max(0, Math.min(55, score)), ecart: dj, sim, avantPhoto: true}); continue; }
@@ -8611,9 +8616,15 @@ function ecranRapprochement(j, etat, attente){
       ? "Aucun virement reçu de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates : le remboursement n'est pas encore arrivé, ou le relevé n'est pas importé."
       : "Aucune opération de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates. Le relevé n'est peut-être pas encore importé."));
     const [av, ap] = fenetre(jv);
+    // La fenêtre dite est celle que suit candidats() (11-rapprochement) : paiement noté, date de la photo, date mal lue
+    const facture = jv.type === "facture" || jv.type === "devis", photo = String(jv.photoLe || "").slice(0, 10);
+    const fenetreDite = jv.datePaiement ? "date du paiement (" + dateFr(jv.datePaiement) + ") −2 / +10 jours (facture marquée payée)"
+      : "date −" + av + " / +" + ap + " jours (" + (facture ? "facture ou devis" : "ticket ou facturette") + ")"
+        + (!facture && photo && jv.date === photo ? " ; date du ticket = jour de sa photo : achat cherché jusqu'à 7 jours avant, proposé à confirmer au-delà de " + av + " jours"
+          : photo && alerteDateLue(jv.date, photo) && Math.abs(ecartJours(jv.date, photo)) > 3 ? " ; rien autour de la date lue : recherche autour de la photo du " + dateFr(photo) + " (−7 / +3 jours), proposé à confirmer" : "");
     cand.appendChild(h("p", {class: "note"}, nf
       ? "Note de frais : on attend un crédit (virement de remboursement) du montant exact, date −" + av + " / +" + ap + " jours. Les dépenses avancées restent rapprochées de leurs propres débits. Un seul candidat sûr : proposé en tête, à confirmer (le virement change de catégorie)."
-      : "Recherche : montant exact (seul ou en somme), carte cohérente, date −" + av + " / +" + ap + " jours (" + (jv.type === "facture" || jv.type === "devis" ? "facture ou devis" : "ticket ou facturette") + "). Un seul candidat sûr : rapproché d'office s'il ne change ni fournisseur ni catégorie, sinon proposé en tête."));
+      : "Recherche : montant exact (seul ou en somme), carte cohérente, " + fenetreDite + ". Un seul candidat sûr : rapproché d'office s'il ne change ni fournisseur ni catégorie, sinon proposé en tête."));
     cand.appendChild(h("div", {class: "outils", style: {marginTop: ".6rem"}},
       nf ? null : h("button", {class: "discret", onclick: () => { if (enregistrerSaisie() === false) return; for (const x of groupe) x.carte = "ESPECES"; groupe.forEach(x => { if (!(x.operations || []).length) creerOperationEspeces(x); }); rafraichirEcran(); }}, "Aucune : paiement en espèces"),
       h("button", {class: "discret", onclick: () => { if (enregistrerSaisie() === false) return; for (const x of groupe) enregistrer("justificatifs", Object.assign(x, {reporte: aujourdhui()})); const suivant = attente[idx + 1]; etat.choisi = suivant ? suivant.id : null; rafraichirEcran(); }}, "Reporter")));
@@ -12791,6 +12802,17 @@ async function autotest(){
         v("ticket daté du jour de sa photo : achat 3 j avant trouvé, non sûr ; la pièce prend la date de l'achat ; sans photo, fenêtre ordinaire",
           [c3.length, c3[0]?.avantPhoto, c3[0]?.score <= 55, obtenir("justificatifs", j3.id).date, obtenir("justificatifs", j3.id).dateLue, candidats([j4]).length], [1, true, true, "2045-12-01", "2045-12-04", 0]);
         delier(obtenir("justificatifs", j3.id)); supprimer("justificatifs", j3.id); supprimer("operations", o3.id); supprimer("comptes", ca.id);
+        // Facture prélevée 10 jours après émission, même fournisseur, montant exact, seule candidate (04/12/2026) : sûre ;
+        // sans nom proche, proposée à confirmer
+        const cp = enregistrer("comptes", {nom: "Compte essai prélèvement", type: "courant", banque: "Essai", actif: true});
+        const fe = enregistrer("commercants", {nom: "Fournisseur prélèvement essai", alias: [], stats: {}, natures: {}});
+        const op1 = enregistrer("operations", {compte: cp.id, date: "2045-06-15", montant: -86.41, libelle: "PRLV SEPA FOURNISSEUR PRELEVEMENT ESSAI", commercant: fe.id, justificatifs: []});
+        const op2 = enregistrer("operations", {compte: cp.id, date: "2045-06-15", montant: -73.19, libelle: "PRLV SEPA SANS RAPPORT", justificatifs: []});
+        const jf1 = {type: "facture", date: "2045-06-05", montant: 86.41, commercant: fe.id, commercantNom: fe.nom, statut: "a_rapprocher", operations: []};
+        const jf2 = {type: "facture", date: "2045-06-05", montant: 73.19, commercantNom: "Autre émetteur", statut: "a_rapprocher", operations: []};
+        const s1 = candidats([jf1])[0]?.score, s2 = candidats([jf2])[0]?.score, s3 = candidats([Object.assign({}, jf1, {date: "2045-04-20"})])[0]?.score;
+        v("facture prélevée à 10 jours : sûre avec le même fournisseur, à confirmer sans nom proche, faible à 56 jours", [s1 >= 85, s2 >= 40 && s2 <= 59, s3 < 60], [true, true, true]);
+        supprimer("operations", op1.id); supprimer("operations", op2.id); supprimer("commercants", fe.id); supprimer("comptes", cp.id);
       }
       {
         // Téléphone (30/11/2026) : date lue à plus de trois jours de la photo remplacée d'office par celle de la photo
