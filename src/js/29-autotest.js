@@ -1562,15 +1562,14 @@ async function autotest(){
         v("ticket à date mal lue : trouvé par la photo, non sûr, pas close, date corrigée au rapprochement",
           [c.length, c[0]?.op.id === od.id, c[0]?.parDatePhoto, c[0]?.score <= 55, close, obtenir("justificatifs", jp.id).date, obtenir("justificatifs", jp.id).dateLue], [1, true, true, true, false, "2045-11-25", "2045-02-05"]);
         delier(obtenir("justificatifs", jp.id)); supprimer("justificatifs", jp.id); supprimer("operations", od.id);
-        // Ticket daté du jour de sa photo, achat débité trois jours plus tôt (04/12/2026) : proposé, non sûr ; date de l'achat au rapprochement
-        const o3 = enregistrer("operations", {compte: ca.id, date: "2045-12-01", montant: -27.6, libelle: "TRAITEUR ESSAI", statut: "propose", justificatifs: []});
-        const j3 = enregistrer("justificatifs", {type: "ticket", date: "2045-12-04", photoLe: "2045-12-04", montant: 27.6, carte: "XP9", commercantNom: "Traiteur essai", statut: "a_rapprocher", operations: []});
-        const j4 = Object.assign({}, j3, {photoLe: ""});
-        const c3 = candidats([j3]);
-        lier([j3], o3, false);
-        v("ticket daté du jour de sa photo : achat 3 j avant trouvé, non sûr ; la pièce prend la date de l'achat ; sans photo, fenêtre ordinaire",
-          [c3.length, c3[0]?.avantPhoto, c3[0]?.score <= 55, obtenir("justificatifs", j3.id).date, obtenir("justificatifs", j3.id).dateLue, candidats([j4]).length], [1, true, true, "2045-12-01", "2045-12-04", 0]);
-        delier(obtenir("justificatifs", j3.id)); supprimer("justificatifs", j3.id); supprimer("operations", o3.id); supprimer("comptes", ca.id);
+        // Ticket : rien n'est cherché avant sa date (05/12/2026) ; un achat du même montant une semaine plus tôt, ou la
+        // veille, n'est pas candidat, même si le ticket est daté du jour de sa photo ; le jour même et après, oui
+        const o3 = enregistrer("operations", {compte: ca.id, date: "2045-11-28", montant: -4.5, libelle: "BOULANGERIE ESSAI", statut: "classe", justificatifs: []});
+        const o3b = enregistrer("operations", {compte: ca.id, date: "2045-12-04", montant: -4.5, libelle: "BOULANGERIE ESSAI", statut: "classe", justificatifs: []});
+        const j3 = {type: "ticket", date: "2045-12-05", photoLe: "2045-12-05", montant: 4.5, carte: "XP9", commercantNom: "Boulangerie essai", statut: "a_rapprocher", operations: []};
+        const c3 = candidats([j3]), c3b = candidats([Object.assign({}, j3, {date: "2045-12-04"})]);
+        v("ticket : aucun achat cherché avant sa date ; le jour même, oui", [c3.length, c3b.length, c3b[0]?.op.id === o3b.id], [0, 1, true]);
+        supprimer("operations", o3.id); supprimer("operations", o3b.id); supprimer("comptes", ca.id);
         // Facture prélevée 10 jours après émission, même fournisseur, montant exact, seule candidate (04/12/2026) : sûre ;
         // sans nom proche, proposée à confirmer
         const cp = enregistrer("comptes", {nom: "Compte essai prélèvement", type: "courant", banque: "Essai", actif: true});

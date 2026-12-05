@@ -335,7 +335,7 @@ function ecranRapprochement(j, etat, attente){
     }
     liste.forEach((x, i) => {
       cand.appendChild(h("div", {class: "candidat" + (i === 0 && !propositionsGroupe.length ? " meilleur" : "")}, h("div", null, libelleCompte(x.op.compte) + " · " + dateCourte(x.op.date) + " · " + x.op.libelle, h("br"),
-        h("span", {class: "petit"}, euros(x.op.montant) + (x.avantPhoto ? " · achat du " + dateFr(x.op.date) + ", " + (-x.ecart) + " j avant la photo (le ticket prendra cette date)" : x.parDatePhoto ?" · trouvé par la date de la photo (date lue " + dateFr(x.dateLue) + ", sans doute mal lue : corrigée au rapprochement)" : " · écart de date " + (x.ecart > 0 ? "+" : "") + x.ecart + " j") + (x.sim > 0.4 ? " · nom proche" : ""))),
+        h("span", {class: "petit"}, euros(x.op.montant) + (x.parDatePhoto ?" · trouvé par la date de la photo (date lue " + dateFr(x.dateLue) + ", sans doute mal lue : corrigée au rapprochement)" : " · écart de date " + (x.ecart > 0 ? "+" : "") + x.ecart + " j") + (x.sim > 0.4 ? " · nom proche" : ""))),
         h("div", {style: {textAlign: "right"}}, h("div", {class: "score"}, x.score + " %"), h("button", {class: "mini" + (i === 0 ? " primaire" : ""), onclick: () => { if (enregistrerSaisie() === false) return; lier(groupe, x.op, false); rafraichirEcran(); }}, "Rapprocher"))));
     });
     const nf = estNoteFrais(jv);
@@ -343,12 +343,11 @@ function ecranRapprochement(j, etat, attente){
       ? "Aucun virement reçu de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates : le remboursement n'est pas encore arrivé, ou le relevé n'est pas importé."
       : "Aucune opération de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates. Le relevé n'est peut-être pas encore importé."));
     const [av, ap] = fenetre(jv);
-    // La fenêtre dite est celle que suit candidats() (11-rapprochement) : paiement noté, date de la photo, date mal lue
+    // La fenêtre dite est celle que suit candidats() (11-rapprochement) : paiement noté, date mal lue
     const facture = jv.type === "facture" || jv.type === "devis", photo = String(jv.photoLe || "").slice(0, 10);
     const fenetreDite = jv.datePaiement ? "date du paiement (" + dateFr(jv.datePaiement) + ") −2 / +10 jours (facture marquée payée)"
-      : "date −" + av + " / +" + ap + " jours (" + (facture ? "facture ou devis" : "ticket ou facturette") + ")"
-        + (!facture && photo && jv.date === photo ? " ; date du ticket = jour de sa photo : achat cherché jusqu'à 7 jours avant, proposé à confirmer au-delà de " + av + " jours"
-          : photo && alerteDateLue(jv.date, photo) && Math.abs(ecartJours(jv.date, photo)) > 3 ? " ; rien autour de la date lue : recherche autour de la photo du " + dateFr(photo) + " (−7 / +3 jours), proposé à confirmer" : "");
+      : "date " + (av ? "−" + av : "0") + " / +" + ap + " jours" + (av ? "" : ", jamais avant la pièce") + " (" + (facture ? "facture ou devis" : "ticket ou facturette") + ")"
+        + (photo && alerteDateLue(jv.date, photo) && Math.abs(ecartJours(jv.date, photo)) > 3 ? " ; rien autour de la date lue : recherche autour de la photo du " + dateFr(photo) + " (−7 / +3 jours), proposé à confirmer" : "");
     cand.appendChild(h("p", {class: "note"}, nf
       ? "Note de frais : on attend un crédit (virement de remboursement) du montant exact, date −" + av + " / +" + ap + " jours. Les dépenses avancées restent rapprochées de leurs propres débits. Un seul candidat sûr : proposé en tête, à confirmer (le virement change de catégorie)."
       : "Recherche : montant exact (seul ou en somme), carte cohérente, " + fenetreDite + ". Un seul candidat sûr : rapproché d'office s'il ne change ni fournisseur ni catégorie, sinon proposé en tête."));

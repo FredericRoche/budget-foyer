@@ -56,7 +56,7 @@ function livreVide(nomFoyer){
       maj: Date.now(), nomFoyer: nomFoyer || "Budget du foyer",
       lieux: ["Autres"], natures: NATURES_DEFAUT.slice(), categories: JSON.parse(JSON.stringify(CATEGORIES_DEFAUT)),
       compteTresorerie: "", seuilBas: 0, seuilHaut: 150000,
-      tolTicketAvant: 2, tolTicketApres: 5, tolFactureAvant: 30, tolFactureApres: 60, delaiSansOperation: 10,
+      tolTicketApres: 5, tolFactureAvant: 30, tolFactureApres: 60, delaiSansOperation: 10,
       verrouMinutes: 15, amexJourPrelevement: 27
     },
     cles: {}};

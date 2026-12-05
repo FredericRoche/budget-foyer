@@ -298,12 +298,12 @@ function reglagesSecurite(c){
 
 function reglagesParametres(c){
   const p = LIVRE.parametres;
-  const f = {ta: h("input", {type: "number", value: p.tolTicketAvant}), tp: h("input", {type: "number", value: p.tolTicketApres}), fa: h("input", {type: "number", value: p.tolFactureAvant}),
+  const f = {tp: h("input", {type: "number", value: p.tolTicketApres}), fa: h("input", {type: "number", value: p.tolFactureAvant}),
     fp: h("input", {type: "number", value: p.tolFactureApres}), d: h("input", {type: "number", value: p.delaiSansOperation}), amex: h("input", {type: "number", value: p.amexJourPrelevement}), nom: h("input", {type: "text", value: p.nomFoyer})};
   c.appendChild(h("section", {class: "carte"}, h("h2", null, "Rapprochement et trésorerie"), h("div", {class: "grille-champs"},
-    champ("Nom du foyer", f.nom), champ("Ticket ou facturette : jours avant", f.ta), champ("… jours après", f.tp), champ("Facture : jours avant", f.fa), champ("… jours après", f.fp),
+    champ("Nom du foyer", f.nom), champ("Ticket ou facturette : jours après (jamais avant)", f.tp), champ("Facture : jours avant", f.fa), champ("… jours après", f.fp),
     champ("Saisie sans opération : alerte après (jours)", f.d), champ("Jour habituel du prélèvement Amex", f.amex)),
-    h("button", {class: "primaire mini", onclick: () => { modifierParametres({nomFoyer: f.nom.value.trim() || p.nomFoyer, tolTicketAvant: +f.ta.value, tolTicketApres: +f.tp.value, tolFactureAvant: +f.fa.value,
+    h("button", {class: "primaire mini", onclick: () => { modifierParametres({nomFoyer: f.nom.value.trim() || p.nomFoyer, tolTicketApres: +f.tp.value, tolFactureAvant: +f.fa.value,
       tolFactureApres: +f.fp.value, delaiSansOperation: +f.d.value, amexJourPrelevement: +f.amex.value}); message("Enregistré."); rafraichirEcran(); }}, "Enregistrer")));
 }
 
