@@ -668,6 +668,10 @@ async function autotest(){
           v("ticket : débris écartés (en-tête, facturette accolée, après le récapitulatif), libellé après un chiffre parasite",
             lignesArticles(deb, 9.15).map(l => l.libelle + " " + l.montant + l.code).join(" | "),
             "VIENNOIS CHOC 1.57A | CALGON ANT.C 3.45B | ITM PAIN BLE COMPLET 1.39A | CAFE GRAINS 2.74A");
+          v("ticket : article « CHT » (château) gardé, vins reconnus par l'appellation, comté AOP resté fromage",
+            [lignesArticles("AOP MEDOC  CHT TOUR      10,68 EUR B\nAOP BOURG. ALIGOTE B      7,19 EUR B\nRECAPITULATIF TVA", 0).map(l => l.libelle + " " + l.montant).join(" | "),
+             categorieArticle("AOP MEDOC CHT TOUR")?.sousCategorie, categorieArticle("AOP BOURG. ALIGOTE B")?.sousCategorie, categorieArticle("COMTE AOP 12 MOIS")?.sousCategorie],
+            ["AOP MEDOC CHT TOUR 10.68 | AOP BOURG. ALIGOTE B 7.19", "Vins et spiritueux", "Vins et spiritueux", "Fromages et crèmerie"]);
           v("ticket : thé, café et infusions reconnus, glace au café exclue",
             [categorieArticle("*TWININGS THE LADY ..")?.sousCategorie, categorieArticle("CN.CAFE GRAINS ESPRE")?.sousCategorie, categorieArticle("INFUSION VERVEINE")?.sousCategorie, categorieArticle("GLACE CAFE")],
             ["Thé, café et infusions", "Thé, café et infusions", "Thé, café et infusions", null]);
