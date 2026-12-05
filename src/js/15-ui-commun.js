@@ -163,7 +163,8 @@ function lancerImpression(z, annee, objet){
 }
 function champDate(attrs){
   const a = Object.assign({}, attrs); const initiale = a.value || ""; delete a.value; delete a.type;
-  const el = h("input", Object.assign({type: "text", inputmode: "numeric", placeholder: "jj/mm/aaaa", autocomplete: "off", maxlength: 10, class: "champ-date"}, a));
+  // Pavé « decimal » plutôt que « numeric » : sur l'iPhone, il ajoute la virgule, qui tient lieu de barre (05/12/2026)
+  const el = h("input", Object.assign({type: "text", inputmode: "decimal", placeholder: "jj/mm/aaaa", autocomplete: "off", maxlength: 10, class: "champ-date"}, a));
   const natif = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
   Object.defineProperty(el, "value", {configurable: true, get(){ return lireDateFr(natif.get.call(el)) || ""; }, set(v){ natif.set.call(el, v ? dateFr(v) : ""); }});
   el.value = initiale;
@@ -175,6 +176,8 @@ function champDate(attrs){
   // à la main (PC) n'est pas touchée, ni l'effacement.
   const masque = d => d.length <= 2 ? d : d.length <= 4 ? d.slice(0, 2) + "/" + d.slice(2) : d.slice(0, 2) + "/" + d.slice(2, 4) + "/" + d.slice(4, 8);
   el.addEventListener("input", e => {
+    // Virgule, point, tiret ou espace tapés comme séparateur : changés en barre
+    if (/[.,\- ]/.test(natif.get.call(el))) natif.set.call(el, natif.get.call(el).replace(/[.,\- ]/g, "/"));
     const brut = natif.get.call(el), chiffres = brut.replace(/\D/g, "");
     if (chiffres.length > 8) return;
     if (/^\d{3,8}$/.test(brut)){ natif.set.call(el, masque(brut)); return; }   // chiffres seuls (collés ou tapés d'un bloc)

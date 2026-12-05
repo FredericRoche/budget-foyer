@@ -1335,6 +1335,12 @@ async function autotest(){
       const cd = champDate({value: "2027-03-05"}); const lu0 = cd.value; cd.value = ""; const vide = cd.value;
       v("dates : saisie jj/mm/aaaa, lecture ISO", [lu0, vide, lireDateFr("05/03/2027"), lireDateFr("5.3.27"), lireDateFr("05032027"), lireDateFr("31/02/2027"), lireDateFr("03/13/2027"), lireDateFr("")],
         ["2027-03-05", "", "2027-03-05", "2027-03-05", "2027-03-05", null, null, ""]);
+      // Frappe touche par touche, comme sur le pavé de l'iPhone (05/12/2026) : chiffres seuls, ou virgule pour séparateur
+      const natifV = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      const taper = (el, txt) => { for (const ch of txt){ natifV.set.call(el, natifV.get.call(el) + ch); el.dispatchEvent(new InputEvent("input", {data: ch, inputType: "insertText"})); } return natifV.get.call(el); };
+      const t1 = champDate({}), t2 = champDate({}), t3 = champDate({});
+      v("dates : frappe au pavé (chiffres seuls, virgules, points), pavé décimal", [taper(t1, "28112026"), taper(t2, "28,11,2026"), taper(t3, "5.12.2026"), t1.inputMode],
+        ["28/11/2026", "28/11/2026", "5/12/2026", "decimal"]);
     }
     {
       const lv = enregistrer("comptes", {nom: "Livret essai rendement", type: "livret", actif: true, rendement: 3});

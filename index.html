@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VEFvFZbcxd33nTImN3mYYYdAWA1LdjlyA08DiO+Wek8=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-KeXZghz4a8s73ZKKsa6Xa2lA2JaqJCTf12+rFtvaiC0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-05.1640";
+const VERSION_APP = "2026-12-05.1645";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -6552,7 +6552,8 @@ function lancerImpression(z, annee, objet){
 }
 function champDate(attrs){
   const a = Object.assign({}, attrs); const initiale = a.value || ""; delete a.value; delete a.type;
-  const el = h("input", Object.assign({type: "text", inputmode: "numeric", placeholder: "jj/mm/aaaa", autocomplete: "off", maxlength: 10, class: "champ-date"}, a));
+  // Pavé « decimal » plutôt que « numeric » : sur l'iPhone, il ajoute la virgule, qui tient lieu de barre (05/12/2026)
+  const el = h("input", Object.assign({type: "text", inputmode: "decimal", placeholder: "jj/mm/aaaa", autocomplete: "off", maxlength: 10, class: "champ-date"}, a));
   const natif = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
   Object.defineProperty(el, "value", {configurable: true, get(){ return lireDateFr(natif.get.call(el)) || ""; }, set(v){ natif.set.call(el, v ? dateFr(v) : ""); }});
   el.value = initiale;
@@ -6564,6 +6565,8 @@ function champDate(attrs){
   // à la main (PC) n'est pas touchée, ni l'effacement.
   const masque = d => d.length <= 2 ? d : d.length <= 4 ? d.slice(0, 2) + "/" + d.slice(2) : d.slice(0, 2) + "/" + d.slice(2, 4) + "/" + d.slice(4, 8);
   el.addEventListener("input", e => {
+    // Virgule, point, tiret ou espace tapés comme séparateur : changés en barre
+    if (/[.,\- ]/.test(natif.get.call(el))) natif.set.call(el, natif.get.call(el).replace(/[.,\- ]/g, "/"));
     const brut = natif.get.call(el), chiffres = brut.replace(/\D/g, "");
     if (chiffres.length > 8) return;
     if (/^\d{3,8}$/.test(brut)){ natif.set.call(el, masque(brut)); return; }   // chiffres seuls (collés ou tapés d'un bloc)
@@ -12606,6 +12609,12 @@ async function autotest(){
       const cd = champDate({value: "2027-03-05"}); const lu0 = cd.value; cd.value = ""; const vide = cd.value;
       v("dates : saisie jj/mm/aaaa, lecture ISO", [lu0, vide, lireDateFr("05/03/2027"), lireDateFr("5.3.27"), lireDateFr("05032027"), lireDateFr("31/02/2027"), lireDateFr("03/13/2027"), lireDateFr("")],
         ["2027-03-05", "", "2027-03-05", "2027-03-05", "2027-03-05", null, null, ""]);
+      // Frappe touche par touche, comme sur le pavé de l'iPhone (05/12/2026) : chiffres seuls, ou virgule pour séparateur
+      const natifV = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      const taper = (el, txt) => { for (const ch of txt){ natifV.set.call(el, natifV.get.call(el) + ch); el.dispatchEvent(new InputEvent("input", {data: ch, inputType: "insertText"})); } return natifV.get.call(el); };
+      const t1 = champDate({}), t2 = champDate({}), t3 = champDate({});
+      v("dates : frappe au pavé (chiffres seuls, virgules, points), pavé décimal", [taper(t1, "28112026"), taper(t2, "28,11,2026"), taper(t3, "5.12.2026"), t1.inputMode],
+        ["28/11/2026", "28/11/2026", "5/12/2026", "decimal"]);
     }
     {
       const lv = enregistrer("comptes", {nom: "Livret essai rendement", type: "livret", actif: true, rendement: 3});
