@@ -139,10 +139,20 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
           : h("td", {class: "num " + (x.budget - (x.realise - x.projet) < 0 ? "neg" : "pos")}, eurosSigne(Math.round(x.budget - (x.realise - x.projet)))))}),
       cats.some(x => x.projet >= 0.5) ? h("p", {class: "note"}, "Les dépenses de projets figurent dans le réalisé mais pas dans l'écart : financées par l'épargne, elles sont suivies dans Projets.") : null));
   } else {
-  const ecarts = lignes.filter(l => l.budget > 0 || l.realise > 0).map(l => Object.assign({}, l, {ecart: l.budget - l.realise})).sort((x, y) => Math.abs(y.ecart) - Math.abs(x.ecart)).slice(0, 6);
+  // Budget moins détaillé que le classement (ex. « Courses non détaillées » au budget, achats ventilés par sous-catégorie
+  // dans le réalisé) : comparer ligne à ligne donnerait de faux écarts (budget sans réalisé, réalisé sans budget).
+  // Une catégorie qui a des lignes de budget et du réalisé hors de ces lignes est donc comparée en bloc.
+  const enBloc = new Set(lignes.filter(l => l.horsBudget && l.realise > 0.5).map(l => l.categorie)
+    .filter(cat => lignes.some(l => l.categorie === cat && !l.horsBudget && l.budget > 0)));
+  const lignesEcarts = lignes.filter(l => !enBloc.has(l.categorie)).concat([...enBloc].map(cat => {
+    const ls = lignes.filter(l => l.categorie === cat);
+    return {categorie: cat, sousCategorie: null, budget: somme(ls, l => l.budget), realise: somme(ls, l => l.realise), sousLignes: ls.length};
+  }));
+  const ecarts = lignesEcarts.filter(l => l.budget > 0 || l.realise > 0).map(l => Object.assign({}, l, {ecart: l.budget - l.realise})).sort((x, y) => Math.abs(y.ecart) - Math.abs(x.ecart)).slice(0, 6);
   deux.appendChild(h("section", {class: "carte"}, h("h2", null, "Plus forts écarts du mois"),
-    tableau([{titre: "Poste"}, {titre: "Budget", num: true}, {titre: "Réalisé", num: true}, {titre: "Écart", num: true}], ecarts, {ligne: l => h("tr", {class: "cliquable", onclick: () => aller("operations", {categorie: l.categorie + "|" + l.sousCategorie, mois: m})},
-      h("td", null, l.categorie + " › " + l.sousCategorie, l.horsBudget ? h("span", {class: "petit discret"}, " (hors budget)") : null), h("td", {class: "num"}, euros(l.budget, 0)), h("td", {class: "num"}, euros(l.realise, 0)),
+    tableau([{titre: "Poste"}, {titre: "Budget", num: true}, {titre: "Réalisé", num: true}, {titre: "Écart", num: true}], ecarts, {ligne: l => h("tr", {class: "cliquable", onclick: () => l.sousCategorie === null ? aller("budget", {}) : aller("operations", {categorie: l.categorie + "|" + l.sousCategorie, mois: m})},
+      h("td", null, l.sousCategorie === null ? l.categorie : l.categorie + " › " + l.sousCategorie,
+        l.sousCategorie === null ? h("span", {class: "petit discret"}, " (" + l.sousLignes + " sous-catégories, budget moins détaillé que le classement)") : null, l.horsBudget ? h("span", {class: "petit discret"}, " (hors budget)") : null), h("td", {class: "num"}, euros(l.budget, 0)), h("td", {class: "num"}, euros(l.realise, 0)),
       h("td", {class: "num " + (l.ecart < 0 ? "neg" : "pos")}, eurosSigne(Math.round(l.ecart)))), vide: "Aucune dépense ce mois-ci."})));
   }
   const lieux = LIVRE.parametres.lieux;
