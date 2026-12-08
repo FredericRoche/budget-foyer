@@ -18,7 +18,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
     [segments([["mois", "Mois"], ["annee", "Année"]], annee ? "annee" : "mois", v => { etat.vue = v; rafraichirEcran(); }), selecteurMois(etat, rafraichirEcran),
      annee && budget ? h("button", {class: "discret", onclick: () => imprimerSynthese(budget, an)}, "Synthèse imprimable") : null]));
 
-  const lignes = budget ? tableauBudget(budget, an, mo, mo, "") : [];
+  let lignes = budget ? tableauBudget(budget, an, mo, mo, "") : [];
   // Marche courante seulement : les dépenses de projets (financées par l'épargne) sont suivies dans Projets
   const regP = reglesProjets();
   const borneB = d => (budget?.debut && budget.debut > d) ? budget.debut : d;
@@ -26,8 +26,9 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   const tb = somme(lignes.filter(l => l.ligne), l => l.budget), tr = somme(lignes, l => l.realise) - depensesProjets(borneB(an + "-" + pad2(mo) + "-01"), finMo, regP);
   // Dépenses du mois saisies (tickets, factures, chèques) dont l'opération n'est pas encore au relevé,
   // retenues selon la même règle que le réalisé (hors « Hors budget » et revenus)
-  const taEnAttente = somme(vivants("justificatifs").filter(j => pieceOuverte(j) && j.carte !== "ESPECES" && !estNoteFrais(j) && (j.date || "").slice(0, 7) === an + "-" + pad2(mo) && !estDepenseProjet(j, regP, true)
-    && (n => !NATURES_HORS_RESULTAT.includes(n) && n !== "Revenu")((budget?.lignes || []).find(x => x.categorie === j.categorie && (x.sousCategorie || "") === (j.sousCategorie || ""))?.nature || natureParDefaut(j.categorie))), j => j.montant || 0);
+  const piecesEnAttente = vivants("justificatifs").filter(j => pieceOuverte(j) && j.carte !== "ESPECES" && !estNoteFrais(j) && (j.date || "").slice(0, 7) === an + "-" + pad2(mo) && !estDepenseProjet(j, regP, true)
+    && (n => !NATURES_HORS_RESULTAT.includes(n) && n !== "Revenu")((budget?.lignes || []).find(x => x.categorie === j.categorie && (x.sousCategorie || "") === (j.sousCategorie || ""))?.nature || natureParDefaut(j.categorie)));
+  const taEnAttente = somme(piecesEnAttente, j => j.montant || 0);
   const cumulB = budget ? somme(tableauBudget(budget, an, 1, mo, ""), l => l.budget) : 0;
   const cumulR = budget ? somme(tableauBudget(budget, an, 1, mo, ""), l => l.realise) - depensesProjets(borneB(an + "-01-01"), finMo, regP) : 0;
   const sim = simulerTresorerie(); const ana = ETAT_TRESO_CACHE || analyseTresorerie(sim);
@@ -139,6 +140,30 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
           : h("td", {class: "num " + (x.budget - (x.realise - x.projet) < 0 ? "neg" : "pos")}, eurosSigne(Math.round(x.budget - (x.realise - x.projet)))))}),
       cats.some(x => x.projet >= 0.5) ? h("p", {class: "note"}, "Les dépenses de projets figurent dans le réalisé mais pas dans l'écart : financées par l'épargne, elles sont suivies dans Projets.") : null));
   } else {
+  // Mois en cours (demande du 08/12/2026) : comparer le réalisé du 1er au jour à ce qui était prévu à ce jour, pas au mois
+  // entier. Réalisé : opérations, plus les tickets et factures saisis pas encore au relevé (dans leur catégorie, ou leur
+  // ventilation prévue). Budget à date : une ligne qui a un jour de prélèvement (fixé ou habituel) compte en entier
+  // une fois ce jour passé, ou dès qu'une dépense y est passée ; les autres au prorata des jours écoulés.
+  const auj = aujourdhui(), enCours = m === auj.slice(0, 7);
+  if (enCours){
+    const habituels = sim?.compte ? joursHabituels(sim.compte.id, auj) : new Map();
+    const jourAuj = +auj.slice(8, 10), nbJ = +finMo.slice(8, 10);
+    lignes = lignes.map(l => {
+      if (!l.ligne || l.realise > 0.5) return Object.assign({}, l);
+      const jour = l.ligne.jour || habituels.get(cleLigne(l.categorie, l.sousCategorie));
+      return Object.assign({}, l, {budget: jour ? (jour <= jourAuj ? l.budget : 0) : l.budget * jourAuj / nbJ});
+    });
+    const parCle = new Map(lignes.map(l => [cleLigne(l.categorie, l.sousCategorie), l]));
+    for (const j of piecesEnAttente){
+      const parts = (j.ventilationPrevue || []).length ? j.ventilationPrevue.map(v => ({categorie: v.categorie, sousCategorie: v.sousCategorie, montant: -v.montant}))
+        : [{categorie: j.categorie || "Sans catégorie", sousCategorie: j.sousCategorie || "", montant: j.montant || 0}];
+      for (const p of parts){
+        const k = cleLigne(p.categorie, p.sousCategorie);
+        if (!parCle.has(k)){ const x = {ligne: null, categorie: p.categorie, sousCategorie: p.sousCategorie, budget: 0, realise: 0, horsBudget: true}; parCle.set(k, x); lignes.push(x); }
+        const x = parCle.get(k); x.realise += p.montant; x.saisi = (x.saisi || 0) + p.montant;
+      }
+    }
+  }
   // Budget moins détaillé que le classement (ex. « Courses non détaillées » au budget, achats ventilés par sous-catégorie
   // dans le réalisé) : comparer ligne à ligne donnerait de faux écarts (budget sans réalisé, réalisé sans budget).
   // Une catégorie qui a des lignes de budget et du réalisé hors de ces lignes est donc comparée en bloc.
@@ -146,14 +171,17 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
     .filter(cat => lignes.some(l => l.categorie === cat && !l.horsBudget && l.budget > 0)));
   const lignesEcarts = lignes.filter(l => !enBloc.has(l.categorie)).concat([...enBloc].map(cat => {
     const ls = lignes.filter(l => l.categorie === cat);
-    return {categorie: cat, sousCategorie: null, budget: somme(ls, l => l.budget), realise: somme(ls, l => l.realise), sousLignes: ls.length};
+    return {categorie: cat, sousCategorie: null, budget: somme(ls, l => l.budget), realise: somme(ls, l => l.realise), saisi: somme(ls, l => l.saisi || 0), sousLignes: ls.length};
   }));
-  const ecarts = lignesEcarts.filter(l => l.budget > 0 || l.realise > 0).map(l => Object.assign({}, l, {ecart: l.budget - l.realise})).sort((x, y) => Math.abs(y.ecart) - Math.abs(x.ecart)).slice(0, 6);
-  deux.appendChild(h("section", {class: "carte"}, h("h2", null, "Plus forts écarts du mois"),
-    tableau([{titre: "Poste"}, {titre: "Budget", num: true}, {titre: "Réalisé", num: true}, {titre: "Écart", num: true}], ecarts, {ligne: l => h("tr", {class: "cliquable", onclick: () => l.sousCategorie === null ? aller("budget", {}) : aller("operations", {categorie: l.categorie + "|" + l.sousCategorie, mois: m})},
+  const ecarts = lignesEcarts.filter(l => l.budget > 0.5 || l.realise > 0.5).map(l => Object.assign({}, l, {ecart: l.budget - l.realise})).sort((x, y) => Math.abs(y.ecart) - Math.abs(x.ecart)).slice(0, 6);
+  const saisiEcarts = somme(ecarts, l => l.saisi || 0);
+  deux.appendChild(h("section", {class: "carte"}, h("h2", null, "Plus forts écarts du mois" + (enCours ? ", au " + dateCourte(auj) : "")),
+    tableau([{titre: "Poste"}, {titre: enCours ? "Budget à date" : "Budget", num: true}, {titre: "Réalisé", num: true}, {titre: "Écart", num: true}], ecarts, {ligne: l => h("tr", {class: "cliquable", onclick: () => l.sousCategorie === null ? aller("budget", {}) : aller("operations", {categorie: l.categorie + "|" + l.sousCategorie, mois: m})},
       h("td", null, l.sousCategorie === null ? l.categorie : l.categorie + " › " + l.sousCategorie,
-        l.sousCategorie === null ? h("span", {class: "petit discret"}, " (" + l.sousLignes + " sous-catégories, budget moins détaillé que le classement)") : null, l.horsBudget ? h("span", {class: "petit discret"}, " (hors budget)") : null), h("td", {class: "num"}, euros(l.budget, 0)), h("td", {class: "num"}, euros(l.realise, 0)),
-      h("td", {class: "num " + (l.ecart < 0 ? "neg" : "pos")}, eurosSigne(Math.round(l.ecart)))), vide: "Aucune dépense ce mois-ci."})));
+        l.sousCategorie === null ? h("span", {class: "petit discret"}, " (" + l.sousLignes + " sous-catégories, budget moins détaillé que le classement)") : null, l.horsBudget ? h("span", {class: "petit discret"}, " (hors budget)") : null), h("td", {class: "num"}, euros(l.budget, 0)), h("td", {class: "num"}, euros(l.realise, 0), (l.saisi || 0) > 0.5 ? h("div", {class: "petit discret"}, "dont " + euros(l.saisi, 0) + " saisis") : null),
+      h("td", {class: "num " + (l.ecart < 0 ? "neg" : "pos")}, eurosSigne(Math.round(l.ecart)))), vide: "Aucune dépense ce mois-ci."}),
+    enCours ? h("p", {class: "note"}, "Mois en cours : budget prévu au " + dateCourte(auj) + " (une ligne à jour de prélèvement compte une fois ce jour passé, les autres au prorata des jours écoulés) ; réalisé = opérations"
+      + (saisiEcarts > 0.5 ? " + tickets et factures saisis, pas encore au relevé" : "") + ".") : null));
   }
   const lieux = LIVRE.parametres.lieux;
   const [p1, p2] = annee ? [1, 12] : [mo, mo];
