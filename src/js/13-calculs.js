@@ -186,8 +186,7 @@ function soldeCompte(compte, date){
     return somme(vivants("operations").filter(o => o.compte === compte.id && o.date <= date && (!o.dateDebit || o.dateDebit > date) && !(o.lien && o.montant > 0)), o => o.montant);
   }
   if (["courant", "especes"].includes(compte.type)){
-    const releves = vivants("soldes").filter(s => s.compte === compte.id && s.date <= date).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.debut ? 1 : -1));
-    const ref = releves[0];
+    const ref = soldeDeReference(compte, date);
     if (!ref){
       if (compte.type === "especes") return somme(vivants("operations").filter(o => o.compte === compte.id && o.date <= date && o.montant > 0), o => o.montant)
         + somme(vivants("operations").filter(o => o.compte === compte.id && o.date <= date && o.montant < 0), o => o.montant);
@@ -200,6 +199,14 @@ function soldeCompte(compte, date){
   }
   const v = derniereValorisation(compte.id, date);
   return v ? v.valeur : null;
+}
+/* Solde enregistré (relevé ou export) sur lequel repose le solde d'un compte courant à une date ; une opération
+   l'a déjà dans ses chiffres si elle est datée d'avant (ou du jour même, sauf pour un solde de début de période). */
+function soldeDeReference(compte, date){
+  return vivants("soldes").filter(s => s.compte === compte.id && s.date <= date).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.debut ? 1 : -1))[0] || null;
+}
+function comprisDansSolde(ref, d){
+  return !!ref && (d < ref.date || (d === ref.date && !ref.debut));
 }
 function derniereValorisation(compteId, date){
   return vivants("valorisations").filter(v => v.compte === compteId && v.date <= date).sort((a, b) => a.date < b.date ? 1 : -1)[0] || null;

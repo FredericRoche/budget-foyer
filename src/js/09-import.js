@@ -273,12 +273,18 @@ function preparerClotureLcl(lu){
     enTropCartes = a.enTrop; conformesCartes = a.conformes;
   }
   const cartes = (lu.cartes || []).length ? preparerCartesPdf(lu) : null;
-  const soldeApp = soldeCompte(compte, fin);
-  const ecartSolde = r.soldeFin === null || soldeApp === null ? null : Math.round((r.soldeFin - (soldeApp + somme(manquants, l => l.montant))) * 100) / 100;
+  // Les manquantes datées d'avant le solde de référence (export CSV tiré en cours de période) sont déjà dans ce solde :
+  // les y ajouter les compterait deux fois. Constaté le 08/12/2026 : la ligne « RELEVE CB AU 30/11 », absente de
+  // l'export du 25/11 au 03/12 mais comprise dans son solde (achats carte détaillés), faisait un faux écart de son montant.
+  const soldeApp = soldeCompte(compte, fin), ref = soldeDeReference(compte, fin);
+  const ajoutsSolde = manquants.filter(l => !comprisDansSolde(ref, l.date));
+  const ecartSolde = r.soldeFin === null || soldeApp === null ? null : Math.round((r.soldeFin - (soldeApp + somme(ajoutsSolde, l => l.montant))) * 100) / 100;
+  const base = ref && ref.date > debut ? " ; base : solde du " + dateFr(ref.date) + (/\.csv$/i.test(ref.source || "") ? " lu dans l'export CSV" : "") : "";
   const controles = [r.controle,
     {ok: !manquants.length && !cpt.enTrop.length, texte: "compte : " + cpt.conformes + " écriture(s) conforme(s)" + (manquants.length ? ", " + manquants.length + " manquante(s)" : "") + (cpt.enTrop.length ? ", " + cpt.enTrop.length + " en trop dans l'application" : "")},
     lignesCartes.length ? {ok: !(cartes?.nouvelles?.length) && !enTropCartes.length, texte: "cartes : " + conformesCartes + " achat(s) conforme(s)" + (cartes?.nouvelles?.length ? ", " + cartes.nouvelles.length + " manquant(s)" : "") + (enTropCartes.length ? ", " + enTropCartes.length + " en trop dans l'application" : "")} : null,
-    ecartSolde === null ? null : {ok: Math.abs(ecartSolde) < 0.01, texte: Math.abs(ecartSolde) < 0.01 ? "solde au " + dateFr(fin) + " : " + euros(r.soldeFin) + ", identique" : "solde au " + dateFr(fin) + " : relevé " + euros(r.soldeFin) + ", application " + euros(r.soldeFin - ecartSolde) + " (après ajouts)"}
+    ecartSolde === null ? null : {ok: Math.abs(ecartSolde) < 0.01, texte: Math.abs(ecartSolde) < 0.01 ? "solde au " + dateFr(fin) + " : " + euros(r.soldeFin) + ", identique" : "solde au " + dateFr(fin) + " : relevé " + euros(r.soldeFin) + ", application " + euros(r.soldeFin - ecartSolde) + " (après ajouts" + base + ")"
+      + (base && ajoutsSolde.length < manquants.length ? ", " + (manquants.length - ajoutsSolde.length) + " ajout(s) antérieur(s) déjà compris dans ce solde" : "")}
   ].filter(Boolean);
   // Doublons exacts parmi les lignes en trop : même compte, jour, montant et libellé qu'une autre opération gardée
   const cleDbl = o => [o.compte, o.date, versCentimes(o.montant), (o.libelle || "").trim().toUpperCase()].join("|");

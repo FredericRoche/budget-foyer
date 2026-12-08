@@ -1000,6 +1000,11 @@ async function autotest(){
         v("clôture : doublon exact repéré (l'original apparié reste)", [(pcd.doublonsExacts.has(oDup.id) ? 1 : 0) + (pcd.doublonsExacts.has(oDeja.id) ? 1 : 0), pcd.doublonsExacts.has(oTrop.id)], [1, false]);
         supprimer("operations", oDup.id);
         v("clôture : conforme à 4 jours près, manquants proposés, ligne en trop signalée (non cochée)", [pc.conformes, pc.manquants.map(l => l.montant), pc.enTrop.map(o => o.id), pc.choixEnTrop.size], [1, [1454.82, -120], [oTrop.id], 0]);
+        // Solde d'un export CSV tiré en cours de période : les manquantes d'avant y sont déjà (débit des cartes compris)
+        const sCsv = enregistrer("soldes", {compte: cj.id, date: "2027-05-03", solde: 2266.82, source: "essai.csv"});
+        const pcCsv = preparerClotureLcl(lu);
+        v("clôture : manquantes antérieures au solde d'un export CSV non recomptées dans le contrôle du solde", [pcCsv.controles[pcCsv.controles.length - 1].ok, pcCsv.manquants.length], [true, 2]);
+        supprimer("soldes", sCsv.id);
         const rr = appliquerClotureLcl(pc);
         const cb = vivants("operations").find(o => o.compte === cj.id && /^RELEVE CB AU/.test(o.libelle) && o.date === "2027-04-30");
         v("clôture appliquée : ajouts, rien supprimé sans coche, débit des cartes en Transfert, clôture notée", [rr.ajoutees, rr.supprimees, !!obtenir("operations", oTrop.id), cb?.sousCategorie, !!(LIVRE.parametres.clotures || {})[cj.id + "|2027-05-07"]], [2, 0, true, "Facture cartes", true]);

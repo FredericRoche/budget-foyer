@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-KeXZghz4a8s73ZKKsa6Xa2lA2JaqJCTf12+rFtvaiC0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-qUIKj1Do0DtKW7abwOKOSCu2YGws54LHCgH7ooN0zhc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-05.1645";
+const VERSION_APP = "2026-12-08.1852";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -2788,12 +2788,18 @@ function preparerClotureLcl(lu){
     enTropCartes = a.enTrop; conformesCartes = a.conformes;
   }
   const cartes = (lu.cartes || []).length ? preparerCartesPdf(lu) : null;
-  const soldeApp = soldeCompte(compte, fin);
-  const ecartSolde = r.soldeFin === null || soldeApp === null ? null : Math.round((r.soldeFin - (soldeApp + somme(manquants, l => l.montant))) * 100) / 100;
+  // Les manquantes datées d'avant le solde de référence (export CSV tiré en cours de période) sont déjà dans ce solde :
+  // les y ajouter les compterait deux fois. Constaté le 08/12/2026 : la ligne « RELEVE CB AU 30/11 », absente de
+  // l'export du 25/11 au 03/12 mais comprise dans son solde (achats carte détaillés), faisait un faux écart de son montant.
+  const soldeApp = soldeCompte(compte, fin), ref = soldeDeReference(compte, fin);
+  const ajoutsSolde = manquants.filter(l => !comprisDansSolde(ref, l.date));
+  const ecartSolde = r.soldeFin === null || soldeApp === null ? null : Math.round((r.soldeFin - (soldeApp + somme(ajoutsSolde, l => l.montant))) * 100) / 100;
+  const base = ref && ref.date > debut ? " ; base : solde du " + dateFr(ref.date) + (/\.csv$/i.test(ref.source || "") ? " lu dans l'export CSV" : "") : "";
   const controles = [r.controle,
     {ok: !manquants.length && !cpt.enTrop.length, texte: "compte : " + cpt.conformes + " écriture(s) conforme(s)" + (manquants.length ? ", " + manquants.length + " manquante(s)" : "") + (cpt.enTrop.length ? ", " + cpt.enTrop.length + " en trop dans l'application" : "")},
     lignesCartes.length ? {ok: !(cartes?.nouvelles?.length) && !enTropCartes.length, texte: "cartes : " + conformesCartes + " achat(s) conforme(s)" + (cartes?.nouvelles?.length ? ", " + cartes.nouvelles.length + " manquant(s)" : "") + (enTropCartes.length ? ", " + enTropCartes.length + " en trop dans l'application" : "")} : null,
-    ecartSolde === null ? null : {ok: Math.abs(ecartSolde) < 0.01, texte: Math.abs(ecartSolde) < 0.01 ? "solde au " + dateFr(fin) + " : " + euros(r.soldeFin) + ", identique" : "solde au " + dateFr(fin) + " : relevé " + euros(r.soldeFin) + ", application " + euros(r.soldeFin - ecartSolde) + " (après ajouts)"}
+    ecartSolde === null ? null : {ok: Math.abs(ecartSolde) < 0.01, texte: Math.abs(ecartSolde) < 0.01 ? "solde au " + dateFr(fin) + " : " + euros(r.soldeFin) + ", identique" : "solde au " + dateFr(fin) + " : relevé " + euros(r.soldeFin) + ", application " + euros(r.soldeFin - ecartSolde) + " (après ajouts" + base + ")"
+      + (base && ajoutsSolde.length < manquants.length ? ", " + (manquants.length - ajoutsSolde.length) + " ajout(s) antérieur(s) déjà compris dans ce solde" : "")}
   ].filter(Boolean);
   // Doublons exacts parmi les lignes en trop : même compte, jour, montant et libellé qu'une autre opération gardée
   const cleDbl = o => [o.compte, o.date, versCentimes(o.montant), (o.libelle || "").trim().toUpperCase()].join("|");
@@ -5870,8 +5876,7 @@ function soldeCompte(compte, date){
     return somme(vivants("operations").filter(o => o.compte === compte.id && o.date <= date && (!o.dateDebit || o.dateDebit > date) && !(o.lien && o.montant > 0)), o => o.montant);
   }
   if (["courant", "especes"].includes(compte.type)){
-    const releves = vivants("soldes").filter(s => s.compte === compte.id && s.date <= date).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.debut ? 1 : -1));
-    const ref = releves[0];
+    const ref = soldeDeReference(compte, date);
     if (!ref){
       if (compte.type === "especes") return somme(vivants("operations").filter(o => o.compte === compte.id && o.date <= date && o.montant > 0), o => o.montant)
         + somme(vivants("operations").filter(o => o.compte === compte.id && o.date <= date && o.montant < 0), o => o.montant);
@@ -5884,6 +5889,14 @@ function soldeCompte(compte, date){
   }
   const v = derniereValorisation(compte.id, date);
   return v ? v.valeur : null;
+}
+/* Solde enregistré (relevé ou export) sur lequel repose le solde d'un compte courant à une date ; une opération
+   l'a déjà dans ses chiffres si elle est datée d'avant (ou du jour même, sauf pour un solde de début de période). */
+function soldeDeReference(compte, date){
+  return vivants("soldes").filter(s => s.compte === compte.id && s.date <= date).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.debut ? 1 : -1))[0] || null;
+}
+function comprisDansSolde(ref, d){
+  return !!ref && (d < ref.date || (d === ref.date && !ref.debut));
 }
 function derniereValorisation(compteId, date){
   return vivants("valorisations").filter(v => v.compte === compteId && v.date <= date).sort((a, b) => a.date < b.date ? 1 : -1)[0] || null;
@@ -12274,6 +12287,11 @@ async function autotest(){
         v("clôture : doublon exact repéré (l'original apparié reste)", [(pcd.doublonsExacts.has(oDup.id) ? 1 : 0) + (pcd.doublonsExacts.has(oDeja.id) ? 1 : 0), pcd.doublonsExacts.has(oTrop.id)], [1, false]);
         supprimer("operations", oDup.id);
         v("clôture : conforme à 4 jours près, manquants proposés, ligne en trop signalée (non cochée)", [pc.conformes, pc.manquants.map(l => l.montant), pc.enTrop.map(o => o.id), pc.choixEnTrop.size], [1, [1454.82, -120], [oTrop.id], 0]);
+        // Solde d'un export CSV tiré en cours de période : les manquantes d'avant y sont déjà (débit des cartes compris)
+        const sCsv = enregistrer("soldes", {compte: cj.id, date: "2027-05-03", solde: 2266.82, source: "essai.csv"});
+        const pcCsv = preparerClotureLcl(lu);
+        v("clôture : manquantes antérieures au solde d'un export CSV non recomptées dans le contrôle du solde", [pcCsv.controles[pcCsv.controles.length - 1].ok, pcCsv.manquants.length], [true, 2]);
+        supprimer("soldes", sCsv.id);
         const rr = appliquerClotureLcl(pc);
         const cb = vivants("operations").find(o => o.compte === cj.id && /^RELEVE CB AU/.test(o.libelle) && o.date === "2027-04-30");
         v("clôture appliquée : ajouts, rien supprimé sans coche, débit des cartes en Transfert, clôture notée", [rr.ajoutees, rr.supprimees, !!obtenir("operations", oTrop.id), cb?.sousCategorie, !!(LIVRE.parametres.clotures || {})[cj.id + "|2027-05-07"]], [2, 0, true, "Facture cartes", true]);
