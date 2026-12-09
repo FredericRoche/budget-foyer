@@ -1542,8 +1542,8 @@ async function autotest(){
           op(-9, {commercant: fb.id, sousCategorie: "Autre essai"}), op(-7, {commercant: null})];
         const r = fichesDuPoste(P);
         v("fournisseurs : fiches d'un poste, montant par fiche (part ventilée seule), opérations sans fiche",
-          [r.parFiche.size, r.parFiche.get(fa.id)?.nb, Math.round(r.parFiche.get(fa.id)?.montant), Math.round(r.parFiche.get(fb.id)?.montant), r.sansFiche.nb, fichesDuPoste("").parFiche.size],
-          [2, 2, -50, -15, 1, 0]);
+          [r.parFiche.size, r.parFiche.get(fa.id)?.nb, Math.round(r.parFiche.get(fa.id)?.montant), Math.round(r.parFiche.get(fb.id)?.montant), r.sansFiche.nb, fichesDuPoste("").parFiche.size, fichesDuPoste(P, "2039").parFiche.size, fichesDuPoste(P, "2038").parFiche.size],
+          [2, 2, -50, -15, 1, 0, 2, 0]);
         for (const o of os) supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("commercants", fb.id);
       }
       v("justificatifs : recherche par fournisseur, nature, montant (virgule ou point) et date",

@@ -77,10 +77,11 @@ async function nouveauFournisseur(etat){
    pour trier un poste fourre-tout (« non spécifié », « non détaillé ») fiche par fiche et donner à chacune sa
    ligne précise (demande du 09/12/2026). Même règle que le filtre de l'écran Opérations. Les opérations sans
    fiche sont comptées à part : seul l'écran Opérations peut les reclasser. */
-function fichesDuPoste(cle){
+function fichesDuPoste(cle, annee){
   const [cat, sous] = (cle || "").split("|"), parFiche = new Map(), sansFiche = {nb: 0, montant: 0};
   if (!cat) return {parFiche, sansFiche};
   for (const o of vivants("operations")){
+    if (annee && !o.date.startsWith(annee)) continue;
     const parts = partsDe(o).filter(p => p.categorie === cat && (!sous || p.sousCategorie === sous));
     if (!parts.length) continue;
     const m = somme(parts, p => p.montant), r = o.commercant ? (parFiche.get(o.commercant) || parFiche.set(o.commercant, {nb: 0, montant: 0}).get(o.commercant)) : sansFiche;
@@ -91,9 +92,15 @@ function fichesDuPoste(cle){
 
 declarerEcran("commercants", {titre: "Fournisseurs", rendre(c, etat){
   const q = norm(etat.recherche || "");
-  const nbAchats = new Map(); for (const o of vivants("operations")) if (o.commercant) nbAchats.set(o.commercant, (nbAchats.get(o.commercant) || 0) + 1);
-  const poste = etat.poste ? fichesDuPoste(etat.poste) : null;
-  const liste = vivants("commercants").filter(x => (!q || norm(x.nom + " " + (x.alias || []).join(" ")).includes(q)) && (!etat.aVerifier || !x.verifie) && (!etat.deuxPlus || (nbAchats.get(x.id) || 0) >= 2) && (!poste || poste.parFiche.has(x.id)));
+  // Année d'activité (demande du 09/12/2026) : ne garder que les fiches qui ont acheté cette année-là ; les achats
+  // et le poste sont alors comptés sur cette seule année
+  const annees = [...new Set(vivants("operations").map(o => o.date.slice(0, 4)))].sort().reverse();
+  if (etat.annee && !annees.includes(etat.annee)) etat.annee = "";
+  const nbAchats = new Map(); for (const o of vivants("operations")) if (o.commercant && (!etat.annee || o.date.startsWith(etat.annee))) nbAchats.set(o.commercant, (nbAchats.get(o.commercant) || 0) + 1);
+  const poste = etat.poste ? fichesDuPoste(etat.poste, etat.annee) : null;
+  const liste = vivants("commercants").filter(x => (!q || norm(x.nom + " " + (x.alias || []).join(" ")).includes(q)) && (!etat.aVerifier || !x.verifie) && (!etat.deuxPlus || (nbAchats.get(x.id) || 0) >= 2) && (!poste || poste.parFiche.has(x.id)) && (!etat.annee || nbAchats.has(x.id)));
+  const choixAnnee = selection([["", "Toutes années"], ...annees.map(a => [a, "Actifs en " + a])], etat.annee || "",
+    {title: "Ne montrer que les fiches qui ont des achats cette année-là", onchange: e => { etat.annee = e.target.value; rafraichirEcran(); }});
   const choixPoste = selection([["", "Tous les postes"], ...listeCategories().map(([a, b]) => [a + "|" + b, a + " › " + b])], etat.poste || "",
     {title: "Ne montrer que les fiches dont des opérations sont classées dans ce poste", onchange: e => { etat.poste = e.target.value; rafraichirEcran(); }});
   const nbVerifies = vivants("commercants").filter(x => x.verifie).length;
@@ -101,7 +108,7 @@ declarerEcran("commercants", {titre: "Fournisseurs", rendre(c, etat){
   let t = 0; recherche.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { etat.recherche = recherche.value; rafraichirEcran(); const r = document.querySelector("#contenu input[type=search]"); if (r){ r.focus(); r.setSelectionRange(r.value.length, r.value.length); } }, 250); });
   const filtre = h("label", {class: "case", style: {margin: 0}}, h("input", {type: "checkbox", checked: !!etat.aVerifier, onchange: e => { etat.aVerifier = e.target.checked; rafraichirEcran(); }}), " à vérifier seulement");
   const filtre2 = h("label", {class: "case", style: {margin: 0}}, h("input", {type: "checkbox", checked: !!etat.deuxPlus, onchange: e => { etat.deuxPlus = e.target.checked; rafraichirEcran(); }}), " 2 achats et plus");
-  c.appendChild(entete("Fournisseurs", "Fichier appris de vos validations et corrections · " + vivants("commercants").length + " fournisseurs, dont " + nbVerifies + " vérifiés", [recherche, choixPoste, filtre, filtre2,
+  c.appendChild(entete("Fournisseurs", "Fichier appris de vos validations et corrections · " + vivants("commercants").length + " fournisseurs, dont " + nbVerifies + " vérifiés", [recherche, choixPoste, choixAnnee, filtre, filtre2,
     h("button", {class: "discret", onclick: () => nouveauFournisseur(etat)}, "Nouveau fournisseur…"),
     h("button", {class: "discret", onclick: () => fusionDialogue()}, "Fusionner deux fiches…"),
     h("button", {class: "discret", onclick: () => dialogueClasserFiches()}, "Classer d'après les opérations…"),
@@ -122,13 +129,13 @@ declarerEcran("commercants", {titre: "Fournisseurs", rendre(c, etat){
   }
   if (poste){
     const [pc, ps] = etat.poste.split("|");
-    c.appendChild(h("p", {class: "note"}, liste.length + " fiche(s) ont des opérations en " + pc + " › " + ps + ". Ouvrez chacune, choisissez sa « Catégorie par défaut » précise, puis « Enregistrer (vérifié) » : ses opérations suivent (les déjà validées sur votre accord). Un commerce mixte se laisse dans ce poste et se ventile au ticket.",
+    c.appendChild(h("p", {class: "note"}, liste.length + " fiche(s) ont des opérations en " + pc + " › " + ps + (etat.annee ? " en " + etat.annee : "") + ". Ouvrez chacune, choisissez sa « Catégorie par défaut » précise, puis « Enregistrer (vérifié) » : ses opérations suivent (les déjà validées sur votre accord). Un commerce mixte se laisse dans ce poste et se ventile au ticket.",
       poste.sansFiche.nb ? [" ", poste.sansFiche.nb + " opération(s) de ce poste n'ont pas de fiche : ", h("button", {class: "mini discret", onclick: () => aller("operations", {categorie: etat.poste, recherche: "", compte: "", mois: ""})}, "les voir dans Opérations")] : null));
   }
   const choisi = etat.choisi ? obtenir("commercants", etat.choisi) : null;
   const g = h("div", {class: choisi ? "avec-panneau" : ""});
   g.appendChild(tableau([{titre: "Fournisseur", cle: x => x.nom}, {titre: "Alias reconnus"}, {titre: "Classement par défaut", cle: x => x.categorie || ""}, {titre: "Lieu", cle: x => x.lieu || ""},
-    {titre: "Achats", num: true, cle: x => nbAchats.get(x.id) || 0}, ...(poste ? [{titre: "Dans le poste", num: true, cle: x => -poste.parFiche.get(x.id).montant}] : [])],
+    {titre: etat.annee ? "Achats " + etat.annee : "Achats", num: true, cle: x => nbAchats.get(x.id) || 0}, ...(poste ? [{titre: "Dans le poste", num: true, cle: x => -poste.parFiche.get(x.id).montant}] : [])],
     liste, {classe: "serre", tri: poste ? 5 : 4, sens: -1, limite: 400, ligne: x => {
       const rep = x.variable ? repartitionCommercant(x) : null;
       return h("tr", {class: "cliquable" + (x === choisi ? " choisie" : ""), onclick: () => { etat.choisi = x.id; rafraichirEcran(); }},
