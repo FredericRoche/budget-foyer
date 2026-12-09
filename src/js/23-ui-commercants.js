@@ -153,6 +153,8 @@ function panneauCommercant(x, etat, n){
   const vu = !x.categorie && !x.variable ? classementConstate(x) : null;   // fiche sans défaut : on propose le classement de ses opérations
   const cat = selectionCategorie(x.categorie || vu?.categorie || "", x.sousCategorie || vu?.sousCategorie || "");
   const nature = selectionNature(x.nature || vu?.nature || "Courante");
+  const majNature = () => { const v = valeurCategorie(cat), i = natureImposee(v.categorie, v.sousCategorie); if (i) nature.value = i; else if (nature.disabled) nature.value = natureParDefaut(v.categorie, v.sousCategorie); nature.disabled = !!i; };
+  cat.addEventListener("change", majNature); majNature();
   const lieu = selectionLieu(x.lieu || vu?.lieu || "");
   const aliasListe = h("div");
   const rendreAlias = () => { vider(aliasListe); for (const a of x.alias || []) aliasListe.appendChild(h("div", {class: "petit"}, a, " ", h("button", {class: "mini discret", onclick: () => { x.alias = x.alias.filter(b => b !== a); enregistrer("commercants", x); invaliderIndex(); rendreAlias(); }}, "✕"))); };
@@ -174,13 +176,13 @@ function panneauCommercant(x, etat, n){
     h("div", {class: "outils", style: {marginTop: ".8rem"}},
       h("button", {class: "primaire mini", onclick: async () => {
         const v = valeurCategorie(cat);
-        Object.assign(x, {nom: nom.value.trim() || x.nom, nature: nature.value, lieu: lieu.value, verifie: true}, v.categorie === "À préciser" ? {categorie: "", sousCategorie: "", fixe: false} : Object.assign(v, {fixe: true}));
+        Object.assign(x, {nom: nom.value.trim() || x.nom, nature: natureImposee(v.categorie, v.sousCategorie) || nature.value, lieu: lieu.value, verifie: true}, v.categorie === "À préciser" ? {categorie: "", sousCategorie: "", fixe: false} : Object.assign(v, {fixe: true}));
         enregistrer("commercants", x);
         if (x.fixe){
           let k = 0;
           for (const op of vivants("operations").filter(o => o.commercant === x.id && !o.verrou)){ classerAutomatiquement(op); enregistrer("operations", op); k++; }
           // Opérations déjà validées (reprise du classeur, corrections) classées autrement : sur demande seulement
-          const autres = vivants("operations").filter(o => o.commercant === x.id && o.verrou && !o.ventilation && (o.categorie !== x.categorie || o.sousCategorie !== x.sousCategorie || (x.lieu && o.lieu !== x.lieu)));
+          const autres = vivants("operations").filter(o => o.commercant === x.id && o.verrou && !o.ventilation && (o.categorie !== x.categorie || o.sousCategorie !== x.sousCategorie || (x.lieu && o.lieu !== x.lieu) || (natureImposee(x.categorie, x.sousCategorie) && o.nature !== x.nature)));
           if (autres.length && await dialogue({titre: "Opérations déjà validées", corps: h("p", null, autres.length + " opération(s) validée(s) de « " + x.nom + " » sont classées autrement (par exemple " + autres[0].categorie + " › " + autres[0].sousCategorie + "). Les reclasser en " + x.categorie + " › " + x.sousCategorie + (x.lieu ? ", " + x.lieu : "") + " ?"),
               actions: [{libelle: "Laisser telles quelles", classe: "discret", valeur: false}, {libelle: "Reclasser", classe: "primaire", valeur: true}]})){
             for (const op of autres) enregistrer("operations", Object.assign(op, {categorie: x.categorie, sousCategorie: x.sousCategorie, nature: x.nature || op.nature}, x.lieu ? {lieu: x.lieu} : {}));

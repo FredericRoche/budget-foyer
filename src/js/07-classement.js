@@ -217,10 +217,18 @@ function proposerClassement(op){
   if (sec) return Object.assign(sec, {nature: natureParDefaut(sec.categorie), lieu: c?.lieu || "", sur: false, suggestions});
   return {categorie: "À préciser", sousCategorie: "À préciser", nature: op.montant > 0 ? "Revenu" : "Courante", lieu: "", origine: "inconnu", sur: false, suggestions};
 }
-function natureParDefaut(categorie){
+/* Nature imposée par la catégorie d'un projet (catégorie entière ou sous-catégorie rattachée à un projet) :
+   « Exceptionnelle », la seule que le réalisé compte en projet. Constat du 09/12/2026 : un paiement d'architecte
+   resté en « Hors budget » (nature reprise de la fiche) sortait du réalisé et du projet ; choisir la nature à
+   chaque saisie n'est pas intuitif. Elle n'est donc plus à choisir : la catégorie la fixe. */
+function natureImposee(categorie, sousCategorie){
+  try { return categorie && reglesProjets().some(r => r.categorie === categorie && (!r.sousCategorie || r.sousCategorie === sousCategorie)) ? "Exceptionnelle" : null; }
+  catch (e) { return null; }
+}
+function natureParDefaut(categorie, sousCategorie){
   if (categorie === "Revenus") return "Revenu";
   // Catégorie rattachée à un projet (travaux…) : dépense exceptionnelle, suivie dans Projets, hors marche courante
-  try { if (categorie && reglesProjets().some(r => r.categorie === categorie && !r.sousCategorie)) return "Exceptionnelle"; } catch (e) {}
+  const imposee = natureImposee(categorie, sousCategorie); if (imposee) return imposee;
   if (["Transfert", "Épargne", "Patrimoine"].includes(categorie)) return "Hors budget";
   return "Courante";
 }
@@ -229,7 +237,7 @@ function classerAutomatiquement(op){
   if (op.verrou) return op;
   if (!op.commercant){ const c = assurerCommercant(op.libelle); if (c) op.commercant = c.id; }
   const p = proposerClassement(op);
-  Object.assign(op, {categorie: p.categorie, sousCategorie: p.sousCategorie, nature: p.nature, origine: p.origine,
+  Object.assign(op, {categorie: p.categorie, sousCategorie: p.sousCategorie, nature: natureImposee(p.categorie, p.sousCategorie) || p.nature, origine: p.origine,
     statut: p.categorie === "À préciser" ? "a_preciser" : (p.sur ? "classe" : "propose")});
   if (p.lieu && !op.lieu) op.lieu = p.lieu;
   if (p.natureExacte && !op.natureExacte) op.natureExacte = p.natureExacte;

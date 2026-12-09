@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-v/uJNQ1LY6T8wIZKk9a4YnoQREFPrjxl15Skmtbq+mw=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-/dB/EVxUQl9Nqm/pf5obzYvO7W96kHOuIB5PJES1BO0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-09.1230";
+const VERSION_APP = "2026-12-09.1302";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -1947,10 +1947,18 @@ function proposerClassement(op){
   if (sec) return Object.assign(sec, {nature: natureParDefaut(sec.categorie), lieu: c?.lieu || "", sur: false, suggestions});
   return {categorie: "À préciser", sousCategorie: "À préciser", nature: op.montant > 0 ? "Revenu" : "Courante", lieu: "", origine: "inconnu", sur: false, suggestions};
 }
-function natureParDefaut(categorie){
+/* Nature imposée par la catégorie d'un projet (catégorie entière ou sous-catégorie rattachée à un projet) :
+   « Exceptionnelle », la seule que le réalisé compte en projet. Constat du 09/12/2026 : un paiement d'architecte
+   resté en « Hors budget » (nature reprise de la fiche) sortait du réalisé et du projet ; choisir la nature à
+   chaque saisie n'est pas intuitif. Elle n'est donc plus à choisir : la catégorie la fixe. */
+function natureImposee(categorie, sousCategorie){
+  try { return categorie && reglesProjets().some(r => r.categorie === categorie && (!r.sousCategorie || r.sousCategorie === sousCategorie)) ? "Exceptionnelle" : null; }
+  catch (e) { return null; }
+}
+function natureParDefaut(categorie, sousCategorie){
   if (categorie === "Revenus") return "Revenu";
   // Catégorie rattachée à un projet (travaux…) : dépense exceptionnelle, suivie dans Projets, hors marche courante
-  try { if (categorie && reglesProjets().some(r => r.categorie === categorie && !r.sousCategorie)) return "Exceptionnelle"; } catch (e) {}
+  const imposee = natureImposee(categorie, sousCategorie); if (imposee) return imposee;
   if (["Transfert", "Épargne", "Patrimoine"].includes(categorie)) return "Hors budget";
   return "Courante";
 }
@@ -1959,7 +1967,7 @@ function classerAutomatiquement(op){
   if (op.verrou) return op;
   if (!op.commercant){ const c = assurerCommercant(op.libelle); if (c) op.commercant = c.id; }
   const p = proposerClassement(op);
-  Object.assign(op, {categorie: p.categorie, sousCategorie: p.sousCategorie, nature: p.nature, origine: p.origine,
+  Object.assign(op, {categorie: p.categorie, sousCategorie: p.sousCategorie, nature: natureImposee(p.categorie, p.sousCategorie) || p.nature, origine: p.origine,
     statut: p.categorie === "À préciser" ? "a_preciser" : (p.sur ? "classe" : "propose")});
   if (p.lieu && !op.lieu) op.lieu = p.lieu;
   if (p.natureExacte && !op.natureExacte) op.natureExacte = p.natureExacte;
@@ -7340,6 +7348,11 @@ function panneauOperation(o, etat){
   for (const [n] of Object.entries(cm?.natures || {}).sort((a, b) => b[1] - a[1]).slice(0, 4)) sugg.appendChild(h("button", {onclick: () => { nature.value = n; }}, n));
   const selCat = selectionCategorie(o.categorie, o.sousCategorie);
   const selNat = selectionNature(o.nature);
+  // Catégorie de projet : nature fixée (« Exceptionnelle »), plus à choisir (09/12/2026)
+  const noteNat = h("div", {class: "petit discret"});
+  const majNature = () => { const v = valeurCategorie(selCat), i = natureImposee(v.categorie, v.sousCategorie);
+    if (i) selNat.value = i; else if (selNat.disabled) selNat.value = natureParDefaut(v.categorie, v.sousCategorie); selNat.disabled = !!i; noteNat.textContent = i ? "fixée par le projet" : ""; };
+  selCat.addEventListener("change", majNature); majNature();
   const selLieu = selectionLieu(o.lieu);
   const selProjet = selection([["", "—"], ...nomsProjets().map(n => [n, n])], o.projet || "");
   const js = (o.justificatifs || []).map(id => obtenir("justificatifs", id)).filter(Boolean);
@@ -7353,7 +7366,7 @@ function panneauOperation(o, etat){
     raisons.length ? [h("label", {style: {marginTop: ".6rem"}}, "Raison sociale lue (justificatifs)"), h("div", {class: "petit discret"}, raisons.join(" · "))] : null,
     h("label", {style: {marginTop: ".5rem"}}, "Fournisseur (nom d'usage)"), nomCm,
     h("label", {style: {marginTop: ".5rem"}}, "Nature exacte de la dépense"), nature, sugg,
-    h("dl", {style: {marginTop: ".7rem"}}, h("dt", null, "Catégorie"), h("dd", null, selCat), h("dt", null, "Nature"), h("dd", null, selNat), h("dt", null, "Lieu"), h("dd", null, selLieu), nomsProjets().length ? [h("dt", null, "Projet"), h("dd", null, selProjet)] : null,
+    h("dl", {style: {marginTop: ".7rem"}}, h("dt", null, "Catégorie"), h("dd", null, selCat), h("dt", null, "Nature"), h("dd", null, selNat, noteNat), h("dt", null, "Lieu"), h("dd", null, selLieu), nomsProjets().length ? [h("dt", null, "Projet"), h("dd", null, selProjet)] : null,
       o.ventilation ? [h("dt", null, "Ventilation"), h("dd", null, o.ventilation.map(v => euros(v.montant) + " " + v.sousCategorie + (v.natureExacte ? " (" + v.natureExacte + ")" : "")).join(" · "))] : null,
       h("dt", null, "Justificatifs"), h("dd", null, js.length ? js.map(j => h("button", {class: "lien", onclick: () => voirPiece(j)}, "📎 " + (TYPES_JUSTIF[j.type] || "pièce") + " ")) : h("span", {class: "discret"}, "aucun"),
         h("br"), h("button", {class: "mini discret", style: {marginTop: ".3rem"}, onclick: () => ajouterPieceAOperation(o)}, "Joindre une pièce…"),
@@ -7362,8 +7375,8 @@ function panneauOperation(o, etat){
   p.appendChild(h("div", {class: "outils", style: {marginTop: ".8rem"}},
     h("button", {class: "primaire mini", onclick: () => {
       const v = valeurCategorie(selCat);
-      const corrige = v.categorie !== o.categorie || v.sousCategorie !== o.sousCategorie || selLieu.value !== (o.lieu || "") || selNat.value !== o.nature;
-      Object.assign(o, v, {nature: selNat.value, lieu: selLieu.value, natureExacte: nature.value.trim(), projet: selProjet.value || null});
+      const corrige = v.categorie !== o.categorie || v.sousCategorie !== o.sousCategorie || selLieu.value !== (o.lieu || "") || (natureImposee(v.categorie, v.sousCategorie) || selNat.value) !== o.nature;
+      Object.assign(o, v, {nature: natureImposee(v.categorie, v.sousCategorie) || selNat.value, lieu: selLieu.value, natureExacte: nature.value.trim(), projet: selProjet.value || null});
       // Nom d'usage du commerçant : renomme la fiche (ou la crée) et la rattache
       let fiche = cm;
       const nom = nomCm.value.trim();
@@ -7440,7 +7453,7 @@ async function ventilerOperation(o){
     parts.forEach((p, i) => {
       const m = h("input", {type: "text", value: nombre(Math.abs(p.montant)), style: {width: "7rem"}, oninput: e => { p.montant = -Math.abs(lireMontant(e.target.value) || 0); maj(); }});
       const na = selectionNature(p.nature, {onchange: e => { p.nature = e.target.value; }});
-      const sc = selectionCategorie(p.categorie, p.sousCategorie, {onchange: e => { Object.assign(p, valeurCategorie(e.target)); p.nature = natureParDefaut(p.categorie); na.value = p.nature; }});
+      const sc = selectionCategorie(p.categorie, p.sousCategorie, {onchange: e => { Object.assign(p, valeurCategorie(e.target)); p.nature = natureParDefaut(p.categorie, p.sousCategorie); na.value = p.nature; }});
       const nx = h("input", {type: "text", value: p.natureExacte || "", placeholder: "nature exacte", oninput: e => { p.natureExacte = e.target.value; }});
       const lx = selectionLieu(p.lieu, {onchange: e => { p.lieu = e.target.value; }});
       liste.appendChild(h("div", {class: "outils", style: {marginBottom: ".4rem"}}, m, sc, na, lx, nx, h("button", {class: "mini danger", onclick: () => { parts.splice(i, 1); rendre(); }}, "✕")));
@@ -7458,6 +7471,7 @@ async function ventilerOperation(o){
     {libelle: "Retirer la ventilation", classe: "discret", action: () => { delete o.ventilation; enregistrer("operations", o); return true; }},
     {libelle: "Enregistrer", classe: "primaire", action: () => {
       if (Math.abs(o.montant - somme(parts, p => p.montant)) >= 0.005){ message("La somme des parts doit égaler le montant.", true); return false; }
+      for (const p of parts){ const i = natureImposee(p.categorie, p.sousCategorie); if (i) p.nature = i; }
       o.ventilation = parts.length > 1 ? parts : undefined; if (!o.ventilation) delete o.ventilation; enregistrer("operations", o); return true;
     }}]});
   if (ok === "ticket") return ventilerDepuisTicket(o);
@@ -9039,6 +9053,8 @@ function panneauCommercant(x, etat, n){
   const vu = !x.categorie && !x.variable ? classementConstate(x) : null;   // fiche sans défaut : on propose le classement de ses opérations
   const cat = selectionCategorie(x.categorie || vu?.categorie || "", x.sousCategorie || vu?.sousCategorie || "");
   const nature = selectionNature(x.nature || vu?.nature || "Courante");
+  const majNature = () => { const v = valeurCategorie(cat), i = natureImposee(v.categorie, v.sousCategorie); if (i) nature.value = i; else if (nature.disabled) nature.value = natureParDefaut(v.categorie, v.sousCategorie); nature.disabled = !!i; };
+  cat.addEventListener("change", majNature); majNature();
   const lieu = selectionLieu(x.lieu || vu?.lieu || "");
   const aliasListe = h("div");
   const rendreAlias = () => { vider(aliasListe); for (const a of x.alias || []) aliasListe.appendChild(h("div", {class: "petit"}, a, " ", h("button", {class: "mini discret", onclick: () => { x.alias = x.alias.filter(b => b !== a); enregistrer("commercants", x); invaliderIndex(); rendreAlias(); }}, "✕"))); };
@@ -9060,13 +9076,13 @@ function panneauCommercant(x, etat, n){
     h("div", {class: "outils", style: {marginTop: ".8rem"}},
       h("button", {class: "primaire mini", onclick: async () => {
         const v = valeurCategorie(cat);
-        Object.assign(x, {nom: nom.value.trim() || x.nom, nature: nature.value, lieu: lieu.value, verifie: true}, v.categorie === "À préciser" ? {categorie: "", sousCategorie: "", fixe: false} : Object.assign(v, {fixe: true}));
+        Object.assign(x, {nom: nom.value.trim() || x.nom, nature: natureImposee(v.categorie, v.sousCategorie) || nature.value, lieu: lieu.value, verifie: true}, v.categorie === "À préciser" ? {categorie: "", sousCategorie: "", fixe: false} : Object.assign(v, {fixe: true}));
         enregistrer("commercants", x);
         if (x.fixe){
           let k = 0;
           for (const op of vivants("operations").filter(o => o.commercant === x.id && !o.verrou)){ classerAutomatiquement(op); enregistrer("operations", op); k++; }
           // Opérations déjà validées (reprise du classeur, corrections) classées autrement : sur demande seulement
-          const autres = vivants("operations").filter(o => o.commercant === x.id && o.verrou && !o.ventilation && (o.categorie !== x.categorie || o.sousCategorie !== x.sousCategorie || (x.lieu && o.lieu !== x.lieu)));
+          const autres = vivants("operations").filter(o => o.commercant === x.id && o.verrou && !o.ventilation && (o.categorie !== x.categorie || o.sousCategorie !== x.sousCategorie || (x.lieu && o.lieu !== x.lieu) || (natureImposee(x.categorie, x.sousCategorie) && o.nature !== x.nature)));
           if (autres.length && await dialogue({titre: "Opérations déjà validées", corps: h("p", null, autres.length + " opération(s) validée(s) de « " + x.nom + " » sont classées autrement (par exemple " + autres[0].categorie + " › " + autres[0].sousCategorie + "). Les reclasser en " + x.categorie + " › " + x.sousCategorie + (x.lieu ? ", " + x.lieu : "") + " ?"),
               actions: [{libelle: "Laisser telles quelles", classe: "discret", valeur: false}, {libelle: "Reclasser", classe: "primaire", valeur: true}]})){
             for (const op of autres) enregistrer("operations", Object.assign(op, {categorie: x.categorie, sousCategorie: x.sousCategorie, nature: x.nature || op.nature}, x.lieu ? {lieu: x.lieu} : {}));
@@ -12891,6 +12907,18 @@ async function autotest(){
           [Math.round(f?.an), f?.cle?.tickets, f?.cle?.parts.map(q => q.sousCategorie + "=" + Math.round(q.part * 100)).join(" "), est.lignes.map(q => q.sousCategorie + "=" + Math.round(q.estime)).join(" "), Math.round(est.sansCle)],
           [210, 2, "Légumes essai=67 Crèmerie essai=27", "Légumes essai=140 Crèmerie essai=56", 54]);
         for (const o of [o1, o2, o3, o4]) supprimer("operations", o.id); supprimer("commercants", fm.id);
+      }
+      {
+        // Nature imposée par un projet (09/12/2026) : fiche « Hors budget » en catégorie de projet → Exceptionnelle, comptée en projet
+        const ep = enregistrer("echeances", {libelle: "Projet nature essai", projet: "Chantier nature essai", categorie: "Travaux nature essai", sousCategorie: "", montant: -5000, recurrence: "unique", debut: "2039-12-01", enveloppe: true, active: true});
+        const ev = enregistrer("echeances", {libelle: "Projet auto essai", projet: "Auto essai", categorie: "Voiture essai", sousCategorie: "Achat essai", montant: -5000, recurrence: "unique", debut: "2039-12-01", enveloppe: true, active: true});
+        const fa = enregistrer("commercants", {nom: "Architecte nature essai", alias: ["ARCHI NATURE ESSAI"], stats: {}, natures: {}, categorie: "Travaux nature essai", sousCategorie: "Honoraires", nature: "Hors budget", fixe: true});
+        const o = enregistrer("operations", {compte: "x", date: "2039-06-01", montant: -1000, libelle: "VIR ARCHI NATURE ESSAI", commercant: fa.id});
+        classerAutomatiquement(o);
+        v("projet : nature imposée (fiche « Hors budget » ignorée), sous-catégorie rattachée seule, hors projet libre",
+          [o.nature, estDepenseProjet(o), natureImposee("Voiture essai", "Achat essai"), natureImposee("Voiture essai", "Carburant"), natureParDefaut("Voiture essai", "Carburant"), natureImposee("Alimentation", "Courses")],
+          ["Exceptionnelle", true, "Exceptionnelle", null, "Courante", null]);
+        supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("echeances", ep.id); supprimer("echeances", ev.id);
       }
       {
         // Fournisseurs filtrés par poste (09/12/2026) : fiches d'un poste fourre-tout, part ventilée comprise, sans fiche à part

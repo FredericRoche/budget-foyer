@@ -1534,6 +1534,18 @@ async function autotest(){
         for (const o of [o1, o2, o3, o4]) supprimer("operations", o.id); supprimer("commercants", fm.id);
       }
       {
+        // Nature imposée par un projet (09/12/2026) : fiche « Hors budget » en catégorie de projet → Exceptionnelle, comptée en projet
+        const ep = enregistrer("echeances", {libelle: "Projet nature essai", projet: "Chantier nature essai", categorie: "Travaux nature essai", sousCategorie: "", montant: -5000, recurrence: "unique", debut: "2039-12-01", enveloppe: true, active: true});
+        const ev = enregistrer("echeances", {libelle: "Projet auto essai", projet: "Auto essai", categorie: "Voiture essai", sousCategorie: "Achat essai", montant: -5000, recurrence: "unique", debut: "2039-12-01", enveloppe: true, active: true});
+        const fa = enregistrer("commercants", {nom: "Architecte nature essai", alias: ["ARCHI NATURE ESSAI"], stats: {}, natures: {}, categorie: "Travaux nature essai", sousCategorie: "Honoraires", nature: "Hors budget", fixe: true});
+        const o = enregistrer("operations", {compte: "x", date: "2039-06-01", montant: -1000, libelle: "VIR ARCHI NATURE ESSAI", commercant: fa.id});
+        classerAutomatiquement(o);
+        v("projet : nature imposée (fiche « Hors budget » ignorée), sous-catégorie rattachée seule, hors projet libre",
+          [o.nature, estDepenseProjet(o), natureImposee("Voiture essai", "Achat essai"), natureImposee("Voiture essai", "Carburant"), natureParDefaut("Voiture essai", "Carburant"), natureImposee("Alimentation", "Courses")],
+          ["Exceptionnelle", true, "Exceptionnelle", null, "Courante", null]);
+        supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("echeances", ep.id); supprimer("echeances", ev.id);
+      }
+      {
         // Fournisseurs filtrés par poste (09/12/2026) : fiches d'un poste fourre-tout, part ventilée comprise, sans fiche à part
         const P = "Alimentation|Non spécifiée (essai)", [pc, ps] = P.split("|");
         const fa = enregistrer("commercants", {nom: "Boucher essai poste", alias: [], stats: {}, natures: {}}), fb = enregistrer("commercants", {nom: "Mixte essai poste", alias: [], stats: {}, natures: {}});

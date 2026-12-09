@@ -67,6 +67,11 @@ function panneauOperation(o, etat){
   for (const [n] of Object.entries(cm?.natures || {}).sort((a, b) => b[1] - a[1]).slice(0, 4)) sugg.appendChild(h("button", {onclick: () => { nature.value = n; }}, n));
   const selCat = selectionCategorie(o.categorie, o.sousCategorie);
   const selNat = selectionNature(o.nature);
+  // Catégorie de projet : nature fixée (« Exceptionnelle »), plus à choisir (09/12/2026)
+  const noteNat = h("div", {class: "petit discret"});
+  const majNature = () => { const v = valeurCategorie(selCat), i = natureImposee(v.categorie, v.sousCategorie);
+    if (i) selNat.value = i; else if (selNat.disabled) selNat.value = natureParDefaut(v.categorie, v.sousCategorie); selNat.disabled = !!i; noteNat.textContent = i ? "fixée par le projet" : ""; };
+  selCat.addEventListener("change", majNature); majNature();
   const selLieu = selectionLieu(o.lieu);
   const selProjet = selection([["", "—"], ...nomsProjets().map(n => [n, n])], o.projet || "");
   const js = (o.justificatifs || []).map(id => obtenir("justificatifs", id)).filter(Boolean);
@@ -80,7 +85,7 @@ function panneauOperation(o, etat){
     raisons.length ? [h("label", {style: {marginTop: ".6rem"}}, "Raison sociale lue (justificatifs)"), h("div", {class: "petit discret"}, raisons.join(" · "))] : null,
     h("label", {style: {marginTop: ".5rem"}}, "Fournisseur (nom d'usage)"), nomCm,
     h("label", {style: {marginTop: ".5rem"}}, "Nature exacte de la dépense"), nature, sugg,
-    h("dl", {style: {marginTop: ".7rem"}}, h("dt", null, "Catégorie"), h("dd", null, selCat), h("dt", null, "Nature"), h("dd", null, selNat), h("dt", null, "Lieu"), h("dd", null, selLieu), nomsProjets().length ? [h("dt", null, "Projet"), h("dd", null, selProjet)] : null,
+    h("dl", {style: {marginTop: ".7rem"}}, h("dt", null, "Catégorie"), h("dd", null, selCat), h("dt", null, "Nature"), h("dd", null, selNat, noteNat), h("dt", null, "Lieu"), h("dd", null, selLieu), nomsProjets().length ? [h("dt", null, "Projet"), h("dd", null, selProjet)] : null,
       o.ventilation ? [h("dt", null, "Ventilation"), h("dd", null, o.ventilation.map(v => euros(v.montant) + " " + v.sousCategorie + (v.natureExacte ? " (" + v.natureExacte + ")" : "")).join(" · "))] : null,
       h("dt", null, "Justificatifs"), h("dd", null, js.length ? js.map(j => h("button", {class: "lien", onclick: () => voirPiece(j)}, "📎 " + (TYPES_JUSTIF[j.type] || "pièce") + " ")) : h("span", {class: "discret"}, "aucun"),
         h("br"), h("button", {class: "mini discret", style: {marginTop: ".3rem"}, onclick: () => ajouterPieceAOperation(o)}, "Joindre une pièce…"),
@@ -89,8 +94,8 @@ function panneauOperation(o, etat){
   p.appendChild(h("div", {class: "outils", style: {marginTop: ".8rem"}},
     h("button", {class: "primaire mini", onclick: () => {
       const v = valeurCategorie(selCat);
-      const corrige = v.categorie !== o.categorie || v.sousCategorie !== o.sousCategorie || selLieu.value !== (o.lieu || "") || selNat.value !== o.nature;
-      Object.assign(o, v, {nature: selNat.value, lieu: selLieu.value, natureExacte: nature.value.trim(), projet: selProjet.value || null});
+      const corrige = v.categorie !== o.categorie || v.sousCategorie !== o.sousCategorie || selLieu.value !== (o.lieu || "") || (natureImposee(v.categorie, v.sousCategorie) || selNat.value) !== o.nature;
+      Object.assign(o, v, {nature: natureImposee(v.categorie, v.sousCategorie) || selNat.value, lieu: selLieu.value, natureExacte: nature.value.trim(), projet: selProjet.value || null});
       // Nom d'usage du commerçant : renomme la fiche (ou la crée) et la rattache
       let fiche = cm;
       const nom = nomCm.value.trim();
@@ -167,7 +172,7 @@ async function ventilerOperation(o){
     parts.forEach((p, i) => {
       const m = h("input", {type: "text", value: nombre(Math.abs(p.montant)), style: {width: "7rem"}, oninput: e => { p.montant = -Math.abs(lireMontant(e.target.value) || 0); maj(); }});
       const na = selectionNature(p.nature, {onchange: e => { p.nature = e.target.value; }});
-      const sc = selectionCategorie(p.categorie, p.sousCategorie, {onchange: e => { Object.assign(p, valeurCategorie(e.target)); p.nature = natureParDefaut(p.categorie); na.value = p.nature; }});
+      const sc = selectionCategorie(p.categorie, p.sousCategorie, {onchange: e => { Object.assign(p, valeurCategorie(e.target)); p.nature = natureParDefaut(p.categorie, p.sousCategorie); na.value = p.nature; }});
       const nx = h("input", {type: "text", value: p.natureExacte || "", placeholder: "nature exacte", oninput: e => { p.natureExacte = e.target.value; }});
       const lx = selectionLieu(p.lieu, {onchange: e => { p.lieu = e.target.value; }});
       liste.appendChild(h("div", {class: "outils", style: {marginBottom: ".4rem"}}, m, sc, na, lx, nx, h("button", {class: "mini danger", onclick: () => { parts.splice(i, 1); rendre(); }}, "✕")));
@@ -185,6 +190,7 @@ async function ventilerOperation(o){
     {libelle: "Retirer la ventilation", classe: "discret", action: () => { delete o.ventilation; enregistrer("operations", o); return true; }},
     {libelle: "Enregistrer", classe: "primaire", action: () => {
       if (Math.abs(o.montant - somme(parts, p => p.montant)) >= 0.005){ message("La somme des parts doit égaler le montant.", true); return false; }
+      for (const p of parts){ const i = natureImposee(p.categorie, p.sousCategorie); if (i) p.nature = i; }
       o.ventilation = parts.length > 1 ? parts : undefined; if (!o.ventilation) delete o.ventilation; enregistrer("operations", o); return true;
     }}]});
   if (ok === "ticket") return ventilerDepuisTicket(o);
