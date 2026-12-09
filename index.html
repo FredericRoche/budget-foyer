@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9t1dfcgnItUZg/pvQ437c2EYrl4EhjcNR/uPHkRnUHk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-mvG8oC/Egz1hw0CKROyApopW3VZ9yh4HrJnwcmF5NxY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-08.1907";
+const VERSION_APP = "2026-12-09.1210";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -7307,6 +7307,7 @@ declarerEcran("operations", {titre: "Opérations", rendre(c, etat){
   c.appendChild(entete("Opérations", ops.length + " opération(s)" + (etat.facture ? " de la facture choisie" : "") + " · total " + euros(somme(ops, o => o.montant)),
     [recherche, comptes, mois, cats, tickets, segments([[false, "Toutes"], [true, "Non encore débitées"]], !!etat.nonDebitees, v => { etat.nonDebitees = v; rafraichirEcran(); }),
       etat.facture ? h("button", {class: "discret", onclick: () => { etat.facture = null; rafraichirEcran(); }}, "Toutes les factures") : null,
+      etat.categorie ? h("button", {class: "discret", title: "Les fiches fournisseur de ce poste, pour les reclasser une à une", onclick: () => aller("commercants", {poste: etat.categorie, recherche: "", choisi: null})}, "Fiches de ce poste…") : null,
       h("button", {class: "discret", onclick: () => nouvelleOperation()}, "Ajouter…"),
       h("button", {class: "discret", onclick: () => exporterOperations(ops)}, "Exporter en Excel")]));
   const choisie = etat.choisie ? obtenir("operations", etat.choisie) : null;
@@ -8958,16 +8959,35 @@ async function nouveauFournisseur(etat){
   invaliderIndex(); etat.choisi = x.id; rafraichirEcran();
 }
 
+/* Fiches dont des opérations (ou des parts ventilées) sont classées dans un poste « Catégorie|Sous-catégorie » :
+   pour trier un poste fourre-tout (« non spécifié », « non détaillé ») fiche par fiche et donner à chacune sa
+   ligne précise (demande du 09/12/2026). Même règle que le filtre de l'écran Opérations. Les opérations sans
+   fiche sont comptées à part : seul l'écran Opérations peut les reclasser. */
+function fichesDuPoste(cle){
+  const [cat, sous] = (cle || "").split("|"), parFiche = new Map(), sansFiche = {nb: 0, montant: 0};
+  if (!cat) return {parFiche, sansFiche};
+  for (const o of vivants("operations")){
+    const parts = partsDe(o).filter(p => p.categorie === cat && (!sous || p.sousCategorie === sous));
+    if (!parts.length) continue;
+    const m = somme(parts, p => p.montant), r = o.commercant ? (parFiche.get(o.commercant) || parFiche.set(o.commercant, {nb: 0, montant: 0}).get(o.commercant)) : sansFiche;
+    r.nb++; r.montant += m;
+  }
+  return {parFiche, sansFiche};
+}
+
 declarerEcran("commercants", {titre: "Fournisseurs", rendre(c, etat){
   const q = norm(etat.recherche || "");
   const nbAchats = new Map(); for (const o of vivants("operations")) if (o.commercant) nbAchats.set(o.commercant, (nbAchats.get(o.commercant) || 0) + 1);
-  const liste = vivants("commercants").filter(x => (!q || norm(x.nom + " " + (x.alias || []).join(" ")).includes(q)) && (!etat.aVerifier || !x.verifie) && (!etat.deuxPlus || (nbAchats.get(x.id) || 0) >= 2));
+  const poste = etat.poste ? fichesDuPoste(etat.poste) : null;
+  const liste = vivants("commercants").filter(x => (!q || norm(x.nom + " " + (x.alias || []).join(" ")).includes(q)) && (!etat.aVerifier || !x.verifie) && (!etat.deuxPlus || (nbAchats.get(x.id) || 0) >= 2) && (!poste || poste.parFiche.has(x.id)));
+  const choixPoste = selection([["", "Tous les postes"], ...listeCategories().map(([a, b]) => [a + "|" + b, a + " › " + b])], etat.poste || "",
+    {title: "Ne montrer que les fiches dont des opérations sont classées dans ce poste", onchange: e => { etat.poste = e.target.value; rafraichirEcran(); }});
   const nbVerifies = vivants("commercants").filter(x => x.verifie).length;
   const recherche = h("input", {type: "search", placeholder: "Rechercher un fournisseur, un alias…", value: etat.recherche || "", style: {width: "16rem"}});
   let t = 0; recherche.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { etat.recherche = recherche.value; rafraichirEcran(); const r = document.querySelector("#contenu input[type=search]"); if (r){ r.focus(); r.setSelectionRange(r.value.length, r.value.length); } }, 250); });
   const filtre = h("label", {class: "case", style: {margin: 0}}, h("input", {type: "checkbox", checked: !!etat.aVerifier, onchange: e => { etat.aVerifier = e.target.checked; rafraichirEcran(); }}), " à vérifier seulement");
   const filtre2 = h("label", {class: "case", style: {margin: 0}}, h("input", {type: "checkbox", checked: !!etat.deuxPlus, onchange: e => { etat.deuxPlus = e.target.checked; rafraichirEcran(); }}), " 2 achats et plus");
-  c.appendChild(entete("Fournisseurs", "Fichier appris de vos validations et corrections · " + vivants("commercants").length + " fournisseurs, dont " + nbVerifies + " vérifiés", [recherche, filtre, filtre2,
+  c.appendChild(entete("Fournisseurs", "Fichier appris de vos validations et corrections · " + vivants("commercants").length + " fournisseurs, dont " + nbVerifies + " vérifiés", [recherche, choixPoste, filtre, filtre2,
     h("button", {class: "discret", onclick: () => nouveauFournisseur(etat)}, "Nouveau fournisseur…"),
     h("button", {class: "discret", onclick: () => fusionDialogue()}, "Fusionner deux fiches…"),
     h("button", {class: "discret", onclick: () => dialogueClasserFiches()}, "Classer d'après les opérations…"),
@@ -8986,15 +9006,22 @@ declarerEcran("commercants", {titre: "Fournisseurs", rendre(c, etat){
     d.addEventListener("toggle", () => { try { localStorage.setItem("doublonsOuverts", d.open ? "1" : "0"); } catch (e) {} });
     c.appendChild(d);
   }
+  if (poste){
+    const [pc, ps] = etat.poste.split("|");
+    c.appendChild(h("p", {class: "note"}, liste.length + " fiche(s) ont des opérations en " + pc + " › " + ps + ". Ouvrez chacune, choisissez sa « Catégorie par défaut » précise, puis « Enregistrer (vérifié) » : ses opérations suivent (les déjà validées sur votre accord). Un commerce mixte se laisse dans ce poste et se ventile au ticket.",
+      poste.sansFiche.nb ? [" ", poste.sansFiche.nb + " opération(s) de ce poste n'ont pas de fiche : ", h("button", {class: "mini discret", onclick: () => aller("operations", {categorie: etat.poste, recherche: "", compte: "", mois: ""})}, "les voir dans Opérations")] : null));
+  }
   const choisi = etat.choisi ? obtenir("commercants", etat.choisi) : null;
   const g = h("div", {class: choisi ? "avec-panneau" : ""});
   g.appendChild(tableau([{titre: "Fournisseur", cle: x => x.nom}, {titre: "Alias reconnus"}, {titre: "Classement par défaut", cle: x => x.categorie || ""}, {titre: "Lieu", cle: x => x.lieu || ""},
-    {titre: "Achats", num: true, cle: x => nbAchats.get(x.id) || 0}], liste, {classe: "serre", tri: 4, sens: -1, limite: 400, ligne: x => {
+    {titre: "Achats", num: true, cle: x => nbAchats.get(x.id) || 0}, ...(poste ? [{titre: "Dans le poste", num: true, cle: x => -poste.parFiche.get(x.id).montant}] : [])],
+    liste, {classe: "serre", tri: poste ? 5 : 4, sens: -1, limite: 400, ligne: x => {
       const rep = x.variable ? repartitionCommercant(x) : null;
       return h("tr", {class: "cliquable" + (x === choisi ? " choisie" : ""), onclick: () => { etat.choisi = x.id; rafraichirEcran(); }},
         h("td", null, x.verifie ? h("span", {class: "pos", title: "vérifié"}, "✓ ") : null, x.nom, x.fixe ? h("span", {class: "libbanque"}, "fixé à la main") : null), h("td", {class: "petit"}, (x.alias || []).slice(0, 3).join(" · ") + ((x.alias || []).length > 3 ? " …" : "")),
         h("td", null, x.categorie ? x.categorie + " › " + x.sousCategorie : rep ? h("em", null, "variable : " + rep.map(r => r.categorie + " " + Math.round(r.part * 100) + " %").join(", ")) : (k => k ? h("span", {class: "discret"}, "d'après " + k.nb + " opération" + (k.nb > 1 ? "s" : "") + " : " + k.categorie + " › " + k.sousCategorie) : h("span", {class: "discret"}, "—"))(classementConstate(x))),
-        h("td", null, etiquetteLieu(x.lieu)), h("td", {class: "num"}, String(nbAchats.get(x.id) || 0)));
+        h("td", null, etiquetteLieu(x.lieu)), h("td", {class: "num"}, String(nbAchats.get(x.id) || 0)),
+        poste ? (r => h("td", {class: "num"}, r.nb + " · " + euros(r.montant)))(poste.parFiche.get(x.id)) : null);
     }}));
   if (choisi) g.appendChild(panneauCommercant(choisi, etat, nbAchats.get(choisi.id) || 0));
   c.appendChild(g);
@@ -12857,6 +12884,19 @@ async function autotest(){
           [Math.round(f?.an), f?.cle?.tickets, f?.cle?.parts.map(q => q.sousCategorie + "=" + Math.round(q.part * 100)).join(" "), est.lignes.map(q => q.sousCategorie + "=" + Math.round(q.estime)).join(" "), Math.round(est.sansCle)],
           [210, 2, "Légumes essai=67 Crèmerie essai=27", "Légumes essai=140 Crèmerie essai=56", 54]);
         for (const o of [o1, o2, o3, o4]) supprimer("operations", o.id); supprimer("commercants", fm.id);
+      }
+      {
+        // Fournisseurs filtrés par poste (09/12/2026) : fiches d'un poste fourre-tout, part ventilée comprise, sans fiche à part
+        const P = "Alimentation|Non spécifiée (essai)", [pc, ps] = P.split("|");
+        const fa = enregistrer("commercants", {nom: "Boucher essai poste", alias: [], stats: {}, natures: {}}), fb = enregistrer("commercants", {nom: "Mixte essai poste", alias: [], stats: {}, natures: {}});
+        const op = (m, extra) => enregistrer("operations", Object.assign({compte: "x", date: "2039-05-01", montant: m, libelle: "ESSAI POSTE", categorie: pc, sousCategorie: ps, nature: "Courante"}, extra));
+        const os = [op(-30, {commercant: fa.id}), op(-20, {commercant: fa.id}), op(-50, {commercant: fb.id, ventilation: [{montant: -35, categorie: pc, sousCategorie: "Autre essai"}, {montant: -15}]}),
+          op(-9, {commercant: fb.id, sousCategorie: "Autre essai"}), op(-7, {commercant: null})];
+        const r = fichesDuPoste(P);
+        v("fournisseurs : fiches d'un poste, montant par fiche (part ventilée seule), opérations sans fiche",
+          [r.parFiche.size, r.parFiche.get(fa.id)?.nb, Math.round(r.parFiche.get(fa.id)?.montant), Math.round(r.parFiche.get(fb.id)?.montant), r.sansFiche.nb, fichesDuPoste("").parFiche.size],
+          [2, 2, -50, -15, 1, 0]);
+        for (const o of os) supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("commercants", fb.id);
       }
       v("justificatifs : recherche par fournisseur, nature, montant (virgule ou point) et date",
         [filtrerJustificatifs([{commercantNom: "Librairie essai", natureExacte: "Musique ancienne", montant: 5.99, date: "2041-10-29"}, {commercantNom: "Autre", montant: 12, date: "2041-01-02"}], "musique").length,

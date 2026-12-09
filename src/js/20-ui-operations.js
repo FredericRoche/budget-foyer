@@ -34,6 +34,7 @@ declarerEcran("operations", {titre: "Opérations", rendre(c, etat){
   c.appendChild(entete("Opérations", ops.length + " opération(s)" + (etat.facture ? " de la facture choisie" : "") + " · total " + euros(somme(ops, o => o.montant)),
     [recherche, comptes, mois, cats, tickets, segments([[false, "Toutes"], [true, "Non encore débitées"]], !!etat.nonDebitees, v => { etat.nonDebitees = v; rafraichirEcran(); }),
       etat.facture ? h("button", {class: "discret", onclick: () => { etat.facture = null; rafraichirEcran(); }}, "Toutes les factures") : null,
+      etat.categorie ? h("button", {class: "discret", title: "Les fiches fournisseur de ce poste, pour les reclasser une à une", onclick: () => aller("commercants", {poste: etat.categorie, recherche: "", choisi: null})}, "Fiches de ce poste…") : null,
       h("button", {class: "discret", onclick: () => nouvelleOperation()}, "Ajouter…"),
       h("button", {class: "discret", onclick: () => exporterOperations(ops)}, "Exporter en Excel")]));
   const choisie = etat.choisie ? obtenir("operations", etat.choisie) : null;

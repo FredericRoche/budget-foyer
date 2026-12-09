@@ -1533,6 +1533,19 @@ async function autotest(){
           [210, 2, "Légumes essai=67 Crèmerie essai=27", "Légumes essai=140 Crèmerie essai=56", 54]);
         for (const o of [o1, o2, o3, o4]) supprimer("operations", o.id); supprimer("commercants", fm.id);
       }
+      {
+        // Fournisseurs filtrés par poste (09/12/2026) : fiches d'un poste fourre-tout, part ventilée comprise, sans fiche à part
+        const P = "Alimentation|Non spécifiée (essai)", [pc, ps] = P.split("|");
+        const fa = enregistrer("commercants", {nom: "Boucher essai poste", alias: [], stats: {}, natures: {}}), fb = enregistrer("commercants", {nom: "Mixte essai poste", alias: [], stats: {}, natures: {}});
+        const op = (m, extra) => enregistrer("operations", Object.assign({compte: "x", date: "2039-05-01", montant: m, libelle: "ESSAI POSTE", categorie: pc, sousCategorie: ps, nature: "Courante"}, extra));
+        const os = [op(-30, {commercant: fa.id}), op(-20, {commercant: fa.id}), op(-50, {commercant: fb.id, ventilation: [{montant: -35, categorie: pc, sousCategorie: "Autre essai"}, {montant: -15}]}),
+          op(-9, {commercant: fb.id, sousCategorie: "Autre essai"}), op(-7, {commercant: null})];
+        const r = fichesDuPoste(P);
+        v("fournisseurs : fiches d'un poste, montant par fiche (part ventilée seule), opérations sans fiche",
+          [r.parFiche.size, r.parFiche.get(fa.id)?.nb, Math.round(r.parFiche.get(fa.id)?.montant), Math.round(r.parFiche.get(fb.id)?.montant), r.sansFiche.nb, fichesDuPoste("").parFiche.size],
+          [2, 2, -50, -15, 1, 0]);
+        for (const o of os) supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("commercants", fb.id);
+      }
       v("justificatifs : recherche par fournisseur, nature, montant (virgule ou point) et date",
         [filtrerJustificatifs([{commercantNom: "Librairie essai", natureExacte: "Musique ancienne", montant: 5.99, date: "2041-10-29"}, {commercantNom: "Autre", montant: 12, date: "2041-01-02"}], "musique").length,
          filtrerJustificatifs([{commercantNom: "Librairie essai", montant: 5.99, date: "2041-10-29"}, {commercantNom: "Autre", montant: 12, date: "2041-01-02"}], "5,99").length,
