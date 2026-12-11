@@ -668,6 +668,13 @@ async function autotest(){
           v("ticket : débris écartés (en-tête, facturette accolée, après le récapitulatif), libellé après un chiffre parasite",
             lignesArticles(deb, 9.15).map(l => l.libelle + " " + l.montant + l.code).join(" | "),
             "VIENNOIS CHOC 1.57A | CALGON ANT.C 3.45B | ITM PAIN BLE COMPLET 1.39A | CAFE GRAINS 2.74A");
+          // Article annulé en caisse (ticket réel du 11/12/2026) : ligne négative, même libellé ; parts justes, sans part nulle
+          const ann = "JB TARTINE CRAQ S/GL      3,05 EUR A\nJB TARTINE CRAQ S/GL      3,05 EUR A\nJB TARTINE CRAQ S/GL     -3,05 EUR A\nCAFE GRAINS 2,74 EUR A\nBISCUIT ESSAI 1,00 EUR A\nBISCUIT ESSAI 1,00- EUR A\nRECAPITULATIF TVA";
+          const la = lignesArticles(ann, 5.79), opA = {montant: -5.79, categorie: "Alimentation", sousCategorie: "", lieu: ""};
+          v("ticket : article annulé lu en négatif (signe avant ou après), libellé sans tiret, parts sans annulation en double",
+            [la.map(l => l.libelle + " " + l.montant).join(" | "), Math.round(la.reduce((s, l) => s + l.montant, 0) * 100) / 100,
+             partsDepuisLignes(opA, la.map(l => Object.assign({}, l, {categorie: l.libelle === "BISCUIT ESSAI" ? "Divers" : "Alimentation", sousCategorie: ""})), 0).map(p => p.categorie + " " + p.montant).join(" | ")],
+            ["TARTINE CRAQ S/GL 3.05 | TARTINE CRAQ S/GL 3.05 | TARTINE CRAQ S/GL -3.05 | CAFE GRAINS 2.74 | BISCUIT ESSAI 1 | BISCUIT ESSAI -1", 5.79, "Alimentation -5.79"]);
           v("ticket : article « CHT » (château) gardé, vins reconnus par l'appellation, comté AOP resté fromage",
             [lignesArticles("AOP MEDOC  CHT TOUR      10,68 EUR B\nAOP BOURG. ALIGOTE B      7,19 EUR B\nRECAPITULATIF TVA", 0).map(l => l.libelle + " " + l.montant).join(" | "),
              categorieArticle("AOP MEDOC CHT TOUR")?.sousCategorie, categorieArticle("AOP BOURG. ALIGOTE B")?.sousCategorie, categorieArticle("COMTE AOP 12 MOIS")?.sousCategorie],

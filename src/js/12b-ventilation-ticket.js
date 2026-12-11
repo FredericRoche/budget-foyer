@@ -118,8 +118,13 @@ function lignesArticles(texte, total){
     }
     if (!/[A-Za-z]{3}/.test(libelle)) libelle = libelleEnAttente;
     libelleEnAttente = "";
-    const montant = m[m.length - 1];
-    if (!libelle || !(montant > 0) || montant >= 1000) continue;
+    // Article annulé en caisse (11/12/2026, ticket réel : « JB TARTINE CRAQ S/GL -3,05 EUR A ») : le signe moins,
+    // avant ou après le dernier montant, en fait une ligne négative ; elle était lue +3,05 et le ticket dépassait
+    // son total de deux fois l'article. Elle garde le libellé, donc la catégorie, de l'article qu'elle annule.
+    const negatif = /(?:^|\s)[-−–]\s?\d{1,4}[,.]\d{2}(?!\d)(?!.*\d[,.]\d{2})/.test(sansCode) || /\d[,.]\d{2}\s?[-−–](?=\s|$|EUR|€)(?!.*\d[,.]\d{2})/i.test(sansCode);
+    libelle = libelle.replace(/[\s\-−–]+$/, "");
+    const montant = negatif ? -m[m.length - 1] : m[m.length - 1];
+    if (!libelle || !montant || Math.abs(montant) >= 1000) continue;
     r.push({libelle, montant, code: code.toUpperCase().replace("À", "A"), rang: r.length});
   }
   // Débris : sur un ticket dont les articles portent un code de TVA, une ligne sans code avant le premier article
@@ -242,11 +247,11 @@ function partsDepuisLignes(op, lignes, reste, resteCat){
     if (!m.has(k)) m.set(k, {montant: 0, categorie: cat, sousCategorie: sous, lieu: op.lieu, nature: natureParDefaut(cat), libelles: []});
     const p = m.get(k); p.montant = Math.round((p.montant + montant) * 100) / 100; if (libelle) p.libelles.push(libelle);
   };
-  for (const l of lignes) ajouter(l.categorie, l.sousCategorie, l.montant, l.libelle);
+  for (const l of lignes) ajouter(l.categorie, l.sousCategorie, l.montant, l.montant > 0 ? l.libelle : "");   // annulation : pas de libellé en double
   // Reste négatif : remise non lue (« total sans avantages ») ; déduit de la part de la catégorie de l'opération
   // Catégorie du reste : celle de l'opération, ou celle choisie (29/11/2026 : article dont le montant est perdu à la lecture)
   if (Math.abs(reste) > 0.004) ajouter(resteCat?.categorie || op.categorie, resteCat?.categorie ? resteCat.sousCategorie : op.sousCategorie, reste, "");
-  const parts = [...m.values()].map(p => {
+  const parts = [...m.values()].filter(p => Math.abs(p.montant) > 0.004).map(p => {   // article passé puis annulé : part nulle écartée
     const nx = p.libelles.map(x => x.toLowerCase()).join(", ");
     return {montant: -p.montant, categorie: p.categorie, sousCategorie: p.sousCategorie, lieu: p.lieu, nature: p.nature, natureExacte: nx.length > 120 ? nx.slice(0, 117) + "…" : nx};
   });
@@ -297,7 +302,7 @@ function etatTicket(op){
    sans qu'aucun taux ne soit dépassé. Rien si une ligne lue n'a pas de code, ou si deux lectures se valent. */
 const NATURE_TAUX = {5.5: "alimentaire", 10: "fleurs, plats préparés", 20: "non alimentaire, confiserie ou boisson", 2.1: "presse", 0: "presse ou hors taxe"};
 function tauxDuReste(lignes, recap){
-  const lues = lignes.filter(l => l.montant > 0 && l.source !== "arrondi");  // l'arrondi n'est pas sur le récapitulatif
+  const lues = lignes.filter(l => l.montant && l.source !== "arrondi");  // annulation (négative) comprise ; l'arrondi n'est pas sur le récapitulatif
   const total = Math.round(recap.reduce((s, x) => s + x.ttc, 0) * 100) / 100;
   const reste = Math.round((total - lues.reduce((s, l) => s + l.montant, 0)) * 100) / 100;
   if (!recap.length || reste < 0.01) return null;
@@ -367,7 +372,7 @@ async function ventilerDepuisTicket(op, opts){
   const rendreLigne = l => {
     const sc = selectionCategorie(l.categorie, l.sousCategorie, {onchange: e => { const v = valeurCategorie(e.target); if (!v.categorie) return; Object.assign(l, v); l.choisie = true; l.corrigee = (l.categorie + "|" + l.sousCategorie) !== l.propose; }});
     // Montant modifiable : un chiffre mal lu (« 6,46 » pour 0,46) se corrige ici
-    const mt = h("input", {type: "text", value: l.montant ? nombre(l.montant) : "", placeholder: "0,00", style: {width: "5.5rem"}, oninput: e => { l.montant = Math.max(0, lireMontant(e.target.value) || 0); majReste(); }});
+    const mt = h("input", {type: "text", value: l.montant ? nombre(l.montant) : "", placeholder: "0,00", style: {width: "5.5rem"}, oninput: e => { l.montant = lireMontant(e.target.value) || 0; majReste(); }});
     // Ligne ajoutée à la main (article que la lecture a manqué, lu sur la photo) : libellé saisi, pas retenu au lexique
     const lib = l.ajoutee ? h("input", {type: "text", value: l.libelle, placeholder: "article", style: {width: "11rem"}, oninput: e => {
       l.libelle = e.target.value;
@@ -420,11 +425,11 @@ async function ventilerDepuisTicket(op, opts){
   const ok = await dialogue({titre: "Ventiler depuis le ticket", corps, large: true, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
     {libelle: "Ventiler", classe: "primaire", action: () => {
       // Refusé seulement si l'écart dépasse ce qui reste dans la catégorie de l'opération (une part deviendrait un crédit)
-      if (partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste(), resteCat).some(x => x.montant > 0.004)){ message("Les lignes dépassent trop le total : corrigez un montant mal lu.", true); return false; }
+      if (partsDepuisLignes(op, lignes.filter(l => l.montant), reste(), resteCat).some(x => x.montant > 0.004)){ message("Les lignes dépassent trop le total : corrigez un montant mal lu.", true); return false; }
       return true; }}]});
   fen.style.maxWidth = largeurAvant; if (url) URL.revokeObjectURL(url);
   if (!ok) return;
-  const parts = partsDepuisLignes(op, lignes.filter(l => l.montant > 0), reste(), resteCat);
+  const parts = partsDepuisLignes(op, lignes.filter(l => l.montant), reste(), resteCat);
   for (const x of parts) ajouterCategorieSilencieuse(x.categorie, x.sousCategorie);
   if (surPiece){
     if (parts.length > 1) j.ventilationPrevue = parts;
