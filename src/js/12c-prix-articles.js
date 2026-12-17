@@ -144,6 +144,10 @@ function ecartPrix(x){
   return null;
 }
 
+function lireContenance(texte){
+  const t = String(texte || "").trim().replace(/\s+/g, "").replace(",", ".");
+  return /^\d*\.?\d+$/.test(t) ? parseFloat(t) : NaN;
+}
 async function dialogueContenance(cle, libelle){
   const c = (LIVRE.parametres.contenancesArticles || {})[cle] || {};
   const produits = LIVRE.parametres.produitsArticles || {};
@@ -161,7 +165,9 @@ async function dialogueContenance(cle, libelle){
     h("p", {class: "note"}, "Un champ vidé efface la valeur enregistrée."));
   const r = await dialogue({titre: "Produit et contenance", corps, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
     {libelle: "Enregistrer", classe: "primaire", action: () => {
-      const n = lireMontant(v.value);
+      // Nombre décimal, pas un montant (17/12/2026) : lireMontant prend « 0,175 » pour 175 (virgule suivie de trois
+      // chiffres = séparateur de milliers) ; un tube de 175 g devenait 175 kg
+      const n = lireContenance(v.value);
       if (v.value.trim() && !(n > 0)){ message("Contenance à saisir en nombre (6, 1,5, 0,75).", true); return false; }
       if (!v.value.trim() && !pr.value.trim() && !c.valeur && !produits[cle]){ message("Rien n'est saisi : indiquez le nom du produit, la contenance, ou les deux.", true); return false; }
       return {valeur: n > 0 ? n : 0, unite: u.value, produit: pr.value.trim()};

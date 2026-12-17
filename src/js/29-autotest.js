@@ -700,6 +700,7 @@ async function autotest(){
             [tousA.filter(a => a.magasin === "Crèmerie essai").map(a => a.libelle + ">" + a.categorie).join(" | "), cmp.length, cmp[0]?.unite,
              cmp[0]?.lignes.map(l => l.magasin + " " + Math.round(l.dernier * 100) / 100 + " " + l.n).join(" | "), filtrerAchats(tousA, "", "", "Alimentation").some(a => a.libelle === "PAIN ESSAI")],
             ["LAIT DEMI ECR FERME>Alimentation", 1, "L", "Autre essai 1.05 1 | Magasin essai 1.1 2 | Crèmerie essai 1.3 1", true]);
+          v("prix des articles : contenance lue en décimal (0,175 kg n'est pas 175)", [lireContenance("0,175"), lireContenance("6"), lireContenance("1.5"), lireContenance(" 0,75 "), isNaN(lireContenance("6 L"))], [0.175, 6, 1.5, 0.75, true]);
           v("ticket : article « CHT » (château) gardé, vins reconnus par l'appellation, comté AOP resté fromage",
             [lignesArticles("AOP MEDOC  CHT TOUR      10,68 EUR B\nAOP BOURG. ALIGOTE B      7,19 EUR B\nRECAPITULATIF TVA", 0).map(l => l.libelle + " " + l.montant).join(" | "),
              categorieArticle("AOP MEDOC CHT TOUR")?.sousCategorie, categorieArticle("AOP BOURG. ALIGOTE B")?.sousCategorie, categorieArticle("COMTE AOP 12 MOIS")?.sousCategorie],

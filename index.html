@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-mdE1DLjdfu9XY8VevtgnA6L6q4hKip++iTVF8oTyG2I=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-D/vjFh7wMOVqlSnQVvfuCIGaNTfreLHir+m/gAhHeGk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-17.1210";
+const VERSION_APP = "2026-12-17.1217";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5244,7 +5244,7 @@ const LEXIQUE_TICKETS = [
   [/\b(EAU MINERALE|EAU DE SOURCE|EAU GAZEUSE|VOLVIC|EVIAN|VITTEL|CONTREX|HEPAR|BADOIT|PERRIER|SAN PELLEGRINO|ST YORRE|SAINT YORRE|CRISTALINE|QUEZAC|ROZANA|COURMAYEUR|THONON|JUS|NECTAR|SODA|COCA|PEPSI|ORANGINA|SCHWEPPES|OASIS|ICE TEA|LIMONADE|SIROP|TONIC|BOISSON|KOMBUCHA|LAIT D AMANDE|BOISSON AVOINE)\b/, "Alimentation", "Eau et boissons"],
   [/\b(THE|THES|TWININGS|KUSMI|LIPTON|DAMMANN|MARIAGE FRERES|PALAIS DES THES|INFUSION|TISANE|VERVEINE|TILLEUL|ROOIBOS|CAFE|CAFES|EXPRESSO|ESPRESSO|NESPRESSO|CAPSULES?|DOSETTES?|LAVAZZA|MALONGO|CARTE NOIRE|CHICOREE|ARABICA|ROBUSTA|MOULU)\b/, "Alimentation", "Thé, café et infusions"],
   [/\b(HUILE D OLIVE|HUILE OLIVE|H OLIVE|OLIVE VIERGE|VIERGE EXTRA|NYONS)\b/, "Alimentation", "Huile d'olive"],
-  [/\b(VINAIGRE|VINAIGRETTE|BALSAMIQUE|MOUTARDE|HUILE|HUILES|CORNICHONS?|CAPRES?|KETCHUP|MAYONNAISE|EPICES?|POIVRE|CURRY|PAPRIKA|CUMIN|CANNELLE|MUSCADE|SAFRAN|CURCUMA|FLEUR DE SEL|GROS SEL|SEL FIN|BALEINE|HARISSA|PESTO)\b/, "Alimentation", "Condiments, huiles et vinaigres"],
+  [/\b(VINAIGRE|VINAIGRETTE|BALSAMIQUE|MOUTARDE|HUILE|HUILES|CORNICHONS?|CAPRES?|KETCHUP|MAYONNAISE|MAYO|EPICES?|POIVRE|CURRY|PAPRIKA|CUMIN|CANNELLE|MUSCADE|SAFRAN|CURCUMA|FLEUR DE SEL|GROS SEL|SEL FIN|BALEINE|HARISSA|PESTO)\b/, "Alimentation", "Condiments, huiles et vinaigres"],
   [/\b(SUCRE|SUCRES|CASSONADE|VERGEOISE|SUCRE GLACE|MIEL|CHOCOLAT PATISSIER|CHOCOLAT A CUIRE|PEPITES|CACAO|FARINE|FARINES|MAIZENA|FECULE|LEVURE|LEVAIN|GRUAU|T45|T55|T65|T80|T110|T150|POUDRE D AMANDES?|AMANDES EN POUDRE|VANILLE|GELATINE|AGAR|CONFITURE|CONFITURES|CONFIT(?=\s*$)|MARMELADE|COMPOTE|PATE A TARTINER)\b/, "Alimentation", "Sucres et produits pour pâtisserie"],
   [/\b(CRACKERS?|CRACKER|TORTILLAS?|CHIPS|CACAHUETES?|PISTACHES|NOIX DE CAJOU|AMANDES GRILLEES|OLIVES|GRESSINS?|BRETZELS?|TUC|APERITIF|APERITIFS|FLUTES|MINI BISCUITS|PRINGLES|CURLY|MONSTER MUNCH|SOUFFLES)\b/, "Alimentation", "Apéritifs salés sucrés"],
   [/\b(HARIBO|BONBON|CONFISERIE|NOUGAT|FREEDENT|FREED|CHEWING|SUCETTE|CARAMEL|GUIMAUVE|DRAGEE|CHOCOLAT NOIR|TABLETTE)/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
@@ -5866,6 +5866,10 @@ function ecartPrix(x){
   return null;
 }
 
+function lireContenance(texte){
+  const t = String(texte || "").trim().replace(/\s+/g, "").replace(",", ".");
+  return /^\d*\.?\d+$/.test(t) ? parseFloat(t) : NaN;
+}
 async function dialogueContenance(cle, libelle){
   const c = (LIVRE.parametres.contenancesArticles || {})[cle] || {};
   const produits = LIVRE.parametres.produitsArticles || {};
@@ -5883,7 +5887,9 @@ async function dialogueContenance(cle, libelle){
     h("p", {class: "note"}, "Un champ vidé efface la valeur enregistrée."));
   const r = await dialogue({titre: "Produit et contenance", corps, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
     {libelle: "Enregistrer", classe: "primaire", action: () => {
-      const n = lireMontant(v.value);
+      // Nombre décimal, pas un montant (17/12/2026) : lireMontant prend « 0,175 » pour 175 (virgule suivie de trois
+      // chiffres = séparateur de milliers) ; un tube de 175 g devenait 175 kg
+      const n = lireContenance(v.value);
       if (v.value.trim() && !(n > 0)){ message("Contenance à saisir en nombre (6, 1,5, 0,75).", true); return false; }
       if (!v.value.trim() && !pr.value.trim() && !c.valeur && !produits[cle]){ message("Rien n'est saisi : indiquez le nom du produit, la contenance, ou les deux.", true); return false; }
       return {valeur: n > 0 ? n : 0, unite: u.value, produit: pr.value.trim()};
@@ -12372,6 +12378,7 @@ async function autotest(){
             [tousA.filter(a => a.magasin === "Crèmerie essai").map(a => a.libelle + ">" + a.categorie).join(" | "), cmp.length, cmp[0]?.unite,
              cmp[0]?.lignes.map(l => l.magasin + " " + Math.round(l.dernier * 100) / 100 + " " + l.n).join(" | "), filtrerAchats(tousA, "", "", "Alimentation").some(a => a.libelle === "PAIN ESSAI")],
             ["LAIT DEMI ECR FERME>Alimentation", 1, "L", "Autre essai 1.05 1 | Magasin essai 1.1 2 | Crèmerie essai 1.3 1", true]);
+          v("prix des articles : contenance lue en décimal (0,175 kg n'est pas 175)", [lireContenance("0,175"), lireContenance("6"), lireContenance("1.5"), lireContenance(" 0,75 "), isNaN(lireContenance("6 L"))], [0.175, 6, 1.5, 0.75, true]);
           v("ticket : article « CHT » (château) gardé, vins reconnus par l'appellation, comté AOP resté fromage",
             [lignesArticles("AOP MEDOC  CHT TOUR      10,68 EUR B\nAOP BOURG. ALIGOTE B      7,19 EUR B\nRECAPITULATIF TVA", 0).map(l => l.libelle + " " + l.montant).join(" | "),
              categorieArticle("AOP MEDOC CHT TOUR")?.sousCategorie, categorieArticle("AOP BOURG. ALIGOTE B")?.sousCategorie, categorieArticle("COMTE AOP 12 MOIS")?.sousCategorie],
