@@ -125,7 +125,14 @@ function lignesArticles(texte, total){
     libelle = libelle.replace(/[\s\-−–]+$/, "");
     const montant = negatif ? -m[m.length - 1] : m[m.length - 1];
     if (!libelle || !montant || Math.abs(montant) >= 1000) continue;
-    r.push({libelle, montant, code: code.toUpperCase().replace("À", "A"), rang: r.length});
+    const x = {libelle, montant, code: code.toUpperCase().replace("À", "A"), rang: r.length};
+    // Quantité et poids (17/12/2026, pour l'écran Prix des articles) : « 6 X 0,74 EUR 4,44 EUR A », « 1,25 2 un 2,50 »,
+    // « NAVET 2,50 0,898 kg 2,25 (3) ». Lus sur la ligne, sans rien changer au montant.
+    const qte = +((sansCode.match(/(?:^|\s)(\d{1,3})\s*[Xx*]\s*\d{1,4}[,.]\d{2}(?!\d)/) || N.match(/\s(\d{1,3})\s*(?:UN|U|PCE|PCS)\b/) || [])[1] || 0);
+    const kg = (N.match(/(\d{1,3}[,.]\d{1,3})\s*KG\b/) || [])[1];
+    if (qte > 1) x.quantite = qte;
+    if (kg && +kg.replace(",", ".") > 0) x.poids = +kg.replace(",", ".");
+    r.push(x);
   }
   // Débris : sur un ticket dont les articles portent un code de TVA, une ligne sans code avant le premier article
   // codé est l'en-tête (téléphone, « Vente ») ; et une ligne du montant du ticket est celui d'une facturette accolée.
@@ -261,6 +268,17 @@ function partsDepuisLignes(op, lignes, reste, resteCat){
   return parts;
 }
 
+/* Articles retenus sur la pièce (17/12/2026, écran Prix des articles) : les lignes telles que validées (montants
+   corrigés, articles ajoutés d'après la photo), plus sûres que le texte lu. Une ventilation reprise d'une ventilation
+   déjà faite n'a que des parts, pas des articles : elle ne remplace pas les articles déjà retenus. */
+function retenirArticles(j, lignes){
+  if (!j || lignes.some(l => l.dePart)) return;
+  const a = lignes.filter(l => l.montant && l.libelle && l.source !== "tva" && l.source !== "arrondi")
+    .map(l => Object.assign({libelle: String(l.libelle).trim(), montant: Math.round(l.montant * 100) / 100}, l.quantite ? {quantite: l.quantite} : null, l.poids ? {poids: l.poids} : null));
+  if (!a.length) return;
+  j.articles = a; enregistrer("justificatifs", j);
+}
+
 /* Lexique appris : une ligne corrigée à la main retient sa catégorie pour ce libellé. */
 function apprendreLexique(lignes){
   const lex = Object.assign({}, LIVRE.parametres.lexiqueTickets || {}); let n = 0;
@@ -352,7 +370,7 @@ async function ventilerDepuisTicket(op, opts){
   const dejaFaite = surPiece ? (j.ventilationPrevue || []) : (op.ventilation || []);
   const lignes = dejaFaite.length
     ? dejaFaite.map(x => ({libelle: x.natureExacte || "", montant: Math.round(Math.abs(x.montant) * 100) / 100, code: "", categorie: x.categorie, sousCategorie: x.sousCategorie || "",
-        source: "ajout", ajoutee: true, choisie: true, propose: x.categorie + "|" + (x.sousCategorie || "")}))
+        source: "ajout", ajoutee: true, choisie: true, dePart: true, propose: x.categorie + "|" + (x.sousCategorie || "")}))
     : p.lignes.map(l => Object.assign({}, l, {propose: l.categorie + "|" + l.sousCategorie}));
   const corps = h("div");
   const recapTexte = p.recap.length ? "Récapitulatif de TVA lu : " + p.recap.map(x => nombre(x.taux, x.taux % 1 ? 1 : 0) + " % " + euros(x.ttc) + (x.deduit ? " (déduit du total)" : "")).join(" · ") : "Pas de récapitulatif de TVA lisible.";
@@ -431,6 +449,7 @@ async function ventilerDepuisTicket(op, opts){
   if (!ok) return;
   const parts = partsDepuisLignes(op, lignes.filter(l => l.montant), reste(), resteCat);
   for (const x of parts) ajouterCategorieSilencieuse(x.categorie, x.sousCategorie);
+  retenirArticles(j, lignes);
   if (surPiece){
     if (parts.length > 1) j.ventilationPrevue = parts;
     else { delete j.ventilationPrevue; Object.assign(j, {categorie: parts[0].categorie, sousCategorie: parts[0].sousCategorie}); }

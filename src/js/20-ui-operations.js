@@ -11,7 +11,8 @@ function filtrerOperations(etat){
     if (etat.ticket){ const e = etatTicket(o); if (etat.ticket === "detaille" ? !e : e !== etat.ticket) return false; }
     if (q){
       const c = o.commercant ? obtenir("commercants", o.commercant) : null;
-      const t = norm([o.libelle, o.natureExacte, c?.nom, o.categorie, o.sousCategorie, euros(o.montant), String(Math.abs(o.montant)).replace(".", ","), o.lieu].join(" "));
+      // Nature exacte des parts ventilées comprise (17/12/2026 : « lait » ne trouvait pas un ticket ventilé)
+      const t = norm([o.libelle, o.natureExacte, ...(o.ventilation || []).map(p => p.natureExacte || ""), c?.nom, o.categorie, o.sousCategorie, euros(o.montant), String(Math.abs(o.montant)).replace(".", ","), o.lieu].join(" "));
       if (!q.split(/\s+/).every(m => t.includes(m))) return false;
     }
     return true;

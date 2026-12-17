@@ -675,6 +675,21 @@ async function autotest(){
             [la.map(l => l.libelle + " " + l.montant).join(" | "), Math.round(la.reduce((s, l) => s + l.montant, 0) * 100) / 100,
              partsDepuisLignes(opA, la.map(l => Object.assign({}, l, {categorie: l.libelle === "BISCUIT ESSAI" ? "Divers" : "Alimentation", sousCategorie: ""})), 0).map(p => p.categorie + " " + p.montant).join(" | ")],
             ["TARTINE CRAQ S/GL 3.05 | TARTINE CRAQ S/GL 3.05 | TARTINE CRAQ S/GL -3.05 | CAFE GRAINS 2.74 | BISCUIT ESSAI 1 | BISCUIT ESSAI -1", 5.79, "Alimentation -5.79"]);
+          // Prix des articles (17/12/2026) : quantité et poids lus sur la ligne ; achats tirés des tickets, annulation
+          // retirée, ticket gardé deux fois compté une fois, articles validés préférés au texte, prix au litre par la contenance
+          const qx = lignesArticles("YAOURT NATURE ESSAI\n4 X 0,50 EUR 2,00 EUR A\nNAVET BLANC 2,50 0,898 kg 2,25 (3)\nRECAPITULATIF TVA", 0);
+          const tLait = "LAIT ESSAI ECREM 6,62 EUR A\nEAU ESSAI 6 3,22 EUR A\nEAU ESSAI 6 -3,22 EUR A\nPAIN ESSAI 0,80 EUR A\nMONTANT DU 7,42 EUR\nRECAPITULATIF TVA";
+          enregistrer("justificatifs", {type: "ticket", date: "2027-02-20", montant: 7.42, commercantNom: "Magasin essai", texteOCR: tLait});
+          enregistrer("justificatifs", {type: "ticket", date: "2027-02-20", montant: 7.42, commercantNom: "Magasin essai", texteOCR: tLait});
+          enregistrer("justificatifs", {type: "ticket", date: "2027-01-05", montant: 7, commercantNom: "Autre essai", texteOCR: "illisible", articles: [{libelle: "LAIT ESSAI ECREM", montant: 6.3}, {libelle: "PAIN ESSAI", montant: 0.7}]});
+          enregistrer("justificatifs", {type: "facture", date: "2027-02-21", montant: 50, texteOCR: "LAIT ESSAI ECREM 50,00 EUR A"});
+          modifierParametres({contenancesArticles: {[cleArticle("LAIT ESSAI ECREM")]: {valeur: 6, unite: "L"}}});
+          const ach = filtrerAchats(achatsArticles(), "essai");
+          const art = articlesDesAchats(filtrerAchats(achatsArticles(), "lait essai"));
+          v("prix des articles : quantité et poids lus, annulation retirée, doublon de ticket et facture écartés, prix au litre",
+            [qx.map(l => l.libelle + " " + (l.quantite || "") + " " + (l.poids || "")).join(" | "), ach.map(a => a.date + " " + a.libelle + " " + a.montant + (a.lu ? " lu" : "")).join(" | "),
+             art.length, Math.round(art[0].dernier.prixUnitaire * 1000) / 1000, art[0].dernier.unite, Math.round(ecartPrix(art[0]) * 1000) / 1000],
+            ["YAOURT NATURE ESSAI 4  | NAVET BLANC  0.898", "2027-02-20 LAIT ESSAI ECREM 6.62 lu | 2027-02-20 PAIN ESSAI 0.8 lu | 2027-01-05 LAIT ESSAI ECREM 6.3 | 2027-01-05 PAIN ESSAI 0.7", 1, 1.103, "L", 0.051]);
           v("ticket : article « CHT » (château) gardé, vins reconnus par l'appellation, comté AOP resté fromage",
             [lignesArticles("AOP MEDOC  CHT TOUR      10,68 EUR B\nAOP BOURG. ALIGOTE B      7,19 EUR B\nRECAPITULATIF TVA", 0).map(l => l.libelle + " " + l.montant).join(" | "),
              categorieArticle("AOP MEDOC CHT TOUR")?.sousCategorie, categorieArticle("AOP BOURG. ALIGOTE B")?.sousCategorie, categorieArticle("COMTE AOP 12 MOIS")?.sousCategorie],
