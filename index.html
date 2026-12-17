@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-24LEhfs1qMSSd+z/zfsQTLdg1Jy9tSkdM3iB7xIqbAk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-pN6+AyGq1e6pjdXYdyZsIExLlPPKjah/nPtpd5ksNdo=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-17.1204";
+const VERSION_APP = "2026-12-17.1207";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5870,20 +5870,22 @@ async function dialogueContenance(cle, libelle){
   const c = (LIVRE.parametres.contenancesArticles || {})[cle] || {};
   const produits = LIVRE.parametres.produitsArticles || {};
   const listeId = "liste-produits-articles";
-  const pr = h("input", {type: "text", value: produits[cle] || "", placeholder: "Lait demi-écrémé", list: listeId, style: {width: "16rem"}});
+  // Champs sans exemple grisé (17/12/2026 : « Lait demi-écrémé » et « 6 » en grisé passaient pour des valeurs déjà
+  // saisies ; un « Enregistrer » n'aurait alors rien enregistré) ; les exemples sont dans l'aide sous chaque champ
+  const pr = h("input", {type: "text", value: produits[cle] || "", placeholder: "à saisir", list: listeId, style: {width: "18rem"}});
   const liste = h("datalist", {id: listeId}, [...new Set(Object.values(produits))].sort((a, b) => a.localeCompare(b, "fr")).map(x => h("option", {value: x})));
-  const v = h("input", {type: "text", value: c.valeur ? String(c.valeur).replace(".", ",") : "", placeholder: "6", style: {width: "6rem"}});
-  const u = selection(Object.entries(UNITES_CONTENANCE).map(([k, t]) => [k, t + (k === "u" ? "s (œufs, pots…)" : "s")]), c.unite || "L");
+  const v = h("input", {type: "text", value: c.valeur ? String(c.valeur).replace(".", ",") : "", placeholder: "à saisir", style: {width: "7rem"}});
+  const u = selection(Object.entries(UNITES_CONTENANCE).map(([k, t]) => [k, t + (k === "u" ? "s (œufs, pots…)" : "s")]), c.unite || "L", {style: {width: "12rem", display: "inline-block", marginLeft: ".5rem"}});
   const corps = h("div", null,
-    h("p", null, "Produit : le même nom pour les libellés de caisse du même produit, d'un magasin à l'autre (« PAT PRINT LAIT ECREM » chez l'un, « LAIT ECREME » chez l'autre), pour comparer leurs prix."),
-    h("div", {class: "outils"}, pr, liste),
-    h("p", null, "Contenance d'un article « " + libelle + " », tel qu'il est compté sur une ligne du ticket (un pack de 6 bouteilles d'un litre : 6 litres). Elle vaut pour tous les achats de ce libellé."),
-    h("div", {class: "outils"}, v, u),
-    h("p", {class: "note"}, "Laissez un champ vide pour l'effacer."));
+    h("p", null, "Libellé de caisse : « " + libelle + " »."),
+    champ("Nom du produit", h("div", null, pr, liste), "Le même nom pour les libellés du même produit dans plusieurs magasins, pour comparer leurs prix. Exemple : « Lait écrémé ». Les noms déjà donnés sont proposés à la frappe."),
+    champ("Contenance d'un article", h("div", {style: {display: "flex", alignItems: "center"}}, v, u), "Ce que compte une ligne du ticket : un pack de 6 bouteilles d'un litre fait 6 litres. Elle vaut pour tous les achats de ce libellé."),
+    h("p", {class: "note"}, "Un champ vidé efface la valeur enregistrée."));
   const r = await dialogue({titre: "Produit et contenance", corps, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
     {libelle: "Enregistrer", classe: "primaire", action: () => {
       const n = lireMontant(v.value);
       if (v.value.trim() && !(n > 0)){ message("Contenance à saisir en nombre (6, 1,5, 0,75).", true); return false; }
+      if (!v.value.trim() && !pr.value.trim() && !c.valeur && !produits[cle]){ message("Rien n'est saisi : indiquez le nom du produit, la contenance, ou les deux.", true); return false; }
       return {valeur: n > 0 ? n : 0, unite: u.value, produit: pr.value.trim()};
     }}]});
   if (!r) return;
