@@ -2,6 +2,7 @@
 async function initialiser(){
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !/[?&]autotest\b/.test(location.search))
     navigator.serviceWorker.register("sw.js", {updateViaCache: "none"}).catch(() => {});
+  surveillerVersion();
   if (/[?&]autotest\b/.test(location.search)) return afficherAutotest();
   if (/[?&]demo\b/.test(location.search)) return demarrerDemonstration();
   if (await traiterAppairage()) return demarrerSaisieMobile();

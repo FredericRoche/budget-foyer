@@ -284,6 +284,8 @@ function majEtatSynchro(){
     SESSION.erreur ? SESSION.erreur : SESSION.enCours ? "Synchronisation…" : LIVRE_MODIFIE ? "Modifications en attente" :
       (ad ? ad.libelle : "") + (SESSION.derniereSynchro ? " · " + SESSION.derniereSynchro.toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"}) : ""),
     h("br"), nomAppareil() || "", h("br"),
+    // Version en clair (17/12/2026) : dire d'un coup d'œil si la page affichée est la dernière publiée
+    h("span", {class: "petit", title: "Version de l'application affichée"}, "Version du " + VERSION_APP.replace(/^(\d{4})-(\d{2})-(\d{2})\.(\d{2})(\d{2})$/, "$3/$2, $4 h $5")), h("br"),
     h("button", {class: "mini discret", style: {marginTop: ".45rem"}, onclick: verrouiller}, "Verrouiller"));
 }
 async function verrouiller(){

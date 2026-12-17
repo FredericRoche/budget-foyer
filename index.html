@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-pN6+AyGq1e6pjdXYdyZsIExLlPPKjah/nPtpd5ksNdo=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-mdE1DLjdfu9XY8VevtgnA6L6q4hKip++iTVF8oTyG2I=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-17.1207";
+const VERSION_APP = "2026-12-17.1210";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -6905,6 +6905,8 @@ function majEtatSynchro(){
     SESSION.erreur ? SESSION.erreur : SESSION.enCours ? "Synchronisation…" : LIVRE_MODIFIE ? "Modifications en attente" :
       (ad ? ad.libelle : "") + (SESSION.derniereSynchro ? " · " + SESSION.derniereSynchro.toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"}) : ""),
     h("br"), nomAppareil() || "", h("br"),
+    // Version en clair (17/12/2026) : dire d'un coup d'œil si la page affichée est la dernière publiée
+    h("span", {class: "petit", title: "Version de l'application affichée"}, "Version du " + VERSION_APP.replace(/^(\d{4})-(\d{2})-(\d{2})\.(\d{2})(\d{2})$/, "$3/$2, $4 h $5")), h("br"),
     h("button", {class: "mini discret", style: {marginTop: ".45rem"}, onclick: verrouiller}, "Verrouiller"));
 }
 async function verrouiller(){
@@ -13459,11 +13461,47 @@ async function demarrerDemonstration(){
   entrerDansAppli();
 }
 
+/* ===== 98-version.js ===== */
+/* ================= Nouvelle version publiée =================
+   Constat du 17/12/2026 : après une publication, la page rechargée montrait encore l'ancienne fenêtre. Le service
+   worker prend pourtant la page sur le réseau ; c'est la publication elle-même (GitHub Pages) qui met une à deux
+   minutes à être servie, et rien ne disait quand recharger. L'application lit donc le numéro de version publié
+   (sw.js, jamais mis en cache) au démarrage, toutes les cinq minutes et au retour sur l'onglet ; s'il est plus récent
+   que le sien, un bandeau le dit et propose de recharger (le livre est enregistré d'abord s'il a été modifié). */
+let VERSION_PUBLIEE = "";
+async function verifierVersionPubliee(){
+  if (!/^https?:$/.test(location.protocol) || VERSION_APP.startsWith("__")) return;
+  try {
+    const t = await (await fetch("sw.js?v=" + Date.now(), {cache: "no-store"})).text();
+    const v = (t.match(/const VERSION = "([^"]+)"/) || [])[1] || "";
+    if (v && v > VERSION_APP && v !== VERSION_PUBLIEE){ VERSION_PUBLIEE = v; afficherNouvelleVersion(); }
+  } catch (e) {}   // hors ligne : rien à dire
+}
+function afficherNouvelleVersion(){
+  const ancien = document.getElementById("nouvelle-version"); if (ancien) ancien.remove();
+  const quand = VERSION_PUBLIEE.replace(/^(\d{4})-(\d{2})-(\d{2})\.(\d{2})(\d{2})$/, "$3/$2 à $4 h $5");
+  const recharger = h("button", {class: "mini primaire", onclick: async () => {
+    recharger.disabled = true;
+    try { if (typeof LIVRE_MODIFIE !== "undefined" && LIVRE_MODIFIE) await enregistrerMaintenant(); } catch (e) {}
+    location.reload();
+  }}, "Recharger");
+  document.body.appendChild(h("div", {id: "nouvelle-version", class: "bandeau calme", role: "status",
+    style: {position: "fixed", top: ".6rem", left: "50%", transform: "translateX(-50%)", zIndex: 50, maxWidth: "26rem", boxShadow: "0 2px 10px rgba(0,0,0,.15)"}},
+    h("span", null, "Une nouvelle version de l'application est publiée (" + quand + ")."), h("span", null, recharger)));
+}
+function surveillerVersion(){
+  if (/[?&]autotest\b/.test(location.search)) return;
+  setTimeout(verifierVersionPubliee, 20000);
+  setInterval(verifierVersionPubliee, 5 * 60000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") verifierVersionPubliee(); });
+}
+
 /* ===== 99-initialisation.js ===== */
 /* ================= Démarrage ================= */
 async function initialiser(){
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !/[?&]autotest\b/.test(location.search))
     navigator.serviceWorker.register("sw.js", {updateViaCache: "none"}).catch(() => {});
+  surveillerVersion();
   if (/[?&]autotest\b/.test(location.search)) return afficherAutotest();
   if (/[?&]demo\b/.test(location.search)) return demarrerDemonstration();
   if (await traiterAppairage()) return demarrerSaisieMobile();
