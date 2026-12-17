@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-k1idbp73iyTYmR3tVfzY31e5Ib4Aa57CLBcpiSQg3/k=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-24LEhfs1qMSSd+z/zfsQTLdg1Jy9tSkdM3iB7xIqbAk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-17.1158";
+const VERSION_APP = "2026-12-17.1204";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5736,9 +5736,9 @@ const UNITES_CONTENANCE = {L: "litre", kg: "kilo", u: "unité"};
 /* Achats d'articles, du plus récent au plus ancien : {j, date, magasin, libelle, cle, montant, quantite, poids,
    prixUnitaire, unite, lu} (lu : tiré du texte, pas validé à la ventilation). */
 function achatsArticles(){
-  const contenances = LIVRE.parametres.contenancesArticles || {};
+  const contenances = LIVRE.parametres.contenancesArticles || {}, produits = LIVRE.parametres.produitsArticles || {};
   const vus = new Set(), r = [];
-  // Pièces lues (correction du même jour, sur les vraies données) : un ticket Intermarché déposé en PDF porte
+  // Pièces lues (correction du même jour, sur les vraies données) : un ticket de supermarché déposé en PDF porte
   // « TICKET A CONSERVER » et peut être typé facturette ou facture ; il était écarté. Sont donc lues aussi les pièces
   // ventilées (sur la pièce ou sur l'opération) et celles dont toutes les lignes portent un code de TVA (« 6,62 EUR A »),
   // ce qu'une facture d'énergie ou d'artisan n'a pas.
@@ -5762,15 +5762,45 @@ function achatsArticles(){
       const i = restantes.findIndex(l => l.montant > 0 && !l.annule && cleArticle(l.libelle) === cleArticle(n.libelle) && Math.abs(l.montant + n.montant) < 0.005);
       if (i >= 0) restantes[i].annule = true;
     }
+    const fiche = j.commercant ? obtenir("commercants", j.commercant) : null;
+    const parts = partsDeLaPiece(j);
     for (const l of restantes){
       if (!(l.montant > 0) || l.annule) continue;
       const cle = cleArticle(l.libelle); if (!cle) continue;
-      const a = {j, date: j.date || "", magasin, libelle: l.libelle, cle, montant: l.montant, quantite: l.quantite || 1, poids: l.poids || 0, lu: !retenus};
-      Object.assign(a, prixUnitaire(a, contenances[cle]));
+      if (!retenus && ligneParasite(l)) continue;
+      const a = {j, date: j.date || "", magasin, libelle: l.libelle, cle, montant: l.montant, quantite: l.quantite || 1, poids: l.poids || 0, lu: !retenus,
+        produit: produits[cle] || ""};
+      Object.assign(a, rayonArticle(l.libelle, parts, fiche), prixUnitaire(a, contenances[cle]));
       r.push(a);
     }
   }
   return r.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+}
+
+/* Nettoyage (17/12/2026, constaté sur les vraies données) : des lignes du pied de ticket, mal lues, passaient pour
+   des articles (« Dont TVF » pour « Dont TVA », « Eng CE », « Vers. Caté. Cert Sign » à 0,01 €). Écartées quand
+   elles viennent du texte lu ; un article validé à la ventilation est toujours gardé. */
+const RE_LIGNE_PARASITE = /\bDONT\b|\bTV[AFEIT1]\b|\bT\.?V\.?A\b|\bENG\b|\bCERT\b|\bSIGN|\bCATE\b|\bTOT(AL)?\b|\bSOUS.?TOT|\bESPECES\b|\bRENDU\b|\bVERS(EMENT)?\b|\bCB\b|\bVISA\b|\bAMEX\b|\bPOINTS?\b|\bSOLDE\b/;
+function ligneParasite(l){
+  const t = norm(l.libelle).toUpperCase().replace(/[^A-Z0-9 ]+/g, " ");
+  return l.montant < 0.05 || RE_LIGNE_PARASITE.test(t) || (t.match(/[A-Z]/g) || []).length < 3;
+}
+
+/* Rayon d'un article : lexique (appris, puis par défaut) ; sinon la part de la ventilation qui cite ce libellé ;
+   sinon la catégorie du fournisseur (un reçu de taxi reste en transport, une papeterie hors alimentation). */
+function partsDeLaPiece(j){
+  if ((j.ventilationPrevue || []).length) return j.ventilationPrevue;
+  for (const id of j.operations || []){ const o = obtenir("operations", id); if (o) return o.ventilation || [{categorie: o.categorie, sousCategorie: o.sousCategorie, natureExacte: ""}]; }
+  return [{categorie: j.categorie, sousCategorie: j.sousCategorie, natureExacte: ""}].filter(x => x.categorie);
+}
+function rayonArticle(libelle, parts, fiche){
+  const c = categorieArticle(libelle);
+  if (c) return {categorie: c.categorie, sousCategorie: c.sousCategorie};
+  const lib = String(libelle).toLowerCase();
+  const p = parts.find(x => x.natureExacte && x.natureExacte.split(", ").includes(lib)) || (parts.length === 1 ? parts[0] : null);
+  if (p && p.categorie && p.categorie !== "À préciser") return {categorie: p.categorie, sousCategorie: p.sousCategorie || ""};
+  if (fiche?.categorie) return {categorie: fiche.categorie, sousCategorie: fiche.sousCategorie || ""};
+  return {categorie: "", sousCategorie: ""};
 }
 
 /* Prix ramené à l'unité : poids lu sur la ligne, sinon contenance donnée pour ce libellé, sinon prix pièce
@@ -5784,9 +5814,37 @@ function prixUnitaire(a, contenance){
 const textePrixUnitaire = a => a.prixUnitaire ? euros(a.prixUnitaire) + " / " + (a.unite === "u" ? "unité" : a.unite) : "";
 
 /* Recherche : tous les mots, dans le libellé ou le magasin (« lait », « lait inter »). */
-function filtrerAchats(achats, recherche, magasin){
+function filtrerAchats(achats, recherche, magasin, rayon){
   const mots = norm(recherche || "").split(/\s+/).filter(Boolean);
-  return achats.filter(a => (!magasin || a.magasin === magasin) && mots.every(m => norm(a.libelle + " " + a.magasin).includes(m)));
+  return achats.filter(a => (!magasin || a.magasin === magasin) && (!rayon || (rayon === "-" ? !a.categorie : a.categorie === rayon))
+    && mots.every(m => norm(a.libelle + " " + a.magasin + " " + (a.produit || "")).includes(m)));
+}
+
+/* Comparaison entre magasins (demande du 17/12/2026 : le lait d'une enseigne à l'autre) : un
+   produit réunit les libellés de caisse qu'on lui rattache (« Produit et contenance… ») ; à défaut, le libellé seul.
+   Par produit et par magasin : nombre d'achats, dernier prix, moyenne, plus bas et plus haut, au litre ou au kilo
+   quand tous les achats du groupe ont la même unité, sinon au prix de la ligne. */
+function comparaisonMagasins(achats){
+  const parProduit = new Map();
+  for (const a of achats){
+    const k = a.produit || a.libelle;
+    if (!parProduit.has(k)) parProduit.set(k, {produit: k, nomme: !!a.produit, achats: []});
+    parProduit.get(k).achats.push(a);
+  }
+  return [...parProduit.values()].map(g => {
+    const unites = new Set(g.achats.map(a => a.prixUnitaire ? a.unite : ""));
+    const unite = unites.size === 1 ? [...unites][0] : "";
+    const prix = a => unite ? a.prixUnitaire : a.montant;
+    const magasins = new Map();
+    for (const a of g.achats){   // du plus récent au plus ancien
+      if (!magasins.has(a.magasin)) magasins.set(a.magasin, {magasin: a.magasin, dernier: a, valeurs: []});
+      magasins.get(a.magasin).valeurs.push(prix(a));
+    }
+    const lignes = [...magasins.values()].map(m => ({magasin: m.magasin, n: m.valeurs.length, dernier: prix(m.dernier), date: m.dernier.date,
+      moyen: m.valeurs.reduce((s, v) => s + v, 0) / m.valeurs.length, min: Math.min(...m.valeurs), max: Math.max(...m.valeurs)}))
+      .sort((a, b) => a.dernier - b.dernier);
+    return {produit: g.produit, nomme: g.nomme, unite, n: g.achats.length, lignes};
+  }).filter(g => g.lignes.length > 1 || g.nomme).sort((a, b) => b.lignes.length - a.lignes.length || b.n - a.n);
 }
 
 /* Articles : un par libellé, avec le dernier achat et le prix précédent (l'achat précédent du même libellé). */
@@ -5810,30 +5868,37 @@ function ecartPrix(x){
 
 async function dialogueContenance(cle, libelle){
   const c = (LIVRE.parametres.contenancesArticles || {})[cle] || {};
+  const produits = LIVRE.parametres.produitsArticles || {};
+  const listeId = "liste-produits-articles";
+  const pr = h("input", {type: "text", value: produits[cle] || "", placeholder: "Lait demi-écrémé", list: listeId, style: {width: "16rem"}});
+  const liste = h("datalist", {id: listeId}, [...new Set(Object.values(produits))].sort((a, b) => a.localeCompare(b, "fr")).map(x => h("option", {value: x})));
   const v = h("input", {type: "text", value: c.valeur ? String(c.valeur).replace(".", ",") : "", placeholder: "6", style: {width: "6rem"}});
   const u = selection(Object.entries(UNITES_CONTENANCE).map(([k, t]) => [k, t + (k === "u" ? "s (œufs, pots…)" : "s")]), c.unite || "L");
   const corps = h("div", null,
+    h("p", null, "Produit : le même nom pour les libellés de caisse du même produit, d'un magasin à l'autre (« PAT PRINT LAIT ECREM » chez l'un, « LAIT ECREME » chez l'autre), pour comparer leurs prix."),
+    h("div", {class: "outils"}, pr, liste),
     h("p", null, "Contenance d'un article « " + libelle + " », tel qu'il est compté sur une ligne du ticket (un pack de 6 bouteilles d'un litre : 6 litres). Elle vaut pour tous les achats de ce libellé."),
     h("div", {class: "outils"}, v, u),
-    h("p", {class: "note"}, "Laissez vide pour l'effacer."));
-  const r = await dialogue({titre: "Contenance", corps, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
+    h("p", {class: "note"}, "Laissez un champ vide pour l'effacer."));
+  const r = await dialogue({titre: "Produit et contenance", corps, actions: [{libelle: "Annuler", classe: "discret", valeur: false},
     {libelle: "Enregistrer", classe: "primaire", action: () => {
       const n = lireMontant(v.value);
       if (v.value.trim() && !(n > 0)){ message("Contenance à saisir en nombre (6, 1,5, 0,75).", true); return false; }
-      return {valeur: n > 0 ? n : 0, unite: u.value};
+      return {valeur: n > 0 ? n : 0, unite: u.value, produit: pr.value.trim()};
     }}]});
   if (!r) return;
-  const tout = Object.assign({}, LIVRE.parametres.contenancesArticles || {});
-  if (r.valeur) tout[cle] = r; else delete tout[cle];
-  modifierParametres({contenancesArticles: tout});
+  const tout = Object.assign({}, LIVRE.parametres.contenancesArticles || {}), noms = Object.assign({}, produits);
+  if (r.valeur) tout[cle] = {valeur: r.valeur, unite: r.unite}; else delete tout[cle];
+  if (r.produit) noms[cle] = r.produit; else delete noms[cle];
+  modifierParametres({contenancesArticles: tout, produitsArticles: noms});
   rafraichirEcran();
 }
 
 function exporterAchatsArticles(achats){
-  telecharger(ecrireClasseur([{nom: "Prix des articles", colonnes: [{titre: "Date", type: "date", largeur: 12}, {titre: "Magasin", largeur: 26}, {titre: "Article (libellé du ticket)", largeur: 34},
+  telecharger(ecrireClasseur([{nom: "Prix des articles", colonnes: [{titre: "Date", type: "date", largeur: 12}, {titre: "Magasin", largeur: 26}, {titre: "Article (libellé du ticket)", largeur: 34}, {titre: "Produit", largeur: 22}, {titre: "Catégorie", largeur: 18}, {titre: "Sous-catégorie", largeur: 26},
       {titre: "Quantité", type: "nombre", largeur: 9}, {titre: "Poids (kg)", type: "nombre", largeur: 10}, {titre: "Montant", type: "euros", largeur: 11},
       {titre: "Prix à l'unité", type: "euros", largeur: 12}, {titre: "Unité", largeur: 8}, {titre: "Source", largeur: 22}],
-    lignes: achats.map(a => [a.date, a.magasin, a.libelle, a.quantite, a.poids || "", a.montant, a.prixUnitaire ? Math.round(a.prixUnitaire * 1000) / 1000 : "",
+    lignes: achats.map(a => [a.date, a.magasin, a.libelle, a.produit || "", a.categorie || "", a.sousCategorie || "", a.quantite, a.poids || "", a.montant, a.prixUnitaire ? Math.round(a.prixUnitaire * 1000) / 1000 : "",
       a.prixUnitaire ? (a.unite === "u" ? "unité" : a.unite) : "", a.lu ? "texte lu du ticket" : "validé à la ventilation"])}]),
     "prix-articles-" + aujourdhui() + ".xlsx");
   message(achats.length + " achat(s) exporté(s).");
@@ -9338,23 +9403,27 @@ declarerEcran("prix", {titre: "Prix des articles", rendre(c, etat){
   const nbTickets = new Set(tous.map(a => a.j.id)).size;
   const magasins = [...new Set(tous.map(a => a.magasin).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
   if (etat.magasin && !magasins.includes(etat.magasin)) etat.magasin = "";
-  const achats = filtrerAchats(tous, etat.recherche, etat.magasin);
+  // Rayon (17/12/2026) : Alimentation d'office, pour écarter papeterie, taxi et autres reçus
+  const rayons = [...new Set(tous.map(a => a.categorie).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  if (etat.rayon === undefined) etat.rayon = rayons.includes("Alimentation") ? "Alimentation" : "";
+  const achats = filtrerAchats(tous, etat.recherche, etat.magasin, etat.rayon);
   const articles = articlesDesAchats(achats);
   if (etat.cle && !articles.some(x => x.cle === etat.cle)) etat.cle = "";
   const detail = etat.cle ? achats.filter(a => a.cle === etat.cle) : achats;
 
   const recherche = h("input", {type: "search", placeholder: "Rechercher un article : lait, beurre…", value: etat.recherche || "", style: {width: "16rem"}});
   let t = 0; recherche.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { etat.recherche = recherche.value; etat.cle = ""; rafraichirEcran(); const r = document.querySelector("#contenu input[type=search]"); if (r){ r.focus(); r.setSelectionRange(r.value.length, r.value.length); } }, 250); });
+  const choixRayon = selection([["", "Tous les rayons"], ...rayons.map(r => [r, r]), ["-", "Non classés"]], etat.rayon || "", {onchange: e => { etat.rayon = e.target.value; etat.cle = ""; rafraichirEcran(); }});
   const choixMagasin = selection([["", "Tous les magasins"], ...magasins.map(m => [m, m])], etat.magasin || "", {onchange: e => { etat.magasin = e.target.value; etat.cle = ""; rafraichirEcran(); }});
-  c.appendChild(entete("Prix des articles", tous.length + " achat(s) d'articles lus sur " + nbTickets + " ticket(s) de caisse", [recherche, choixMagasin,
+  c.appendChild(entete("Prix des articles", tous.length + " achat(s) d'articles lus sur " + nbTickets + " ticket(s) de caisse" + (achats.length !== tous.length ? " · " + achats.length + " retenu(s) par les filtres" : ""), [recherche, choixRayon, choixMagasin,
     h("button", {class: "discret", onclick: () => exporterAchatsArticles(detail)}, "Exporter en Excel")]));
 
   if (!tous.length){
     c.appendChild(h("p", {class: "note"}, "Aucun ticket de caisse dont les articles soient lisibles. Les articles viennent des tickets photographiés ou déposés, et de ceux qui ont été ventilés."));
     return;
   }
-  c.appendChild(h("p", {class: "note"}, "Un article = un libellé de caisse, tel qu'il est imprimé (le même produit peut avoir un libellé différent d'un magasin à l'autre : la recherche les réunit). ",
-    "Le prix au litre ou au kilo vient du poids imprimé sur la ligne, ou de la contenance donnée une fois pour le libellé (« Contenance… »). ",
+  c.appendChild(h("p", {class: "note"}, "Un article = un libellé de caisse, tel qu'il est imprimé (le même produit peut avoir un libellé différent d'un magasin à l'autre). « Produit… » rattache un libellé à un produit nommé (« Lait demi-écrémé ») pour comparer les magasins, et donne sa contenance. ",
+    "Le prix au litre ou au kilo vient du poids imprimé sur la ligne, ou de cette contenance. ",
     "Les achats marqués « lu » viennent du texte du ticket, non vérifié : en cas de doute, ouvrez le ticket."));
 
   const unite = a => a.prixUnitaire ? textePrixUnitaire(a) : "";
@@ -9365,19 +9434,34 @@ declarerEcran("prix", {titre: "Prix des articles", rendre(c, etat){
   c.appendChild(tableau([
     {titre: "Article", cle: x => x.libelle}, {titre: "Achats", num: true, cle: x => x.n}, {titre: "Dernier achat", cle: x => x.dernier.date},
     {titre: "Dernier prix", num: true, cle: x => x.dernier.montant}, {titre: "Prix à l'unité", num: true, cle: x => x.dernier.prixUnitaire || 0},
-    {titre: "Prix précédent", num: true}, {titre: "Écart", num: true, cle: x => ecartPrix(x) ?? -99}, {titre: "Contenance"}],
+    {titre: "Prix précédent", num: true}, {titre: "Écart", num: true, cle: x => ecartPrix(x) ?? -99}, {titre: "Produit, contenance"}],
     articles, {classe: "serre", limite: 300, vide: "Aucun article ne répond à la recherche.", ligne: x => {
       const e = ecartPrix(x), d = x.dernier, p = x.precedent;
       return h("tr", {class: etat.cle === x.cle ? "choisie" : "", style: {cursor: "pointer"}, title: "Voir les achats de cet article", onclick: () => { etat.cle = etat.cle === x.cle ? "" : x.cle; rafraichirEcran(); }},
-        h("td", null, x.libelle, x.magasins.size > 1 ? h("span", {class: "libbanque"}, x.magasins.size + " magasins") : null),
+        h("td", null, x.libelle, x.dernier.produit ? h("span", {class: "libbanque"}, x.dernier.produit) : null, x.magasins.size > 1 ? h("span", {class: "libbanque"}, x.magasins.size + " magasins") : null),
         h("td", {class: "num"}, String(x.n)),
         h("td", null, dateFr(d.date), h("span", {class: "libbanque"}, d.magasin || "—")),
         h("td", {class: "num"}, lignePrix(d)),
         h("td", {class: "num"}, unite(d)),
         h("td", {class: "num discret"}, p ? [p.prixUnitaire && d.prixUnitaire ? unite(p) : euros(p.montant), h("span", {class: "libbanque"}, dateFr(p.date))] : "—"),
         h("td", {class: "num" + (e > 0.005 ? " neg" : "")}, e === null ? "" : (e > 0 ? "+" : "") + nombre(e * 100, 0) + " %"),
-        h("td", null, texteContenance(x.cle), " ", h("button", {class: "mini discret", onclick: ev => { ev.stopPropagation(); dialogueContenance(x.cle, x.libelle); }}, "Contenance…")));
+        h("td", null, texteContenance(x.cle), " ", h("button", {class: "mini discret", onclick: ev => { ev.stopPropagation(); dialogueContenance(x.cle, x.libelle); }}, "Produit…")));
     }}));
+
+  // Comparaison entre magasins : produits nommés, ou libellés achetés dans plusieurs magasins
+  const comp = comparaisonMagasins(detail);
+  if (comp.length){
+    c.appendChild(h("h2", null, "Comparaison entre magasins (" + comp.length + ")"));
+    c.appendChild(h("p", {class: "note"}, "Par produit : prix " + "au litre, au kilo ou à l'unité quand tous ses achats en ont un, sinon prix de la ligne ; le magasin le moins cher au dernier achat en tête."));
+    const pu = (v, u) => euros(v) + (u ? " / " + (u === "u" ? "unité" : u) : "");
+    for (const g of comp.slice(0, 40)){
+      c.appendChild(h("h3", null, g.produit, h("span", {class: "libbanque"}, " " + g.n + " achat(s)" + (g.unite ? "" : " · prix de la ligne"))));
+      c.appendChild(tableau([{titre: "Magasin"}, {titre: "Achats", num: true}, {titre: "Dernier prix", num: true}, {titre: "Moyenne", num: true}, {titre: "Plus bas", num: true}, {titre: "Plus haut", num: true}],
+        g.lignes, {classe: "serre", ligne: l => h("tr", null, h("td", null, l.magasin || "—"), h("td", {class: "num"}, String(l.n)),
+          h("td", {class: "num"}, pu(l.dernier, g.unite), h("span", {class: "libbanque"}, dateFr(l.date))), h("td", {class: "num"}, pu(l.moyen, g.unite)),
+          h("td", {class: "num"}, pu(l.min, g.unite)), h("td", {class: "num"}, pu(l.max, g.unite)))}));
+    }
+  }
 
   if (!etat.cle && !etat.recherche && !etat.magasin) return;
   const titre = etat.cle ? "Achats de « " + (articles.find(x => x.cle === etat.cle)?.libelle || "") + " »" : "Achats trouvés";
@@ -12275,6 +12359,15 @@ async function autotest(){
             [qx.map(l => l.libelle + " " + (l.quantite || "") + " " + (l.poids || "")).join(" | "), ach.map(a => a.date + " " + a.libelle + " " + a.montant + (a.lu ? " lu" : "")).join(" | "),
              art.length, Math.round(art[0].dernier.prixUnitaire * 1000) / 1000, art[0].dernier.unite, Math.round(ecartPrix(art[0]) * 1000) / 1000],
             ["YAOURT NATURE ESSAI 4  | NAVET BLANC  0.898", "2027-02-25 LAIT ESSAI ECREM 6.62 lu | 2027-02-25 EAU ESSAI 3.22 lu | 2027-02-20 LAIT ESSAI ECREM 6.62 lu | 2027-02-20 PAIN ESSAI 0.8 lu | 2027-01-05 LAIT ESSAI ECREM 6.3 | 2027-01-05 PAIN ESSAI 0.7", 1, 1.103, "L", 0]);
+          // Nettoyage et comparaison entre magasins (17/12/2026)
+          enregistrer("justificatifs", {type: "ticket", date: "2027-03-02", montant: 3.4, commercantNom: "Crèmerie essai", texteOCR: "LAIT DEMI ECR FERME 1,30 EUR A\nDont TVF 0,07 EUR A\nEng CE 2,10 EUR A\nVers Cert Sign 0,01 EUR A\nRECAPITULATIF TVA"});
+          modifierParametres({contenancesArticles: Object.assign({}, LIVRE.parametres.contenancesArticles, {[cleArticle("LAIT DEMI ECR FERME")]: {valeur: 1, unite: "L"}}),
+            produitsArticles: {[cleArticle("LAIT ESSAI ECREM")]: "Lait essai", [cleArticle("LAIT DEMI ECR FERME")]: "Lait essai"}});
+          const tousA = achatsArticles(), cmp = comparaisonMagasins(filtrerAchats(tousA, "lait essai"));
+          v("prix des articles : pied de ticket écarté, rayon par le lexique, produit commun comparé entre magasins (le moins cher en tête)",
+            [tousA.filter(a => a.magasin === "Crèmerie essai").map(a => a.libelle + ">" + a.categorie).join(" | "), cmp.length, cmp[0]?.unite,
+             cmp[0]?.lignes.map(l => l.magasin + " " + Math.round(l.dernier * 100) / 100 + " " + l.n).join(" | "), filtrerAchats(tousA, "", "", "Alimentation").some(a => a.libelle === "PAIN ESSAI")],
+            ["LAIT DEMI ECR FERME>Alimentation", 1, "L", "Autre essai 1.05 1 | Magasin essai 1.1 2 | Crèmerie essai 1.3 1", true]);
           v("ticket : article « CHT » (château) gardé, vins reconnus par l'appellation, comté AOP resté fromage",
             [lignesArticles("AOP MEDOC  CHT TOUR      10,68 EUR B\nAOP BOURG. ALIGOTE B      7,19 EUR B\nRECAPITULATIF TVA", 0).map(l => l.libelle + " " + l.montant).join(" | "),
              categorieArticle("AOP MEDOC CHT TOUR")?.sousCategorie, categorieArticle("AOP BOURG. ALIGOTE B")?.sousCategorie, categorieArticle("COMTE AOP 12 MOIS")?.sousCategorie],

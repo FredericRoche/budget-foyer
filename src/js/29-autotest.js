@@ -691,6 +691,15 @@ async function autotest(){
             [qx.map(l => l.libelle + " " + (l.quantite || "") + " " + (l.poids || "")).join(" | "), ach.map(a => a.date + " " + a.libelle + " " + a.montant + (a.lu ? " lu" : "")).join(" | "),
              art.length, Math.round(art[0].dernier.prixUnitaire * 1000) / 1000, art[0].dernier.unite, Math.round(ecartPrix(art[0]) * 1000) / 1000],
             ["YAOURT NATURE ESSAI 4  | NAVET BLANC  0.898", "2027-02-25 LAIT ESSAI ECREM 6.62 lu | 2027-02-25 EAU ESSAI 3.22 lu | 2027-02-20 LAIT ESSAI ECREM 6.62 lu | 2027-02-20 PAIN ESSAI 0.8 lu | 2027-01-05 LAIT ESSAI ECREM 6.3 | 2027-01-05 PAIN ESSAI 0.7", 1, 1.103, "L", 0]);
+          // Nettoyage et comparaison entre magasins (17/12/2026)
+          enregistrer("justificatifs", {type: "ticket", date: "2027-03-02", montant: 3.4, commercantNom: "Crèmerie essai", texteOCR: "LAIT DEMI ECR FERME 1,30 EUR A\nDont TVF 0,07 EUR A\nEng CE 2,10 EUR A\nVers Cert Sign 0,01 EUR A\nRECAPITULATIF TVA"});
+          modifierParametres({contenancesArticles: Object.assign({}, LIVRE.parametres.contenancesArticles, {[cleArticle("LAIT DEMI ECR FERME")]: {valeur: 1, unite: "L"}}),
+            produitsArticles: {[cleArticle("LAIT ESSAI ECREM")]: "Lait essai", [cleArticle("LAIT DEMI ECR FERME")]: "Lait essai"}});
+          const tousA = achatsArticles(), cmp = comparaisonMagasins(filtrerAchats(tousA, "lait essai"));
+          v("prix des articles : pied de ticket écarté, rayon par le lexique, produit commun comparé entre magasins (le moins cher en tête)",
+            [tousA.filter(a => a.magasin === "Crèmerie essai").map(a => a.libelle + ">" + a.categorie).join(" | "), cmp.length, cmp[0]?.unite,
+             cmp[0]?.lignes.map(l => l.magasin + " " + Math.round(l.dernier * 100) / 100 + " " + l.n).join(" | "), filtrerAchats(tousA, "", "", "Alimentation").some(a => a.libelle === "PAIN ESSAI")],
+            ["LAIT DEMI ECR FERME>Alimentation", 1, "L", "Autre essai 1.05 1 | Magasin essai 1.1 2 | Crèmerie essai 1.3 1", true]);
           v("ticket : article « CHT » (château) gardé, vins reconnus par l'appellation, comté AOP resté fromage",
             [lignesArticles("AOP MEDOC  CHT TOUR      10,68 EUR B\nAOP BOURG. ALIGOTE B      7,19 EUR B\nRECAPITULATIF TVA", 0).map(l => l.libelle + " " + l.montant).join(" | "),
              categorieArticle("AOP MEDOC CHT TOUR")?.sousCategorie, categorieArticle("AOP BOURG. ALIGOTE B")?.sousCategorie, categorieArticle("COMTE AOP 12 MOIS")?.sousCategorie],
