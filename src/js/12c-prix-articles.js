@@ -4,7 +4,7 @@
    sous-catégorie ; le détail vient donc des pièces elles-mêmes :
    - les articles retenus à la ventilation (j.articles : montants corrigés, lignes ajoutées d'après la photo) ;
    - à défaut, les lignes lues dans le texte du ticket (relu sur le PC s'il l'a été), comme pour ventiler.
-   Seuls les tickets de caisse sont lus : une facture (énergie, artisan) a des lignes qui ne sont pas des articles.
+   Seuls les tickets de caisse sont lus (voir achatsArticles) : une facture (énergie, artisan) a des lignes qui ne sont pas des articles.
    Le prix au litre ou au kilo demande la contenance d'un article, qu'un libellé de caisse tronqué ne dit presque
    jamais : elle se donne une fois par libellé (réglage « contenancesArticles ») et sert ensuite à tous ses achats.
    Le poids lu sur la ligne (« 0,898 kg ») donne directement le prix au kilo. */
@@ -16,7 +16,14 @@ const UNITES_CONTENANCE = {L: "litre", kg: "kilo", u: "unité"};
 function achatsArticles(){
   const contenances = LIVRE.parametres.contenancesArticles || {};
   const vus = new Set(), r = [];
-  const pieces = vivants("justificatifs").filter(j => j.type === "ticket" || (j.articles || []).length)
+  // Pièces lues (correction du même jour, sur les vraies données) : un ticket Intermarché déposé en PDF porte
+  // « TICKET A CONSERVER » et peut être typé facturette ou facture ; il était écarté. Sont donc lues aussi les pièces
+  // ventilées (sur la pièce ou sur l'opération) et celles dont toutes les lignes portent un code de TVA (« 6,62 EUR A »),
+  // ce qu'une facture d'énergie ou d'artisan n'a pas.
+  const ventilee = j => (j.ventilationPrevue || []).length || (j.operations || []).some(id => (obtenir("operations", id)?.ventilation || []).length);
+  const codee = j => { const l = lignesArticles(j.texteRelu || j.texteOCR || "", Math.abs(j.montant || 0)); return l.length >= (j.type === "facture" ? 2 : 1) && l.every(x => x.code); };   // une facture : deux articles au moins
+  const pieces = vivants("justificatifs").filter(j => j.type !== "notefrais" && j.type !== "engagement" && j.type !== "devis"
+      && (j.type === "ticket" || (j.articles || []).length || ventilee(j) || codee(j)))
     .sort((a, b) => ((b.articles || []).length ? 1 : 0) - ((a.articles || []).length ? 1 : 0));   // pièce validée d'abord
   for (const j of pieces){
     const total = Math.abs(j.montant || 0);

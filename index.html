@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-gZTpBSYDaqmPuOAekQWnlpGR6St3GA7PFA8+gpXl/kE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-k1idbp73iyTYmR3tVfzY31e5Ib4Aa57CLBcpiSQg3/k=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -357,7 +357,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-17.1151";
+const VERSION_APP = "2026-12-17.1158";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5726,7 +5726,7 @@ async function relireTicketPourVentiler(j, total){
    sous-catégorie ; le détail vient donc des pièces elles-mêmes :
    - les articles retenus à la ventilation (j.articles : montants corrigés, lignes ajoutées d'après la photo) ;
    - à défaut, les lignes lues dans le texte du ticket (relu sur le PC s'il l'a été), comme pour ventiler.
-   Seuls les tickets de caisse sont lus : une facture (énergie, artisan) a des lignes qui ne sont pas des articles.
+   Seuls les tickets de caisse sont lus (voir achatsArticles) : une facture (énergie, artisan) a des lignes qui ne sont pas des articles.
    Le prix au litre ou au kilo demande la contenance d'un article, qu'un libellé de caisse tronqué ne dit presque
    jamais : elle se donne une fois par libellé (réglage « contenancesArticles ») et sert ensuite à tous ses achats.
    Le poids lu sur la ligne (« 0,898 kg ») donne directement le prix au kilo. */
@@ -5738,7 +5738,14 @@ const UNITES_CONTENANCE = {L: "litre", kg: "kilo", u: "unité"};
 function achatsArticles(){
   const contenances = LIVRE.parametres.contenancesArticles || {};
   const vus = new Set(), r = [];
-  const pieces = vivants("justificatifs").filter(j => j.type === "ticket" || (j.articles || []).length)
+  // Pièces lues (correction du même jour, sur les vraies données) : un ticket Intermarché déposé en PDF porte
+  // « TICKET A CONSERVER » et peut être typé facturette ou facture ; il était écarté. Sont donc lues aussi les pièces
+  // ventilées (sur la pièce ou sur l'opération) et celles dont toutes les lignes portent un code de TVA (« 6,62 EUR A »),
+  // ce qu'une facture d'énergie ou d'artisan n'a pas.
+  const ventilee = j => (j.ventilationPrevue || []).length || (j.operations || []).some(id => (obtenir("operations", id)?.ventilation || []).length);
+  const codee = j => { const l = lignesArticles(j.texteRelu || j.texteOCR || "", Math.abs(j.montant || 0)); return l.length >= (j.type === "facture" ? 2 : 1) && l.every(x => x.code); };   // une facture : deux articles au moins
+  const pieces = vivants("justificatifs").filter(j => j.type !== "notefrais" && j.type !== "engagement" && j.type !== "devis"
+      && (j.type === "ticket" || (j.articles || []).length || ventilee(j) || codee(j)))
     .sort((a, b) => ((b.articles || []).length ? 1 : 0) - ((a.articles || []).length ? 1 : 0));   // pièce validée d'abord
   for (const j of pieces){
     const total = Math.abs(j.montant || 0);
@@ -12260,13 +12267,14 @@ async function autotest(){
           enregistrer("justificatifs", {type: "ticket", date: "2027-02-20", montant: 7.42, commercantNom: "Magasin essai", texteOCR: tLait});
           enregistrer("justificatifs", {type: "ticket", date: "2027-01-05", montant: 7, commercantNom: "Autre essai", texteOCR: "illisible", articles: [{libelle: "LAIT ESSAI ECREM", montant: 6.3}, {libelle: "PAIN ESSAI", montant: 0.7}]});
           enregistrer("justificatifs", {type: "facture", date: "2027-02-21", montant: 50, texteOCR: "LAIT ESSAI ECREM 50,00 EUR A"});
+          enregistrer("justificatifs", {type: "facturette", date: "2027-02-25", montant: 9.84, commercantNom: "Magasin essai", texteOCR: "LAIT ESSAI ECREM 6,62 EUR A\nEAU ESSAI 3,22 EUR A\nMONTANT DU 9,84 EUR\nTICKET A CONSERVER\nRECAPITULATIF TVA"});
           modifierParametres({contenancesArticles: {[cleArticle("LAIT ESSAI ECREM")]: {valeur: 6, unite: "L"}}});
           const ach = filtrerAchats(achatsArticles(), "essai");
           const art = articlesDesAchats(filtrerAchats(achatsArticles(), "lait essai"));
-          v("prix des articles : quantité et poids lus, annulation retirée, doublon de ticket et facture écartés, prix au litre",
+          v("prix des articles : quantité et poids lus, annulation retirée, doublon de ticket et facture écartés, ticket typé facturette lu, prix au litre",
             [qx.map(l => l.libelle + " " + (l.quantite || "") + " " + (l.poids || "")).join(" | "), ach.map(a => a.date + " " + a.libelle + " " + a.montant + (a.lu ? " lu" : "")).join(" | "),
              art.length, Math.round(art[0].dernier.prixUnitaire * 1000) / 1000, art[0].dernier.unite, Math.round(ecartPrix(art[0]) * 1000) / 1000],
-            ["YAOURT NATURE ESSAI 4  | NAVET BLANC  0.898", "2027-02-20 LAIT ESSAI ECREM 6.62 lu | 2027-02-20 PAIN ESSAI 0.8 lu | 2027-01-05 LAIT ESSAI ECREM 6.3 | 2027-01-05 PAIN ESSAI 0.7", 1, 1.103, "L", 0.051]);
+            ["YAOURT NATURE ESSAI 4  | NAVET BLANC  0.898", "2027-02-25 LAIT ESSAI ECREM 6.62 lu | 2027-02-25 EAU ESSAI 3.22 lu | 2027-02-20 LAIT ESSAI ECREM 6.62 lu | 2027-02-20 PAIN ESSAI 0.8 lu | 2027-01-05 LAIT ESSAI ECREM 6.3 | 2027-01-05 PAIN ESSAI 0.7", 1, 1.103, "L", 0]);
           v("ticket : article « CHT » (château) gardé, vins reconnus par l'appellation, comté AOP resté fromage",
             [lignesArticles("AOP MEDOC  CHT TOUR      10,68 EUR B\nAOP BOURG. ALIGOTE B      7,19 EUR B\nRECAPITULATIF TVA", 0).map(l => l.libelle + " " + l.montant).join(" | "),
              categorieArticle("AOP MEDOC CHT TOUR")?.sousCategorie, categorieArticle("AOP BOURG. ALIGOTE B")?.sousCategorie, categorieArticle("COMTE AOP 12 MOIS")?.sousCategorie],

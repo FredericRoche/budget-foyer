@@ -683,13 +683,14 @@ async function autotest(){
           enregistrer("justificatifs", {type: "ticket", date: "2027-02-20", montant: 7.42, commercantNom: "Magasin essai", texteOCR: tLait});
           enregistrer("justificatifs", {type: "ticket", date: "2027-01-05", montant: 7, commercantNom: "Autre essai", texteOCR: "illisible", articles: [{libelle: "LAIT ESSAI ECREM", montant: 6.3}, {libelle: "PAIN ESSAI", montant: 0.7}]});
           enregistrer("justificatifs", {type: "facture", date: "2027-02-21", montant: 50, texteOCR: "LAIT ESSAI ECREM 50,00 EUR A"});
+          enregistrer("justificatifs", {type: "facturette", date: "2027-02-25", montant: 9.84, commercantNom: "Magasin essai", texteOCR: "LAIT ESSAI ECREM 6,62 EUR A\nEAU ESSAI 3,22 EUR A\nMONTANT DU 9,84 EUR\nTICKET A CONSERVER\nRECAPITULATIF TVA"});
           modifierParametres({contenancesArticles: {[cleArticle("LAIT ESSAI ECREM")]: {valeur: 6, unite: "L"}}});
           const ach = filtrerAchats(achatsArticles(), "essai");
           const art = articlesDesAchats(filtrerAchats(achatsArticles(), "lait essai"));
-          v("prix des articles : quantité et poids lus, annulation retirée, doublon de ticket et facture écartés, prix au litre",
+          v("prix des articles : quantité et poids lus, annulation retirée, doublon de ticket et facture écartés, ticket typé facturette lu, prix au litre",
             [qx.map(l => l.libelle + " " + (l.quantite || "") + " " + (l.poids || "")).join(" | "), ach.map(a => a.date + " " + a.libelle + " " + a.montant + (a.lu ? " lu" : "")).join(" | "),
              art.length, Math.round(art[0].dernier.prixUnitaire * 1000) / 1000, art[0].dernier.unite, Math.round(ecartPrix(art[0]) * 1000) / 1000],
-            ["YAOURT NATURE ESSAI 4  | NAVET BLANC  0.898", "2027-02-20 LAIT ESSAI ECREM 6.62 lu | 2027-02-20 PAIN ESSAI 0.8 lu | 2027-01-05 LAIT ESSAI ECREM 6.3 | 2027-01-05 PAIN ESSAI 0.7", 1, 1.103, "L", 0.051]);
+            ["YAOURT NATURE ESSAI 4  | NAVET BLANC  0.898", "2027-02-25 LAIT ESSAI ECREM 6.62 lu | 2027-02-25 EAU ESSAI 3.22 lu | 2027-02-20 LAIT ESSAI ECREM 6.62 lu | 2027-02-20 PAIN ESSAI 0.8 lu | 2027-01-05 LAIT ESSAI ECREM 6.3 | 2027-01-05 PAIN ESSAI 0.7", 1, 1.103, "L", 0]);
           v("ticket : article « CHT » (château) gardé, vins reconnus par l'appellation, comté AOP resté fromage",
             [lignesArticles("AOP MEDOC  CHT TOUR      10,68 EUR B\nAOP BOURG. ALIGOTE B      7,19 EUR B\nRECAPITULATIF TVA", 0).map(l => l.libelle + " " + l.montant).join(" | "),
              categorieArticle("AOP MEDOC CHT TOUR")?.sousCategorie, categorieArticle("AOP BOURG. ALIGOTE B")?.sousCategorie, categorieArticle("COMTE AOP 12 MOIS")?.sousCategorie],
