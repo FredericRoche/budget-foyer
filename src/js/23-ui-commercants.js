@@ -148,6 +148,49 @@ declarerEcran("commercants", {titre: "Fournisseurs", rendre(c, etat){
   c.appendChild(g);
 }});
 
+/* Bloc « Dépenses » de la fiche (demande du 19/12/2026 : l'historique ne donnait qu'un nombre d'achats).
+   Toutes les opérations rattachées à la fiche, remboursements déduits : par année (nombre, total, moyenne,
+   plus forte, rythme), par carte, et une barre par mois sur les douze derniers mois. */
+function statistiquesCommercant(id, auj){
+  const ops = vivants("operations").filter(o => o.commercant === id).sort((a, b) => a.date < b.date ? -1 : 1);
+  if (!ops.length) return null;
+  const annees = new Map(), cartes = new Map(), mois = new Map();
+  for (const o of ops){
+    const a = o.date.slice(0, 4), c = versCentimes(-o.montant);
+    const s = annees.get(a) || {n: 0, total: 0, max: 0, premier: o.date, dernier: o.date};
+    if (c > 0){ s.n++; s.max = Math.max(s.max, c); }
+    s.total += c; s.dernier = o.date; annees.set(a, s);
+    const k = cartes.get(o.compte) || {n: 0, total: 0}; if (c > 0) k.n++; k.total += c; cartes.set(o.compte, k);
+    mois.set(o.date.slice(0, 7), (mois.get(o.date.slice(0, 7)) || 0) + c);
+  }
+  const premier = ops[0].date, dernier = ops[ops.length - 1].date;
+  // Rythme : achats par mois sur la période couverte dans l'année (du premier achat connu, ou du 1er janvier, jusqu'au 31 décembre ou à aujourd'hui)
+  const moisEntre = (d, f) => Math.max(1, (Number(f.slice(0, 4)) - Number(d.slice(0, 4))) * 12 + Number(f.slice(5, 7)) - Number(d.slice(5, 7)) + 1);
+  const lignes = [...annees].sort((a, b) => b[0].localeCompare(a[0])).map(([a, s]) => {
+    const debut = premier.startsWith(a) ? premier : a + "-01-01", fin = auj.startsWith(a) ? auj : a + "-12-31";
+    return {annee: a, n: s.n, total: s.total / 100, moyenne: s.n ? s.total / s.n / 100 : 0, max: s.max / 100, parMois: s.n / moisEntre(debut, fin)};
+  });
+  const douze = [];
+  for (let i = 11; i >= 0; i--){ const d = new Date(Number(auj.slice(0, 4)), Number(auj.slice(5, 7)) - 1 - i, 1); const m = isoDe(d).slice(0, 7); douze.push({mois: m, total: (mois.get(m) || 0) / 100}); }
+  return {premier, dernier, n: ops.filter(o => o.montant < 0).length, total: ops.reduce((t, o) => t + versCentimes(-o.montant), 0) / 100, annees: lignes,
+    cartes: [...cartes].sort((a, b) => b[1].total - a[1].total).map(([c, k]) => ({compte: c, nom: libelleCompte(c), titulaire: obtenir("comptes", c)?.titulaire || "", n: k.n, total: k.total / 100})), douze};
+}
+function blocDepensesCommercant(id){
+  const s = statistiquesCommercant(id, aujourdhui());
+  if (!s) return null;
+  const rythme = v => v >= 1 ? (v >= 10 ? String(Math.round(v)) : v.toFixed(1).replace(".", ",").replace(/,0$/, "")) + "/mois" : v > 0 ? "1/" + Math.round(1 / v) + " mois" : "—";
+  const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+  const plusFort = Math.max(...s.douze.map(m => m.total), 0);
+  return h("section", {class: "depenses-fiche"},
+    h("h3", null, "Dépenses"),
+    h("p", {class: "petit"}, s.n + " achat" + (s.n > 1 ? "s" : "") + " pour " + euros(s.total) + ", du " + dateFr(s.premier) + " au " + dateFr(s.dernier) + "."),
+    h("table", {class: "serre"}, h("thead", null, h("tr", null, h("th", null, "Année"), h("th", {class: "num"}, "Achats"), h("th", {class: "num"}, "Total"), h("th", {class: "num", title: "Dépense moyenne par achat"}, "Moy."), h("th", {class: "num", title: "Achats par mois, sur la période couverte dans l'année"}, "Rythme"))),
+      h("tbody", null, s.annees.map(a => h("tr", null, h("td", null, a.annee), h("td", {class: "num"}, String(a.n)), h("td", {class: "num"}, euros(a.total, 0)), h("td", {class: "num", title: "Plus forte dépense : " + euros(a.max)}, euros(a.moyenne, 0)), h("td", {class: "num"}, rythme(a.parMois)))))),
+    s.cartes.length > 1 || s.cartes[0]?.titulaire ? h("table", {class: "serre"}, h("thead", null, h("tr", null, h("th", null, "Payé avec"), h("th", {class: "num"}, "Achats"), h("th", {class: "num"}, "Total"))),
+      h("tbody", null, s.cartes.map(k => h("tr", null, h("td", null, k.nom, k.titulaire ? h("span", {class: "discret"}, " · " + k.titulaire) : null), h("td", {class: "num"}, String(k.n)), h("td", {class: "num"}, euros(k.total, 0)))))) : null,
+    h("div", {class: "mois-fiche", title: "Dépense par mois, douze derniers mois"}, s.douze.map(m => h("div", {class: "colonne", title: MOIS[Number(m.mois.slice(5, 7)) - 1] + " " + m.mois.slice(0, 4) + " : " + euros(m.total)},
+      h("i", {style: {height: (plusFort > 0 && m.total > 0 ? Math.max(4, m.total / plusFort * 100) : 0) + "%"}}), h("span", null, MOIS[Number(m.mois.slice(5, 7)) - 1].slice(0, 1).toUpperCase())))));
+}
 function panneauCommercant(x, etat, n){
   const nom = h("input", {type: "text", value: x.nom});
   const vu = !x.categorie && !x.variable ? classementConstate(x) : null;   // fiche sans défaut : on propose le classement de ses opérations
@@ -173,6 +216,7 @@ function panneauCommercant(x, etat, n){
       titulaires.length ? [h("dt", null, "Titulaire usuel"), h("dd", null, titulaires.map(([t, k]) => t + " (" + k + ")").join(" · "))] : null,
       natures.length ? [h("dt", null, "Natures employées"), h("dd", null, natures.map(([t, k]) => t + " (" + k + ")").join(" · "))] : null,
       x.siret ? [h("dt", null, "SIRET"), h("dd", null, x.siret)] : null),
+    blocDepensesCommercant(x.id),
     h("div", {class: "outils", style: {marginTop: ".8rem"}},
       h("button", {class: "primaire mini", onclick: async () => {
         const v = valeurCategorie(cat);

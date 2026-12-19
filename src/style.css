@@ -309,3 +309,13 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
 #impression table.imp-sites th{border-bottom:1.5px solid #000; text-align:right}
 #impression table.imp-sites th:first-child, #impression table.imp-sites td:first-child{text-align:left}
 .choix-periode{display:inline-flex; gap:.4rem; align-items:center} .choix-periode select{width:auto}
+
+/* Fiche fournisseur : bloc « Dépenses » */
+.depenses-fiche{margin-top:.8rem; border-top:1px solid var(--filet-clair); padding-top:.5rem}
+.depenses-fiche h3{margin:0 0 .3rem; font-size:1rem}
+.depenses-fiche table{font-size:.8rem; margin:.4rem 0}
+.depenses-fiche td, .depenses-fiche th{padding:.22rem .2rem; white-space:nowrap}
+.mois-fiche{display:grid; grid-template-columns:repeat(12, 1fr); gap:2px; height:4.2rem; align-items:end; margin-top:.5rem}
+.mois-fiche .colonne{display:flex; flex-direction:column; justify-content:flex-end; align-items:stretch; height:100%}
+.mois-fiche i{display:block; background:var(--vert-empire); min-height:0}
+.mois-fiche span{font-size:.65rem; color:var(--sauge); text-align:center; line-height:1.2; margin-top:2px}
