@@ -151,10 +151,10 @@ declarerEcran("commercants", {titre: "Fournisseurs", rendre(c, etat){
 /* Bloc « Dépenses » de la fiche (demande du 19/12/2026 : l'historique ne donnait qu'un nombre d'achats).
    Toutes les opérations rattachées à la fiche, remboursements déduits : par année (nombre, total, moyenne,
    plus forte, rythme), par carte, et une barre par mois sur les douze derniers mois. */
-function statistiquesCommercant(id, auj){
-  const ops = vivants("operations").filter(o => o.commercant === id).sort((a, b) => a.date < b.date ? -1 : 1);
+function statistiquesCommercant(id, auj, opsDeLaFiche){
+  const ops = (opsDeLaFiche || vivants("operations").filter(o => o.commercant === id)).slice().sort((a, b) => a.date < b.date ? -1 : 1);
   if (!ops.length) return null;
-  const annees = new Map(), cartes = new Map(), mois = new Map();
+  const annees = new Map(), cartes = new Map(), mois = new Map(), achatsMois = new Map();
   for (const o of ops){
     const a = o.date.slice(0, 4), c = versCentimes(-o.montant);
     const s = annees.get(a) || {n: 0, total: 0, max: 0, premier: o.date, dernier: o.date};
@@ -162,6 +162,7 @@ function statistiquesCommercant(id, auj){
     s.total += c; s.dernier = o.date; annees.set(a, s);
     const k = cartes.get(o.compte) || {n: 0, total: 0}; if (c > 0) k.n++; k.total += c; cartes.set(o.compte, k);
     mois.set(o.date.slice(0, 7), (mois.get(o.date.slice(0, 7)) || 0) + c);
+    if (c > 0) achatsMois.set(o.date.slice(0, 7), (achatsMois.get(o.date.slice(0, 7)) || 0) + 1);
   }
   const premier = ops[0].date, dernier = ops[ops.length - 1].date;
   // Rythme : achats par mois sur la période couverte dans l'année (du premier achat connu, ou du 1er janvier, jusqu'au 31 décembre ou à aujourd'hui)
@@ -172,7 +173,8 @@ function statistiquesCommercant(id, auj){
   });
   const douze = [];
   for (let i = 11; i >= 0; i--){ const d = new Date(Number(auj.slice(0, 4)), Number(auj.slice(5, 7)) - 1 - i, 1); const m = isoDe(d).slice(0, 7); douze.push({mois: m, total: (mois.get(m) || 0) / 100}); }
-  return {premier, dernier, n: ops.filter(o => o.montant < 0).length, total: ops.reduce((t, o) => t + versCentimes(-o.montant), 0) / 100, annees: lignes,
+  const parMois = [...mois].sort((a, b) => a[0].localeCompare(b[0])).map(([m, c]) => ({mois: m, n: achatsMois.get(m) || 0, total: c / 100}));
+  return {premier, dernier, n: ops.filter(o => o.montant < 0).length, parMois, rythme: ops.filter(o => o.montant < 0).length / moisEntre(premier, auj < dernier ? dernier : auj), total: ops.reduce((t, o) => t + versCentimes(-o.montant), 0) / 100, annees: lignes,
     cartes: [...cartes].sort((a, b) => b[1].total - a[1].total).map(([c, k]) => ({compte: c, nom: libelleCompte(c), titulaire: obtenir("comptes", c)?.titulaire || "", n: k.n, total: k.total / 100})), douze};
 }
 function blocDepensesCommercant(id){
@@ -299,9 +301,10 @@ async function dialogueClasserFiches(){
    commercial, enseigne et dénomination sociale ; les corrections reviennent ensuite par un lot de corrections
    (renommer, fusionner, alias), préparé à partir de cette liste. */
 function exporterFournisseurs(){
-  const achats = new Map(), montants = new Map(), premiers = new Map(), derniers = new Map(), libelles = new Map();
+  const achats = new Map(), montants = new Map(), premiers = new Map(), derniers = new Map(), libelles = new Map(), opsPar = new Map();
   for (const o of vivants("operations")) if (o.commercant){
     const k = o.commercant;
+    if (!opsPar.has(k)) opsPar.set(k, []); opsPar.get(k).push(o);
     achats.set(k, (achats.get(k) || 0) + 1); montants.set(k, (montants.get(k) || 0) + o.montant);
     if (!premiers.has(k) || o.date < premiers.get(k)) premiers.set(k, o.date);
     if (!derniers.has(k) || o.date > derniers.get(k)) derniers.set(k, o.date);
@@ -314,15 +317,31 @@ function exporterFournisseurs(){
     lus.set(j.commercant, s);
   }
   const fiches = vivants("commercants").sort((a, b) => (achats.get(b.id) || 0) - (achats.get(a.id) || 0) || a.nom.localeCompare(b.nom, "fr"));
+  // Statistiques de dépense (19/12/2026), les mêmes que le bloc « Dépenses » de la fiche, en feuilles à plat pour les tableaux croisés
+  const auj = aujourdhui(), stats = new Map(fiches.filter(f => opsPar.has(f.id)).map(f => [f.id, statistiquesCommercant(f.id, auj, opsPar.get(f.id))]));
+  const arrondi = v => Math.round(v * 100) / 100, dixieme = v => Math.round(v * 10) / 10;
+  const parAnnee = [], parCarte = [], parMois = [];
+  for (const f of fiches){ const s = stats.get(f.id); if (!s) continue;
+    for (const a of s.annees) parAnnee.push([f.nom, f.categorie || "", f.lieu || "", Number(a.annee), a.n, arrondi(a.total), arrondi(a.moyenne), arrondi(a.max), dixieme(a.parMois)]);
+    for (const k of s.cartes) parCarte.push([f.nom, k.nom, k.titulaire, k.n, arrondi(k.total)]);
+    for (const m of s.parMois) parMois.push([f.nom, f.categorie || "", f.lieu || "", Number(m.mois.slice(0, 4)), m.mois, m.n, arrondi(m.total)]); }
   const libellesDe = id => [...(libelles.get(id) || new Map())].sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]).join(" | ");
   telecharger(ecrireClasseur([{nom: "Fournisseurs", colonnes: [{titre: "Nom d'usage", largeur: 30}, {titre: "Alias reconnus", largeur: 45}, {titre: "Libellés bancaires (les plus fréquents)", largeur: 50},
       {titre: "Raisons sociales et enseignes lues sur les pièces", largeur: 40}, {titre: "SIRET", largeur: 16}, {titre: "Catégorie", largeur: 20}, {titre: "Sous-catégorie", largeur: 24},
       {titre: "Nature", largeur: 14}, {titre: "Lieu", largeur: 10}, {titre: "Achats", type: "nombre", largeur: 8}, {titre: "Montant total", type: "euros", largeur: 13},
+      {titre: "Dépense moyenne", type: "euros", largeur: 12}, {titre: "Plus forte dépense", type: "euros", largeur: 12}, {titre: "Achats par mois", type: "nombre", largeur: 10},
       {titre: "Premier achat", type: "date", largeur: 12}, {titre: "Dernier achat", type: "date", largeur: 12}, {titre: "Vérifiée", largeur: 9}, {titre: "Pas de pièce attendue", largeur: 10},
       {titre: "Nom à retenir (à remplir)", largeur: 30}, {titre: "À fusionner avec (à remplir)", largeur: 30}, {titre: "Remarque (à remplir)", largeur: 30}],
     lignes: fiches.map(f => [f.nom, (f.alias || []).join(" | "), libellesDe(f.id), [...(lus.get(f.id) || [])].join(" | "), f.siret || "", f.categorie || "", f.sousCategorie || "",
-      f.nature || "", f.lieu || "", achats.get(f.id) || 0, Math.round((montants.get(f.id) || 0) * 100) / 100, premiers.get(f.id) || "", derniers.get(f.id) || "",
-      f.verifie ? "oui" : "", f.sansPiece ? "oui" : "", "", "", ""])}]),
+      f.nature || "", f.lieu || "", achats.get(f.id) || 0, Math.round((montants.get(f.id) || 0) * 100) / 100,
+      stats.get(f.id)?.n ? arrondi(stats.get(f.id).total / stats.get(f.id).n) : "", stats.has(f.id) ? arrondi(Math.max(0, ...stats.get(f.id).annees.map(a => a.max))) || "" : "", stats.get(f.id)?.n ? dixieme(stats.get(f.id).rythme) : "",
+      premiers.get(f.id) || "", derniers.get(f.id) || "",
+      f.verifie ? "oui" : "", f.sansPiece ? "oui" : "", "", "", ""])},
+    {nom: "Par année", colonnes: [{titre: "Fournisseur", largeur: 30}, {titre: "Catégorie", largeur: 20}, {titre: "Lieu", largeur: 10}, {titre: "Année", largeur: 8},
+      {titre: "Achats", type: "nombre", largeur: 8}, {titre: "Dépense", type: "euros", largeur: 13}, {titre: "Moyenne", type: "euros", largeur: 12}, {titre: "Plus forte", type: "euros", largeur: 12}, {titre: "Achats par mois", type: "nombre", largeur: 10}], lignes: parAnnee},
+    {nom: "Par carte", colonnes: [{titre: "Fournisseur", largeur: 30}, {titre: "Payé avec", largeur: 30}, {titre: "Titulaire", largeur: 16}, {titre: "Achats", type: "nombre", largeur: 8}, {titre: "Dépense", type: "euros", largeur: 13}], lignes: parCarte},
+    {nom: "Par mois", colonnes: [{titre: "Fournisseur", largeur: 30}, {titre: "Catégorie", largeur: 20}, {titre: "Lieu", largeur: 10}, {titre: "Année", largeur: 8}, {titre: "Mois", largeur: 9},
+      {titre: "Achats", type: "nombre", largeur: 8}, {titre: "Dépense", type: "euros", largeur: 13}], lignes: parMois}]),
     "fournisseurs-" + aujourdhui() + ".xlsx");
   message(fiches.length + " fiches exportées.");
 }
