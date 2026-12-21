@@ -222,6 +222,7 @@ function proposerClassement(op){
    resté en « Hors budget » (nature reprise de la fiche) sortait du réalisé et du projet ; choisir la nature à
    chaque saisie n'est pas intuitif. Elle n'est donc plus à choisir : la catégorie la fixe. */
 function natureImposee(categorie, sousCategorie){
+  if (categorie === CATEGORIE_AVANCES) return "Hors budget";
   try { return categorie && reglesProjets().some(r => r.categorie === categorie && (!r.sousCategorie || r.sousCategorie === sousCategorie)) ? "Exceptionnelle" : null; }
   catch (e) { return null; }
 }

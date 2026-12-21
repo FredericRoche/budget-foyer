@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-2/ELMXhQkokgpatm/wzQrnrO64zHOyzePoRQKBLxkxE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-o8PIfUI5y2kCX8I1JMAlwZa9gTsuRjZWhXb16eJzZR8=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1701";
+const VERSION_APP = "2026-12-21.1708";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -832,6 +832,11 @@ const RUBRIQUES_BILAN = [
 ];
 const NATURES_DEFAUT = ["Courante", "Ponctuelle", "Exceptionnelle", "Hors budget", "Revenu"];
 const NATURES_HORS_RESULTAT = ["Hors budget"];
+/* Achats faits pour un proche qui les rembourse (demande du 21/12/2026) : une avance, pas une consommation du foyer.
+   La catégorie de ce nom (à créer dans Réglages, une sous-catégorie par personne) est toujours « Hors budget » :
+   hors du réalisé, du budget, des statistiques et du coût par site ; ses remboursements y sont classés aussi, et
+   le tableau de bord montre ce qui reste dû (avancesARembourser). */
+const CATEGORIE_AVANCES = "Avances remboursables";
 const CATEGORIES_DEFAUT = {
   "Alimentation": ["Courses", "Restaurants et cafés", "Vins et spiritueux"],
   "Logement": ["Loyer", "Charges", "Électricité", "Gaz", "Eau", "Entretien", "Garde-meubles"],
@@ -1962,6 +1967,7 @@ function proposerClassement(op){
    resté en « Hors budget » (nature reprise de la fiche) sortait du réalisé et du projet ; choisir la nature à
    chaque saisie n'est pas intuitif. Elle n'est donc plus à choisir : la catégorie la fixe. */
 function natureImposee(categorie, sousCategorie){
+  if (categorie === CATEGORIE_AVANCES) return "Hors budget";
   try { return categorie && reglesProjets().some(r => r.categorie === categorie && (!r.sousCategorie || r.sousCategorie === sousCategorie)) ? "Exceptionnelle" : null; }
   catch (e) { return null; }
 }
@@ -6075,6 +6081,25 @@ function dateDebitFacture(j, depart){ const d = j.datePaiement || echeancePaieme
 function depensesProjets(debut, fin, regles){
   return -somme(partsPeriode(debut, fin, p => !horsResultat(p) && p.nature !== "Revenu" && estDepenseProjet(p, regles)), p => p.montant);
 }
+/* Avances remboursables : par personne (sous-catégorie), achats faits pour elle moins ses remboursements, depuis
+   l'origine. Comptées sur les opérations (ventilées ou non) et sur les pièces saisies pas encore au relevé (leur
+   ventilation prévue, sinon leur catégorie), pour que le dû soit connu dès le ticket. */
+function avancesARembourser(){
+  const m = new Map();
+  const ajouter = (sous, montant, date) => {
+    const g = m.get(sous) || m.set(sous, {personne: sous, achats: 0, rembourse: 0, du: 0, dernier: ""}).get(sous);
+    if (montant < 0) g.achats -= montant; else g.rembourse += montant;
+    g.du -= montant; if (date > g.dernier) g.dernier = date;
+  };
+  for (const op of vivants("operations")) for (const p of partsDe(op)) if (p.categorie === CATEGORIE_AVANCES) ajouter(p.sousCategorie || "—", p.montant, op.date || "");
+  for (const j of vivants("justificatifs")){
+    if (!pieceOuverte(j) || estNoteFrais(j) || (j.operations || []).length) continue;
+    const parts = (j.ventilationPrevue || []).length ? j.ventilationPrevue : [{categorie: j.categorie, sousCategorie: j.sousCategorie, montant: -Math.abs(j.montant || 0)}];
+    for (const p of parts) if (p.categorie === CATEGORIE_AVANCES) ajouter(p.sousCategorie || "—", -Math.abs(p.montant || 0), j.date || "");
+  }
+  return [...m.values()].map(g => Object.assign(g, {achats: Math.round(g.achats * 100) / 100, rembourse: Math.round(g.rembourse * 100) / 100, du: Math.round(g.du * 100) / 100}))
+    .filter(g => g.achats || g.rembourse).sort((a, b) => b.du - a.du);
+}
 function partsPeriode(debut, fin, filtre){
   const r = [];
   for (const op of vivants("operations")){
@@ -7223,7 +7248,8 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   // retenues selon la même règle que le réalisé (hors « Hors budget » et revenus)
   const piecesEnAttente = vivants("justificatifs").filter(j => pieceOuverte(j) && j.carte !== "ESPECES" && !estNoteFrais(j) && (j.date || "").slice(0, 7) === an + "-" + pad2(mo) && !estDepenseProjet(j, regP, true)
     && (n => !NATURES_HORS_RESULTAT.includes(n) && n !== "Revenu")((budget?.lignes || []).find(x => x.categorie === j.categorie && (x.sousCategorie || "") === (j.sousCategorie || ""))?.nature || natureParDefaut(j.categorie)));
-  const taEnAttente = somme(piecesEnAttente, j => j.montant || 0);
+  // Ticket ventilé avant le relevé : ses parts « Hors budget » (avances pour un proche) ne sont pas des charges
+  const taEnAttente = somme(piecesEnAttente, j => (j.montant || 0) - somme((j.ventilationPrevue || []).filter(p => horsResultat(p)), p => Math.abs(p.montant || 0)));
   const cumulB = budget ? somme(tableauBudget(budget, an, 1, mo, ""), l => l.budget) : 0;
   const cumulR = budget ? somme(tableauBudget(budget, an, 1, mo, ""), l => l.realise) - depensesProjets(borneB(an + "-01-01"), finMo, regP) : 0;
   const sim = simulerTresorerie(); const ana = ETAT_TRESO_CACHE || analyseTresorerie(sim);
@@ -7293,8 +7319,15 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
     tableau([{titre: "Payé avec"}, {titre: "Nombre", num: true}, {titre: "Montant", num: true}, {titre: "Depuis le"}], enc.lignes.concat([{moyen: "Total", n: enc.n, montant: enc.montant, total: true}]), {classe: "serre", ligne: x =>
       h("tr", {class: (x.total ? "total" : "cliquable"), onclick: x.total ? null : () => aller("justificatifs")}, h("td", null, x.moyen), h("td", {class: "num"}, String(x.n)), h("td", {class: "num"}, euros(x.montant, 0)), h("td", null, x.depuis ? dateFr(x.depuis) : ""))}),
     h("p", {class: "note"}, "Factures et tickets saisis dont l'opération n'est pas encore dans un relevé importé. Les prélèvements, eux, n'apparaissent qu'au relevé.")) : null;
+  // Avances remboursables (21/12/2026) : ce que chaque proche doit encore
+  const av = avancesARembourser();
+  const blocAv = av.length ? h("div", null, h("h3", null, "Avances à rembourser"),
+    // Une ligne par personne : la carte « À traiter » est étroite, un tableau à quatre colonnes y débordait
+    ...av.map(x => h("p", {style: {margin: ".3rem 0"}}, h("strong", null, x.personne), " : " + (x.du < -0.004 ? "trop remboursé de " : "reste dû "),
+      h("strong", {class: x.du < -0.004 ? "neg" : ""}, euros(Math.abs(x.du))), h("span", {class: "petit discret"}, " (achats " + euros(x.achats) + ", remboursé " + euros(x.rembourse) + ")"))),
+    h("p", {class: "note"}, "Achats classés ou ventilés en « " + CATEGORIE_AVANCES + " », moins les remboursements classés de même (en liquide : opération positive sur le compte Espèces). Hors budget : ils ne comptent ni dans le réalisé ni dans les statistiques.")) : null;
   grille.append(carteTreso, h("section", {class: "carte"}, h("h2", null, "À traiter"), listeT,
-    autos ? h("p", {class: "note"}, autos + " rapprochement(s) fait(s) depuis le dernier passage, à contrôler et réversibles (« À traiter »).") : null, blocEnc));
+    autos ? h("p", {class: "note"}, autos + " rapprochement(s) fait(s) depuis le dernier passage, à contrôler et réversibles (« À traiter »)."): null, blocEnc, blocAv));
   c.appendChild(grille);
 
   // Revenus et résultat de l'année : mêmes chiffres que la version imprimable du budget
@@ -13385,6 +13418,20 @@ async function autotest(){
           [o.nature, estDepenseProjet(o), natureImposee("Voiture essai", "Achat essai"), natureImposee("Voiture essai", "Carburant"), natureParDefaut("Voiture essai", "Carburant"), natureImposee("Alimentation", "Courses")],
           ["Exceptionnelle", true, "Exceptionnelle", null, "Courante", null]);
         supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("echeances", ep.id); supprimer("echeances", ev.id);
+      }
+      {
+        // Avances remboursables (21/12/2026) : hors budget imposé, dû = achats (ventilés ou non, pièce pas au relevé
+        // comprise) moins remboursements ; rien dans le réalisé
+        const qui = "Personne essai";
+        const o1 = enregistrer("operations", {compte: "x", date: "2039-07-01", montant: -100, libelle: "COURSES ESSAI AV", categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante",
+          ventilation: [{montant: -70, categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante"}, {montant: -30, categorie: CATEGORIE_AVANCES, sousCategorie: qui, nature: natureParDefaut(CATEGORIE_AVANCES, qui)}]});
+        const o2 = enregistrer("operations", {compte: "x", date: "2039-07-05", montant: 25, libelle: "REMB ESSAI AV", categorie: CATEGORIE_AVANCES, sousCategorie: qui, nature: natureParDefaut(CATEGORIE_AVANCES, qui)});
+        const j1 = enregistrer("justificatifs", {statut: "a_rapprocher", operations: [], type: "ticket", date: "2039-07-06", montant: 12, categorie: "Alimentation", sousCategorie: "Courses",
+          ventilationPrevue: [{montant: -10, categorie: "Alimentation", sousCategorie: "Courses"}, {montant: -2, categorie: CATEGORIE_AVANCES, sousCategorie: qui}]});
+        const a = avancesARembourser().find(x => x.personne === qui) || {};
+        const charges = -somme(partsPeriode("2039-07-01", "2039-07-31", p => !horsResultat(p) && p.nature !== "Revenu"), p => p.montant);
+        v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);
+        supprimer("operations", o1.id); supprimer("operations", o2.id); supprimer("justificatifs", j1.id);
       }
       {
         // Fournisseurs filtrés par poste (09/12/2026) : fiches d'un poste fourre-tout, part ventilée comprise, sans fiche à part

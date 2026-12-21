@@ -1579,6 +1579,20 @@ async function autotest(){
         supprimer("operations", o.id); supprimer("commercants", fa.id); supprimer("echeances", ep.id); supprimer("echeances", ev.id);
       }
       {
+        // Avances remboursables (21/12/2026) : hors budget imposé, dû = achats (ventilés ou non, pièce pas au relevé
+        // comprise) moins remboursements ; rien dans le réalisé
+        const qui = "Personne essai";
+        const o1 = enregistrer("operations", {compte: "x", date: "2039-07-01", montant: -100, libelle: "COURSES ESSAI AV", categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante",
+          ventilation: [{montant: -70, categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante"}, {montant: -30, categorie: CATEGORIE_AVANCES, sousCategorie: qui, nature: natureParDefaut(CATEGORIE_AVANCES, qui)}]});
+        const o2 = enregistrer("operations", {compte: "x", date: "2039-07-05", montant: 25, libelle: "REMB ESSAI AV", categorie: CATEGORIE_AVANCES, sousCategorie: qui, nature: natureParDefaut(CATEGORIE_AVANCES, qui)});
+        const j1 = enregistrer("justificatifs", {statut: "a_rapprocher", operations: [], type: "ticket", date: "2039-07-06", montant: 12, categorie: "Alimentation", sousCategorie: "Courses",
+          ventilationPrevue: [{montant: -10, categorie: "Alimentation", sousCategorie: "Courses"}, {montant: -2, categorie: CATEGORIE_AVANCES, sousCategorie: qui}]});
+        const a = avancesARembourser().find(x => x.personne === qui) || {};
+        const charges = -somme(partsPeriode("2039-07-01", "2039-07-31", p => !horsResultat(p) && p.nature !== "Revenu"), p => p.montant);
+        v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);
+        supprimer("operations", o1.id); supprimer("operations", o2.id); supprimer("justificatifs", j1.id);
+      }
+      {
         // Fournisseurs filtrés par poste (09/12/2026) : fiches d'un poste fourre-tout, part ventilée comprise, sans fiche à part
         const P = "Alimentation|Non spécifiée (essai)", [pc, ps] = P.split("|");
         const fa = enregistrer("commercants", {nom: "Boucher essai poste", alias: [], stats: {}, natures: {}}), fb = enregistrer("commercants", {nom: "Mixte essai poste", alias: [], stats: {}, natures: {}});

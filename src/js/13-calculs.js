@@ -110,6 +110,25 @@ function dateDebitFacture(j, depart){ const d = j.datePaiement || echeancePaieme
 function depensesProjets(debut, fin, regles){
   return -somme(partsPeriode(debut, fin, p => !horsResultat(p) && p.nature !== "Revenu" && estDepenseProjet(p, regles)), p => p.montant);
 }
+/* Avances remboursables : par personne (sous-catégorie), achats faits pour elle moins ses remboursements, depuis
+   l'origine. Comptées sur les opérations (ventilées ou non) et sur les pièces saisies pas encore au relevé (leur
+   ventilation prévue, sinon leur catégorie), pour que le dû soit connu dès le ticket. */
+function avancesARembourser(){
+  const m = new Map();
+  const ajouter = (sous, montant, date) => {
+    const g = m.get(sous) || m.set(sous, {personne: sous, achats: 0, rembourse: 0, du: 0, dernier: ""}).get(sous);
+    if (montant < 0) g.achats -= montant; else g.rembourse += montant;
+    g.du -= montant; if (date > g.dernier) g.dernier = date;
+  };
+  for (const op of vivants("operations")) for (const p of partsDe(op)) if (p.categorie === CATEGORIE_AVANCES) ajouter(p.sousCategorie || "—", p.montant, op.date || "");
+  for (const j of vivants("justificatifs")){
+    if (!pieceOuverte(j) || estNoteFrais(j) || (j.operations || []).length) continue;
+    const parts = (j.ventilationPrevue || []).length ? j.ventilationPrevue : [{categorie: j.categorie, sousCategorie: j.sousCategorie, montant: -Math.abs(j.montant || 0)}];
+    for (const p of parts) if (p.categorie === CATEGORIE_AVANCES) ajouter(p.sousCategorie || "—", -Math.abs(p.montant || 0), j.date || "");
+  }
+  return [...m.values()].map(g => Object.assign(g, {achats: Math.round(g.achats * 100) / 100, rembourse: Math.round(g.rembourse * 100) / 100, du: Math.round(g.du * 100) / 100}))
+    .filter(g => g.achats || g.rembourse).sort((a, b) => b.du - a.du);
+}
 function partsPeriode(debut, fin, filtre){
   const r = [];
   for (const op of vivants("operations")){

@@ -23,6 +23,11 @@ const RUBRIQUES_BILAN = [
 ];
 const NATURES_DEFAUT = ["Courante", "Ponctuelle", "Exceptionnelle", "Hors budget", "Revenu"];
 const NATURES_HORS_RESULTAT = ["Hors budget"];
+/* Achats faits pour un proche qui les rembourse (demande du 21/12/2026) : une avance, pas une consommation du foyer.
+   La catégorie de ce nom (à créer dans Réglages, une sous-catégorie par personne) est toujours « Hors budget » :
+   hors du réalisé, du budget, des statistiques et du coût par site ; ses remboursements y sont classés aussi, et
+   le tableau de bord montre ce qui reste dû (avancesARembourser). */
+const CATEGORIE_AVANCES = "Avances remboursables";
 const CATEGORIES_DEFAUT = {
   "Alimentation": ["Courses", "Restaurants et cafés", "Vins et spiritueux"],
   "Logement": ["Loyer", "Charges", "Électricité", "Gaz", "Eau", "Entretien", "Garde-meubles"],

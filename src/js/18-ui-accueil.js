@@ -28,7 +28,8 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   // retenues selon la même règle que le réalisé (hors « Hors budget » et revenus)
   const piecesEnAttente = vivants("justificatifs").filter(j => pieceOuverte(j) && j.carte !== "ESPECES" && !estNoteFrais(j) && (j.date || "").slice(0, 7) === an + "-" + pad2(mo) && !estDepenseProjet(j, regP, true)
     && (n => !NATURES_HORS_RESULTAT.includes(n) && n !== "Revenu")((budget?.lignes || []).find(x => x.categorie === j.categorie && (x.sousCategorie || "") === (j.sousCategorie || ""))?.nature || natureParDefaut(j.categorie)));
-  const taEnAttente = somme(piecesEnAttente, j => j.montant || 0);
+  // Ticket ventilé avant le relevé : ses parts « Hors budget » (avances pour un proche) ne sont pas des charges
+  const taEnAttente = somme(piecesEnAttente, j => (j.montant || 0) - somme((j.ventilationPrevue || []).filter(p => horsResultat(p)), p => Math.abs(p.montant || 0)));
   const cumulB = budget ? somme(tableauBudget(budget, an, 1, mo, ""), l => l.budget) : 0;
   const cumulR = budget ? somme(tableauBudget(budget, an, 1, mo, ""), l => l.realise) - depensesProjets(borneB(an + "-01-01"), finMo, regP) : 0;
   const sim = simulerTresorerie(); const ana = ETAT_TRESO_CACHE || analyseTresorerie(sim);
@@ -98,8 +99,15 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
     tableau([{titre: "Payé avec"}, {titre: "Nombre", num: true}, {titre: "Montant", num: true}, {titre: "Depuis le"}], enc.lignes.concat([{moyen: "Total", n: enc.n, montant: enc.montant, total: true}]), {classe: "serre", ligne: x =>
       h("tr", {class: (x.total ? "total" : "cliquable"), onclick: x.total ? null : () => aller("justificatifs")}, h("td", null, x.moyen), h("td", {class: "num"}, String(x.n)), h("td", {class: "num"}, euros(x.montant, 0)), h("td", null, x.depuis ? dateFr(x.depuis) : ""))}),
     h("p", {class: "note"}, "Factures et tickets saisis dont l'opération n'est pas encore dans un relevé importé. Les prélèvements, eux, n'apparaissent qu'au relevé.")) : null;
+  // Avances remboursables (21/12/2026) : ce que chaque proche doit encore
+  const av = avancesARembourser();
+  const blocAv = av.length ? h("div", null, h("h3", null, "Avances à rembourser"),
+    // Une ligne par personne : la carte « À traiter » est étroite, un tableau à quatre colonnes y débordait
+    ...av.map(x => h("p", {style: {margin: ".3rem 0"}}, h("strong", null, x.personne), " : " + (x.du < -0.004 ? "trop remboursé de " : "reste dû "),
+      h("strong", {class: x.du < -0.004 ? "neg" : ""}, euros(Math.abs(x.du))), h("span", {class: "petit discret"}, " (achats " + euros(x.achats) + ", remboursé " + euros(x.rembourse) + ")"))),
+    h("p", {class: "note"}, "Achats classés ou ventilés en « " + CATEGORIE_AVANCES + " », moins les remboursements classés de même (en liquide : opération positive sur le compte Espèces). Hors budget : ils ne comptent ni dans le réalisé ni dans les statistiques.")) : null;
   grille.append(carteTreso, h("section", {class: "carte"}, h("h2", null, "À traiter"), listeT,
-    autos ? h("p", {class: "note"}, autos + " rapprochement(s) fait(s) depuis le dernier passage, à contrôler et réversibles (« À traiter »).") : null, blocEnc));
+    autos ? h("p", {class: "note"}, autos + " rapprochement(s) fait(s) depuis le dernier passage, à contrôler et réversibles (« À traiter »)."): null, blocEnc, blocAv));
   c.appendChild(grille);
 
   // Revenus et résultat de l'année : mêmes chiffres que la version imprimable du budget
