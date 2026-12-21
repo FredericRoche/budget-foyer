@@ -489,7 +489,7 @@ async function relireTicketPourVentiler(j, total){
     // en lit 22. Les deux sont essayées ; le scan est droit, pas de rotation.
     const pdf = piece.mime === "application/pdf";
     if (pdf){
-      const texte = (await lireTicket(new Blob([image.octets], {type: image.mime}))).texte || "";
+      const texte = (await lireTicket(new Blob([image.octets], {type: image.mime}), null, {toutesPasses: true})).texte || "";
       const art = lignesArticles(texte, total), s = somme(art, a => a.montant);
       if (art.length && s <= total + 0.05) meilleur = {texte, n: art.length, angle: 0};
     }

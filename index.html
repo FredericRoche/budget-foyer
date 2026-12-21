@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ie1sADpr03CqzTOHFOc27uW6zfBp/I+/zHO0gqNMkjk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-GVLldMHWWQlMMTPW6n/yKcKBQwyZeTfuTPRxAiItLaY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1727";
+const VERSION_APP = "2026-12-21.1731";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4912,20 +4912,21 @@ function seuilAdaptatif(g, w, h){
   return r;
 }
 /* Lecture en trois passes au plus : la préparation habituelle ; si le montant n'est pas sûr, les niveaux de gris ; puis le
-   seuil adaptatif lu comme un seul bloc de texte. La première lecture au montant sûr l'emporte ; sinon, la première. */
-async function lireTicket(blob, progression){
+   seuil adaptatif lu comme un seul bloc de texte. La première lecture au montant sûr l'emporte ; sinon, la plus cohérente.
+   Ticket scanné (opts.toutesPasses, 21/12/2026) : les trois passes sont toujours lues et la plus cohérente est gardée.
+   Un scan pose souvent le ticket en deux morceaux côte à côte : selon le moteur, la ligne « Payé par : » y était suivie
+   d'un article de l'autre colonne (6,20 €), pris pour le total et déclaré sûr. */
+async function lireTicket(blob, progression, opts){
   const {jpeg, lecture, secours} = await preparerImage(blob);
   const moteur = await chargerOcr(progression);
   const passes = [[() => lecture, "3"], [secours[0], "3"], [secours[1], "6"]];
-  // Aucune passe sûre de son total : la plus cohérente est gardée, et non plus la première (constat du 21/12/2026 :
-  // un ticket scanné de 207,51 € lu une fois à 6,20 €, alors que la deuxième passe donnait le bon total)
   let meilleur = null;
   try {
     for (const [i, [image, mode]] of passes.entries()){
       if (i) await moteur.setParameters({tessedit_pageseg_mode: mode});
       const r = await moteur.recognize(image());
       const t = Object.assign(extraireTicket(r.data.text || ""), {passe: i + 1});
-      if (t.confiance.montant === "sûr") return Object.assign(t, {photo: {mime: "image/jpeg", octets: jpeg}});
+      if (t.confiance.montant === "sûr" && !opts?.toutesPasses) return Object.assign(t, {photo: {mime: "image/jpeg", octets: jpeg}});
       t.score = scoreLecture(t);
       if (!meilleur || t.score > meilleur.score) meilleur = t;
     }
@@ -4933,13 +4934,15 @@ async function lireTicket(blob, progression){
   delete meilleur.score;
   return Object.assign(meilleur, {photo: {mime: "image/jpeg", octets: jpeg}});
 }
-/* Cohérence d'une lecture non sûre : date et fournisseur sûrs, et surtout des articles dont la somme approche le
-   total lu sans le dépasser (un montant d'article pris pour le total ne laisse qu'un ou deux articles en dessous). */
+/* Cohérence d'une lecture : total sûr, date et fournisseur sûrs, et surtout des articles dont la somme approche le
+   total lu sans le dépasser. Un montant d'article pris pour le total est démenti par les articles lus, dont la somme
+   le dépasse de loin : la lecture est écartée, même « sûre ». */
 function scoreLecture(t){
-  let s = (t.confiance?.date === "sûr" ? 2 : 0) + (t.confiance?.commercant === "sûr" ? 1 : 0);
+  let s = (t.confiance?.montant === "sûr" ? 3 : 0) + (t.confiance?.date === "sûr" ? 2 : 0) + (t.confiance?.commercant === "sûr" ? 1 : 0);
   if (t.montant > 0 && typeof lignesArticles === "function"){
     const art = lignesArticles(t.texte || "", t.montant), som = art.reduce((x, a) => x + a.montant, 0);
     if (art.length >= 3 && som <= t.montant + 0.05) s += 2 + 4 * Math.min(1, som / t.montant);
+    else if (art.length >= 3 && som > t.montant * 1.5 + 1) s -= 8;
   }
   return s;
 }
@@ -5763,7 +5766,7 @@ async function relireTicketPourVentiler(j, total){
     // en lit 22. Les deux sont essayées ; le scan est droit, pas de rotation.
     const pdf = piece.mime === "application/pdf";
     if (pdf){
-      const texte = (await lireTicket(new Blob([image.octets], {type: image.mime}))).texte || "";
+      const texte = (await lireTicket(new Blob([image.octets], {type: image.mime}), null, {toutesPasses: true})).texte || "";
       const art = lignesArticles(texte, total), s = somme(art, a => a.montant);
       if (art.length && s <= total + 0.05) meilleur = {texte, n: art.length, angle: 0};
     }
@@ -8170,7 +8173,7 @@ async function enregistrerFichier(f, enLot){
    été vu par personne : il attend une validation (moyen de paiement, doublon possible), comme une saisie du téléphone. */
 async function importerJustificatifPc(lu, depuisDepot){
   let t;
-  if (lu.genre === "image"){ message("Lecture du ticket « " + lu.nom + " »…"); t = await lireTicket(new Blob([lu.octets], {type: lu.mime}));
+  if (lu.genre === "image"){ message("Lecture du ticket « " + lu.nom + " »…"); t = await lireTicket(new Blob([lu.octets], {type: lu.mime}), null, {toutesPasses: !!lu.scanPdf});
     // PDF scanné : l'image rendue est gardée telle quelle (la photo réduite de lireTicket serait illisible à côté des lignes)
     if (lu.scanPdf) t.photo = {mime: "image/jpeg", octets: lu.octets}; }
   else { t = Object.assign(extraireTicket(lu.texte), {photo: {mime: "application/pdf", octets: lu.octets}}); if (!/facturette|notefrais|engagement/.test(t.type)) t.type = "facture"; }

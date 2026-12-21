@@ -136,20 +136,21 @@ function seuilAdaptatif(g, w, h){
   return r;
 }
 /* Lecture en trois passes au plus : la préparation habituelle ; si le montant n'est pas sûr, les niveaux de gris ; puis le
-   seuil adaptatif lu comme un seul bloc de texte. La première lecture au montant sûr l'emporte ; sinon, la première. */
-async function lireTicket(blob, progression){
+   seuil adaptatif lu comme un seul bloc de texte. La première lecture au montant sûr l'emporte ; sinon, la plus cohérente.
+   Ticket scanné (opts.toutesPasses, 21/12/2026) : les trois passes sont toujours lues et la plus cohérente est gardée.
+   Un scan pose souvent le ticket en deux morceaux côte à côte : selon le moteur, la ligne « Payé par : » y était suivie
+   d'un article de l'autre colonne (6,20 €), pris pour le total et déclaré sûr. */
+async function lireTicket(blob, progression, opts){
   const {jpeg, lecture, secours} = await preparerImage(blob);
   const moteur = await chargerOcr(progression);
   const passes = [[() => lecture, "3"], [secours[0], "3"], [secours[1], "6"]];
-  // Aucune passe sûre de son total : la plus cohérente est gardée, et non plus la première (constat du 21/12/2026 :
-  // un ticket scanné de 207,51 € lu une fois à 6,20 €, alors que la deuxième passe donnait le bon total)
   let meilleur = null;
   try {
     for (const [i, [image, mode]] of passes.entries()){
       if (i) await moteur.setParameters({tessedit_pageseg_mode: mode});
       const r = await moteur.recognize(image());
       const t = Object.assign(extraireTicket(r.data.text || ""), {passe: i + 1});
-      if (t.confiance.montant === "sûr") return Object.assign(t, {photo: {mime: "image/jpeg", octets: jpeg}});
+      if (t.confiance.montant === "sûr" && !opts?.toutesPasses) return Object.assign(t, {photo: {mime: "image/jpeg", octets: jpeg}});
       t.score = scoreLecture(t);
       if (!meilleur || t.score > meilleur.score) meilleur = t;
     }
@@ -157,13 +158,15 @@ async function lireTicket(blob, progression){
   delete meilleur.score;
   return Object.assign(meilleur, {photo: {mime: "image/jpeg", octets: jpeg}});
 }
-/* Cohérence d'une lecture non sûre : date et fournisseur sûrs, et surtout des articles dont la somme approche le
-   total lu sans le dépasser (un montant d'article pris pour le total ne laisse qu'un ou deux articles en dessous). */
+/* Cohérence d'une lecture : total sûr, date et fournisseur sûrs, et surtout des articles dont la somme approche le
+   total lu sans le dépasser. Un montant d'article pris pour le total est démenti par les articles lus, dont la somme
+   le dépasse de loin : la lecture est écartée, même « sûre ». */
 function scoreLecture(t){
-  let s = (t.confiance?.date === "sûr" ? 2 : 0) + (t.confiance?.commercant === "sûr" ? 1 : 0);
+  let s = (t.confiance?.montant === "sûr" ? 3 : 0) + (t.confiance?.date === "sûr" ? 2 : 0) + (t.confiance?.commercant === "sûr" ? 1 : 0);
   if (t.montant > 0 && typeof lignesArticles === "function"){
     const art = lignesArticles(t.texte || "", t.montant), som = art.reduce((x, a) => x + a.montant, 0);
     if (art.length >= 3 && som <= t.montant + 0.05) s += 2 + 4 * Math.min(1, som / t.montant);
+    else if (art.length >= 3 && som > t.montant * 1.5 + 1) s -= 8;
   }
   return s;
 }
