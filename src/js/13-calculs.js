@@ -115,18 +115,23 @@ function depensesProjets(debut, fin, regles){
    ventilation prévue, sinon leur catégorie), pour que le dû soit connu dès le ticket. */
 function avancesARembourser(){
   const m = new Map();
-  const ajouter = (sous, montant, date) => {
-    const g = m.get(sous) || m.set(sous, {personne: sous, achats: 0, rembourse: 0, du: 0, dernier: ""}).get(sous);
+  // Détail ligne à ligne (demande du 21/12/2026) : date, fournisseur, articles, montant, pièce ou opération
+  const ajouter = (sous, montant, date, ligne) => {
+    const g = m.get(sous) || m.set(sous, {personne: sous, achats: 0, rembourse: 0, du: 0, dernier: "", lignes: []}).get(sous);
     if (montant < 0) g.achats -= montant; else g.rembourse += montant;
     g.du -= montant; if (date > g.dernier) g.dernier = date;
+    g.lignes.push(Object.assign({date, montant: Math.round(montant * 100) / 100}, ligne));
   };
-  for (const op of vivants("operations")) for (const p of partsDe(op)) if (p.categorie === CATEGORIE_AVANCES) ajouter(p.sousCategorie || "—", p.montant, op.date || "");
+  const nomFiche = x => (x.commercant && obtenir("commercants", x.commercant)?.nom) || x.commercantNom || x.libelle || "";
+  for (const op of vivants("operations")) for (const p of partsDe(op)) if (p.categorie === CATEGORIE_AVANCES)
+    ajouter(p.sousCategorie || "—", p.montant, op.date || "", {fournisseur: nomFiche(op), detail: p.natureExacte || op.natureExacte || "", etat: "opération", total: op.montant});
   for (const j of vivants("justificatifs")){
     if (!pieceOuverte(j) || estNoteFrais(j) || (j.operations || []).length) continue;
     const parts = (j.ventilationPrevue || []).length ? j.ventilationPrevue : [{categorie: j.categorie, sousCategorie: j.sousCategorie, montant: -Math.abs(j.montant || 0)}];
-    for (const p of parts) if (p.categorie === CATEGORIE_AVANCES) ajouter(p.sousCategorie || "—", -Math.abs(p.montant || 0), j.date || "");
+    for (const p of parts) if (p.categorie === CATEGORIE_AVANCES) ajouter(p.sousCategorie || "—", -Math.abs(p.montant || 0), j.date || "",
+      {fournisseur: nomFiche(j), detail: p.natureExacte || j.natureExacte || "", etat: "pièce, attend le relevé", total: -Math.abs(j.montant || 0)});
   }
-  return [...m.values()].map(g => Object.assign(g, {achats: Math.round(g.achats * 100) / 100, rembourse: Math.round(g.rembourse * 100) / 100, du: Math.round(g.du * 100) / 100}))
+  return [...m.values()].map(g => Object.assign(g, {lignes: g.lignes.sort((a, b) => a.date < b.date ? 1 : -1), achats: Math.round(g.achats * 100) / 100, rembourse: Math.round(g.rembourse * 100) / 100, du: Math.round(g.du * 100) / 100}))
     .filter(g => g.achats || g.rembourse).sort((a, b) => b.du - a.du);
 }
 function partsPeriode(debut, fin, filtre){

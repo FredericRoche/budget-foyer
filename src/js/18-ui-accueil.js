@@ -103,8 +103,16 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   const av = avancesARembourser();
   const blocAv = av.length ? h("div", null, h("h3", null, "Avances à rembourser"),
     // Une ligne par personne : la carte « À traiter » est étroite, un tableau à quatre colonnes y débordait
-    ...av.map(x => h("p", {style: {margin: ".3rem 0"}}, h("strong", null, x.personne), " : " + (x.du < -0.004 ? "trop remboursé de " : "reste dû "),
-      h("strong", {class: x.du < -0.004 ? "neg" : ""}, euros(Math.abs(x.du))), h("span", {class: "petit discret"}, " (achats " + euros(x.achats) + ", remboursé " + euros(x.rembourse) + ")"))),
+    ...av.map(x => h("div", {style: {margin: ".3rem 0"}}, h("strong", null, x.personne), " : " + (x.du < -0.004 ? "trop remboursé de " : "reste dû "),
+      h("strong", {class: x.du < -0.004 ? "neg" : ""}, euros(Math.abs(x.du))), h("span", {class: "petit discret"}, " (achats " + euros(x.achats) + ", remboursé " + euros(x.rembourse) + ")"),
+      // Détail ligne à ligne : chaque achat (articles de la part) et chaque remboursement, pièce ou opération
+      h("details", null, h("summary", {class: "petit"}, "Détail (" + x.lignes.length + ")"),
+        // Liste plutôt que tableau : la carte « À traiter » est étroite
+        ...x.lignes.map(l => h("div", {style: {padding: ".3rem 0", borderBottom: "1px solid var(--filet-clair)"}},
+          h("div", {style: {display: "flex", justifyContent: "space-between", gap: ".5rem"}}, h("span", null, dateCourte(l.date) + " · " + l.fournisseur),
+            h("strong", {class: l.montant > 0 ? "pos" : ""}, (l.montant > 0 ? "+" : "") + euros(Math.abs(l.montant)))),
+          h("div", {class: "petit discret"}, (l.detail || (l.montant > 0 ? "remboursement" : "")) + " · " + l.etat
+            + (l.total && Math.abs(l.total - l.montant) > 0.004 ? ", ticket de " + euros(Math.abs(l.total)) : ""))))))),
     h("p", {class: "note"}, "Achats classés ou ventilés en « " + CATEGORIE_AVANCES + " », moins les remboursements classés de même (en liquide : opération positive sur le compte Espèces). Hors budget : ils ne comptent ni dans le réalisé ni dans les statistiques.")) : null;
   grille.append(carteTreso, h("section", {class: "carte"}, h("h2", null, "À traiter"), listeT,
     autos ? h("p", {class: "note"}, autos + " rapprochement(s) fait(s) depuis le dernier passage, à contrôler et réversibles (« À traiter »)."): null, blocEnc, blocAv));
