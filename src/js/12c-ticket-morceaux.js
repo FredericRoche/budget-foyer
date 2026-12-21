@@ -12,7 +12,7 @@ const LARGEUR_PIECE_MORCEAUX = 900;
    le score des tickets entiers ne s'y applique pas). Rend {texte, image} : image = le morceau cadré sur le papier,
    en niveaux de gris, à la largeur de la pièce. */
 async function lireMorceau(blob, progression){
-  const {lecture, secours} = await preparerImage(blob);
+  const {lecture, secours} = await preparerImage(blob, null, {pleineHauteur: true});
   const moteur = await chargerOcr(progression);
   const passes = [[() => lecture, "3"], [secours[0], "3"], [secours[1], "6"]];
   let meilleur = null; const totaux = [];
@@ -31,7 +31,7 @@ async function lireMorceau(blob, progression){
 /* Image gardée d'un morceau : le ticket seul (cadré), en gris, à la largeur de la pièce. */
 async function imageMorceau(blob){
   const img = await imageRedressee(blob);
-  const z = cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
+  const z = cadrageMorceau(img, true);
   const k = LARGEUR_PIECE_MORCEAUX / z.l;
   const c = document.createElement("canvas"); c.width = LARGEUR_PIECE_MORCEAUX; c.height = Math.max(1, Math.round(z.h * k));
   const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);
@@ -51,22 +51,39 @@ function lignesSemblables(a, b){
   const ka = cle(a), kb = cle(b);
   return ka.length >= 4 && ka === kb;
 }
-/* Textes des morceaux mis bout à bout. À chaque jonction, la plus longue suite de lignes (huit au plus) qui termine
-   le morceau précédent et se retrouve en tête du suivant n'est gardée qu'une fois ; jusqu'à deux lignes de tête du
-   suivant, coupées par le bord de la photo, peuvent précéder cette suite et sont retirées avec elle. Sans
-   recouvrement reconnu, rien n'est retiré (mieux vaut une ligne en double, à écarter, qu'un article perdu). */
+/* Textes des morceaux mis bout à bout. À chaque jonction, on cherche la plus longue suite de lignes d'articles (lignes
+   à montant, huit au plus) qui termine le morceau précédent et se retrouve en tête du suivant, après au plus deux
+   lignes à montant coupées par le bord ; la tête du suivant est retirée jusqu'à la fin de cette suite. Les lignes sans
+   montant (suite d'un libellé, poids) ne comptent pas : lues différemment d'une photo à l'autre, elles faisaient
+   manquer la jonction (essai réel du 21/12/2026 : œufs, oignons en double). Une ligne seule ne suffit que si ses
+   premières lettres concordent aussi (deux yaourts identiques de suite restent deux). Sans recouvrement reconnu, rien
+   n'est retiré (mieux vaut une ligne en double, à écarter, qu'un article perdu). */
 function joindreTextesMorceaux(textes){
   const lignesDe = t => String(t || "").split(/\n/).map(l => l.trim()).filter(Boolean);
+  const aMontant = l => montantsDe(l).length > 0;
+  const lettres = s => norm(s).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
+  const memeMontant = (x, y) => { const a = montantsDe(x), b = montantsDe(y); return Math.abs(a[a.length - 1] - b[b.length - 1]) < 0.005; };
   let r = [];
   for (const [i, t] of textes.entries()){
     const b = lignesDe(t);
     if (!i){ r = b; continue; }
+    const ia = r.map((l, n) => aMontant(l) ? n : -1).filter(n => n >= 0).slice(-8);
+    const ib = b.map((l, n) => aMontant(l) ? n : -1).filter(n => n >= 0).slice(0, 10);
     let retirer = 0;
-    trouve: for (let m = Math.min(8, r.length, b.length); m >= 1; m--){
-      for (let saut = 0; saut <= 2 && saut + m <= b.length; saut++){
+    trouve: for (let m = Math.min(8, ia.length, ib.length); m >= 1; m--){
+      for (let saut = 0; saut <= 2 && saut + m <= ib.length; saut++){
         let ok = true;
-        for (let k = 0; k < m && ok; k++) ok = lignesSemblables(r[r.length - m + k], b[saut + k]);
-        if (ok){ retirer = saut + m; break trouve; }
+        for (let q = 0; q < m && ok; q++){
+          const x = r[ia[ia.length - m + q]], y = b[ib[saut + q]];
+          ok = memeMontant(x, y) && (m > 1 || lettres(x) === lettres(y));
+        }
+        if (ok){
+          // Retiré : la tête du suivant jusqu'à la dernière ligne commune, et les lignes sans montant qui la suivent
+          // (suite de son libellé), jusqu'à la prochaine ligne à montant
+          retirer = ib[saut + m - 1] + 1;
+          while (retirer < b.length && !aMontant(b[retirer]) && r.slice(-6).some(l => lignesSemblables(l, b[retirer]))) retirer++;
+          break trouve;
+        }
       }
     }
     r = r.concat(b.slice(retirer));

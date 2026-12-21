@@ -1600,6 +1600,11 @@ async function autotest(){
         const jm = joindreTextesMorceaux(["LA BOUTIQUE ESSAI\nPAIN 1,40\nYAOURT NATURE 2,15\nCREME DESSERT 3,00", "ESSERT\nYAOURT NATURE 2,15\nCREME DESSERT 3,00\nPOIREAUX 1,48\nTOTAL 8,03"]);
         const jm2 = joindreTextesMorceaux(["PAIN 1,40\nYAOURT 2,15", "POMMES 3,20\nTOTAL 6,75"]);
         v("ticket en morceaux : jonction des textes", [jm.split("\n").length, (jm.match(/YAOURT/g) || []).length, jm2.split("\n").length], [6, 1, 4]);
+        // Lignes communes lues différemment (essai réel du 21/12/2026) : la jonction se fait sur les montants des articles
+        const jm3 = joindreTextesMorceaux(["OEUF BIO DU 3,50 3un 10,50 (3)\nGREZOU\nFILET OIGNONS 3,50 1un 3,50 (3)\nJAUNES 1KG\nDROME",
+          "(T 0,030 kg)\nOEUF BIO DU 3.50 3 un 10,50 (3)\nGREZ0U\nFiLET OIGNONS 3,50 fun 3,50 (3)\nJAUNES 1KG\nDR0ME\nPOLENTA 2,70 1un 2,70 (3)"]);
+        const jm4 = joindreTextesMorceaux(["PAIN 1,40\nYAOURT 2,15", "YAOURT 2,15\nPOMMES 3,20"]);
+        v("ticket en morceaux : jonction sur les montants, lignes lues différemment", [(jm3.match(/OIGNONS/gi) || []).length, (jm3.match(/OEUF/g) || []).length, /POLENTA/.test(jm3), jm4.split("\n").length], [1, 1, true, 3]);
         v("avances remboursables : jamais apprises ni proposées pour un article", [apprisAv, proposeAv === CATEGORIE_AVANCES], [null, false]);
         v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);
         supprimer("operations", o1.id); supprimer("operations", o2.id); supprimer("justificatifs", j1.id);

@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ftjNekVymU13JbBjgZQXME9kAno7eHEeAMDHQEDrYBk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VT45n1q3E5g5/CeUQAiOQa3bWhjZwewi7XJArDn/c3U=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1746";
+const VERSION_APP = "2026-12-21.1757";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4891,7 +4891,14 @@ function dimensionsJpeg(octets){
   }
   return null;
 }
-async function preparerImage(blob, cote){
+/* Cadrage sur le papier. Pleine hauteur (morceau d'un ticket long, 21/12/2026) : rogné sur les côtés seulement ; à la
+   pliure d'un ticket, l'ombre partage le papier en deux zones claires et le cadrage ne gardait que la plus grande,
+   perdant les articles du bas de la photo (essai réel : second foie gras, amandines, pommes, oranges, clémentines). */
+function cadrageMorceau(img, pleineHauteur){
+  const z = cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
+  return pleineHauteur ? {x: z.x, y: 0, l: z.l, h: img.height} : z;
+}
+async function preparerImage(blob, cote, opts){
   const img = await imageRedressee(blob);
   const k = Math.min(1, (cote || 1200) / Math.max(img.width, img.height));
   const photo = document.createElement("canvas"); photo.width = Math.round(img.width * k); photo.height = Math.round(img.height * k);
@@ -4900,7 +4907,7 @@ async function preparerImage(blob, cote){
   for (let i = 0; i < q.length; i += 4){ const g = 0.299 * q[i] + 0.587 * q[i + 1] + 0.114 * q[i + 2]; q[i] = q[i + 1] = q[i + 2] = g; }
   px.putImageData(dp, 0, 0);
   const couleur = await new Promise(r => photo.toBlob(r, "image/jpeg", 0.6));
-  const z = cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
+  const z = cadrageMorceau(img, opts?.pleineHauteur);
   const kz = Math.min(3, Math.max(1, 1200 / z.l), 2000 / Math.max(z.l, z.h));
   const c = document.createElement("canvas"); c.width = Math.round(z.l * kz); c.height = Math.round(z.h * kz);
   const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high"; ctx.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);
@@ -6031,7 +6038,7 @@ const LARGEUR_PIECE_MORCEAUX = 900;
    le score des tickets entiers ne s'y applique pas). Rend {texte, image} : image = le morceau cadré sur le papier,
    en niveaux de gris, à la largeur de la pièce. */
 async function lireMorceau(blob, progression){
-  const {lecture, secours} = await preparerImage(blob);
+  const {lecture, secours} = await preparerImage(blob, null, {pleineHauteur: true});
   const moteur = await chargerOcr(progression);
   const passes = [[() => lecture, "3"], [secours[0], "3"], [secours[1], "6"]];
   let meilleur = null; const totaux = [];
@@ -6050,7 +6057,7 @@ async function lireMorceau(blob, progression){
 /* Image gardée d'un morceau : le ticket seul (cadré), en gris, à la largeur de la pièce. */
 async function imageMorceau(blob){
   const img = await imageRedressee(blob);
-  const z = cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
+  const z = cadrageMorceau(img, true);
   const k = LARGEUR_PIECE_MORCEAUX / z.l;
   const c = document.createElement("canvas"); c.width = LARGEUR_PIECE_MORCEAUX; c.height = Math.max(1, Math.round(z.h * k));
   const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);
@@ -6070,22 +6077,39 @@ function lignesSemblables(a, b){
   const ka = cle(a), kb = cle(b);
   return ka.length >= 4 && ka === kb;
 }
-/* Textes des morceaux mis bout à bout. À chaque jonction, la plus longue suite de lignes (huit au plus) qui termine
-   le morceau précédent et se retrouve en tête du suivant n'est gardée qu'une fois ; jusqu'à deux lignes de tête du
-   suivant, coupées par le bord de la photo, peuvent précéder cette suite et sont retirées avec elle. Sans
-   recouvrement reconnu, rien n'est retiré (mieux vaut une ligne en double, à écarter, qu'un article perdu). */
+/* Textes des morceaux mis bout à bout. À chaque jonction, on cherche la plus longue suite de lignes d'articles (lignes
+   à montant, huit au plus) qui termine le morceau précédent et se retrouve en tête du suivant, après au plus deux
+   lignes à montant coupées par le bord ; la tête du suivant est retirée jusqu'à la fin de cette suite. Les lignes sans
+   montant (suite d'un libellé, poids) ne comptent pas : lues différemment d'une photo à l'autre, elles faisaient
+   manquer la jonction (essai réel du 21/12/2026 : œufs, oignons en double). Une ligne seule ne suffit que si ses
+   premières lettres concordent aussi (deux yaourts identiques de suite restent deux). Sans recouvrement reconnu, rien
+   n'est retiré (mieux vaut une ligne en double, à écarter, qu'un article perdu). */
 function joindreTextesMorceaux(textes){
   const lignesDe = t => String(t || "").split(/\n/).map(l => l.trim()).filter(Boolean);
+  const aMontant = l => montantsDe(l).length > 0;
+  const lettres = s => norm(s).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
+  const memeMontant = (x, y) => { const a = montantsDe(x), b = montantsDe(y); return Math.abs(a[a.length - 1] - b[b.length - 1]) < 0.005; };
   let r = [];
   for (const [i, t] of textes.entries()){
     const b = lignesDe(t);
     if (!i){ r = b; continue; }
+    const ia = r.map((l, n) => aMontant(l) ? n : -1).filter(n => n >= 0).slice(-8);
+    const ib = b.map((l, n) => aMontant(l) ? n : -1).filter(n => n >= 0).slice(0, 10);
     let retirer = 0;
-    trouve: for (let m = Math.min(8, r.length, b.length); m >= 1; m--){
-      for (let saut = 0; saut <= 2 && saut + m <= b.length; saut++){
+    trouve: for (let m = Math.min(8, ia.length, ib.length); m >= 1; m--){
+      for (let saut = 0; saut <= 2 && saut + m <= ib.length; saut++){
         let ok = true;
-        for (let k = 0; k < m && ok; k++) ok = lignesSemblables(r[r.length - m + k], b[saut + k]);
-        if (ok){ retirer = saut + m; break trouve; }
+        for (let q = 0; q < m && ok; q++){
+          const x = r[ia[ia.length - m + q]], y = b[ib[saut + q]];
+          ok = memeMontant(x, y) && (m > 1 || lettres(x) === lettres(y));
+        }
+        if (ok){
+          // Retiré : la tête du suivant jusqu'à la dernière ligne commune, et les lignes sans montant qui la suivent
+          // (suite de son libellé), jusqu'à la prochaine ligne à montant
+          retirer = ib[saut + m - 1] + 1;
+          while (retirer < b.length && !aMontant(b[retirer]) && r.slice(-6).some(l => lignesSemblables(l, b[retirer]))) retirer++;
+          break trouve;
+        }
       }
     }
     r = r.concat(b.slice(retirer));
@@ -13630,6 +13654,11 @@ async function autotest(){
         const jm = joindreTextesMorceaux(["LA BOUTIQUE ESSAI\nPAIN 1,40\nYAOURT NATURE 2,15\nCREME DESSERT 3,00", "ESSERT\nYAOURT NATURE 2,15\nCREME DESSERT 3,00\nPOIREAUX 1,48\nTOTAL 8,03"]);
         const jm2 = joindreTextesMorceaux(["PAIN 1,40\nYAOURT 2,15", "POMMES 3,20\nTOTAL 6,75"]);
         v("ticket en morceaux : jonction des textes", [jm.split("\n").length, (jm.match(/YAOURT/g) || []).length, jm2.split("\n").length], [6, 1, 4]);
+        // Lignes communes lues différemment (essai réel du 21/12/2026) : la jonction se fait sur les montants des articles
+        const jm3 = joindreTextesMorceaux(["OEUF BIO DU 3,50 3un 10,50 (3)\nGREZOU\nFILET OIGNONS 3,50 1un 3,50 (3)\nJAUNES 1KG\nDROME",
+          "(T 0,030 kg)\nOEUF BIO DU 3.50 3 un 10,50 (3)\nGREZ0U\nFiLET OIGNONS 3,50 fun 3,50 (3)\nJAUNES 1KG\nDR0ME\nPOLENTA 2,70 1un 2,70 (3)"]);
+        const jm4 = joindreTextesMorceaux(["PAIN 1,40\nYAOURT 2,15", "YAOURT 2,15\nPOMMES 3,20"]);
+        v("ticket en morceaux : jonction sur les montants, lignes lues différemment", [(jm3.match(/OIGNONS/gi) || []).length, (jm3.match(/OEUF/g) || []).length, /POLENTA/.test(jm3), jm4.split("\n").length], [1, 1, true, 3]);
         v("avances remboursables : jamais apprises ni proposées pour un article", [apprisAv, proposeAv === CATEGORIE_AVANCES], [null, false]);
         v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);
         supprimer("operations", o1.id); supprimer("operations", o2.id); supprimer("justificatifs", j1.id);
