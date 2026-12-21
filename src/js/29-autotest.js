@@ -1599,6 +1599,9 @@ async function autotest(){
         // sans recouvrement, rien n'est retiré
         const jm = joindreTextesMorceaux(["LA BOUTIQUE ESSAI\nPAIN 1,40\nYAOURT NATURE 2,15\nCREME DESSERT 3,00", "ESSERT\nYAOURT NATURE 2,15\nCREME DESSERT 3,00\nPOIREAUX 1,48\nTOTAL 8,03"]);
         const jm2 = joindreTextesMorceaux(["PAIN 1,40\nYAOURT 2,15", "POMMES 3,20\nTOTAL 6,75"]);
+        // Contrôle par le calcul : prix unitaire × quantité (21/12/2026)
+        const calc = lignesArticles("FOIE GRAS 69,90 0,552 kg 386,58 (3)\nPOIRE WILLIAM 4,50 0,700 kg N\nPOUDRE AMANDE 8,40 2 un 16,80 (3)\nPANAIS 2,95 0,270 kg N 0,80 (3)", 207.51).map(a => a.montant);
+        v("ticket : montant contrôlé par prix unitaire × quantité", calc, [38.58, 3.15, 16.8, 0.8]);
         v("ticket en morceaux : jonction des textes", [jm.split("\n").length, (jm.match(/YAOURT/g) || []).length, jm2.split("\n").length], [6, 1, 4]);
         // Lignes communes lues différemment (essai réel du 21/12/2026) : la jonction se fait sur les montants des articles
         const jm3 = joindreTextesMorceaux(["OEUF BIO DU 3,50 3un 10,50 (3)\nGREZOU\nFILET OIGNONS 3,50 1un 3,50 (3)\nJAUNES 1KG\nDROME",

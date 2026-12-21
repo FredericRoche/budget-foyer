@@ -125,7 +125,22 @@ function lignesArticles(texte, total){
     // son total de deux fois l'article. Elle garde le libellé, donc la catégorie, de l'article qu'elle annule.
     const negatif = /(?:^|\s)[-−–]\s?\d{1,4}[,.]\d{2}(?!\d)(?!.*\d[,.]\d{2})/.test(sansCode) || /\d[,.]\d{2}\s?[-−–](?=\s|$|EUR|€)(?!.*\d[,.]\d{2})/i.test(sansCode);
     libelle = libelle.replace(/[\s\-−–]+$/, "");
-    const montant = negatif ? -m[m.length - 1] : m[m.length - 1];
+    let montant = negatif ? -m[m.length - 1] : m[m.length - 1];
+    // Contrôle par le calcul (21/12/2026, ticket de La Savoureine en photos) : une ligne qui imprime le prix unitaire et
+    // la quantité (« 69,90 0,552 kg 38,58 », « 8,40 2 un 16,80 ») donne son montant par le produit. Retenu quand le
+    // montant lu est le prix unitaire (prix au kilo pris pour le total), dépasse le total du ticket (« 386,58 ») ou
+    // s'écarte du produit de plus d'un facteur trois ; un montant de la ligne égal au produit l'emporte toujours.
+    if (!negatif && m.length){
+      const qteCalc = +((N.match(/\s(\d{1,3})\s*(?:UN|U|PCE|PCS)\b/) || [])[1] || 0);
+      const kgCalc = +((N.match(/(\d{1,3}[,.]\d{3})\s*KG\b/) || [])[1] || "0").replace(",", ".");
+      const facteur = kgCalc > 0 ? kgCalc : qteCalc;
+      if (facteur > 0){
+        const p = Math.round(m[0] * facteur * 100) / 100;
+        const egal = m.find(v => Math.abs(v - p) < 0.011);
+        if (egal) montant = egal;
+        else if (p > 0 && Math.abs(montant - p) >= 0.011 && (montant === m[0] || (total && montant > total + 0.05) || montant > 3 * p || montant < p / 3) && (!total || p <= total + 0.05)) montant = p;
+      }
+    }
     if (!libelle || !montant || Math.abs(montant) >= 1000) continue;
     const x = {libelle, montant, code: code.toUpperCase().replace("À", "A"), rang: r.length};
     // Quantité et poids (17/12/2026, pour l'écran Prix des articles) : « 6 X 0,74 EUR 4,44 EUR A », « 1,25 2 un 2,50 »,
