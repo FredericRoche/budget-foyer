@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-A/UW5P6i0EEtTPtAAt/JhbExxW2yFecI2fXG67pVWF4=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-XNKKzsjaBWjQRa1bgeESHnAugdE8f0gzzMEp6qnO/dI=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1840";
+const VERSION_APP = "2026-12-21.1941";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5389,9 +5389,12 @@ const LEXIQUE_TICKETS = [
   [/\b(VINAIGRE|VINAIGRETTE|BALSAMIQUE|MOUTARDE|HUILE|HUILES|CORNICHONS?|CAPRES?|KETCHUP|MAYONNAISE|MAYO|EPICES?|POIVRE|CURRY|PAPRIKA|CUMIN|CANNELLE|MUSCADE|SAFRAN|CURCUMA|FLEUR DE SEL|GROS SEL|SEL FIN|BALEINE|HARISSA|PESTO)\b/, "Alimentation", "Condiments, huiles et vinaigres"],
   [/\b(SUCRE|SUCRES|CASSONADE|VERGEOISE|SUCRE GLACE|MIEL|CHOCOLAT PATISSIER|CHOCOLAT A CUIRE|PEPITES|CACAO|FARINE|FARINES|MAIZENA|FECULE|LEVURE|LEVAIN|GRUAU|T45|T55|T65|T80|T110|T150|POUDRE D AMANDES?|AMANDES EN POUDRE|VANILLE|GELATINE|AGAR|CONFITURE|CONFITURES|CONFIT(?=\s*$)|MARMELADE|COMPOTE|PATE A TARTINER)\b/, "Alimentation", "Sucres et produits pour pâtisserie"],
   [/\b(CRACKERS?|CRACKER|TORTILLAS?|CHIPS|CACAHUETES?|PISTACHES|NOIX DE CAJOU|AMANDES GRILLEES|OLIVES|GRESSINS?|BRETZELS?|TUC|APERITIF|APERITIFS|FLUTES|MINI BISCUITS|PRINGLES|CURLY|MONSTER MUNCH|SOUFFLES)\b/, "Alimentation", "Apéritifs salés sucrés"],
-  [/\b(HARIBO|BONBON|CONFISERIE|NOUGAT|FREEDENT|FREED|CHEWING|SUCETTE|CARAMEL|GUIMAUVE|DRAGEE|CHOCOLAT NOIR|TABLETTE)/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
+  // Boulangerie scindée (décision de l'auteur, 21/12/2026) : le pain, achat de nécessité, à part des gâteaux et de la
+  // confiserie, achats de plaisir
+  [/\b(HARIBO|BONBON|CONFISERIE|NOUGAT|FREEDENT|FREED|CHEWING|SUCETTE|CARAMEL|GUIMAUVE|DRAGEE|CHOCOLAT NOIR|TABLETTE)/, "Alimentation", "Pâtisserie, gâteaux, confiserie"],
   [/\b(MOUSSAKA|LASAGNES?|PARMENTIER|HACHIS|TABOULE|PAELLA|COUSCOUS|CHOUCROUTE|BLANQUETTE|BOURGUIGNON|CASSOULET|RATATOUILLE|GRATIN|QUICHE|TARTE SALEE|PIZZA|SALADE PIEMONTAISE|PLAT CUISINE|TRAITEUR|SUSHI|NEMS?|SAMOUSSAS?|ACRAS)\b/, "Alimentation", "Traiteur et plats préparés"],
-  [/\b(PAIN|BAGUETTE|CROISSANT|BRIOCHE|VIENNOIS|FOURNIL|TARTE|GATEAU|FOUGASSE|CHOUQUETTE|ECLAIR|FLAN)\b/, "Alimentation", "Boulangerie, pâtisserie, confiserie"],
+  [/\b(TARTE|TARTELETTE|GATEAU|GATEAUX|PATISSERIE|ECLAIR|FLAN|CHOUQUETTE|MACARON|BUCHE|GALETTE DES ROIS|MILLEFEUILLE|FRAISIER|OPERA|FINANCIER|MADELEINE|CANNELE)\b/, "Alimentation", "Pâtisserie, gâteaux, confiserie"],
+  [/\b(PAIN|BAGUETTE|CROISSANT|BRIOCHE|VIENNOIS|FOURNIL|FOUGASSE|BISCOTTES?|CRACOTTES?|PAIN DE MIE|PAINS? AU CHOCOLAT|CHOCOLATINE)\b/, "Alimentation", "Pain, biscottes, viennoiseries"],
   [/\b(FROMAGE|COMTE|EMMENTAL|BRIE|CAMEMBERT|CHEVRE|ROQUEFORT|MOZZA|MOZ7|PARMESAN|PARMIG|RACLETTE|REBLOCHON|TOMME|BLEU|FETA|RICOTTA|MASCARPONE|BEURRE|CREME|LAIT|YAOURT|YOG|FAISSELLE|FROMAGE BLANC|SKYR|OEUF|ŒUF|OEUFS|UFS|DANONE|PETIT SUISSE|MARONSUIS)/, "Alimentation", "Fromages et crèmerie"],
   [/\b(SAUMON|CABILLAUD|THON|CREVETTE|MOULE|HUITRE|POISSON|SURIMI|SARDINE|MAQUEREAU|DORADE|COLIN|MERLU|TRUITE|CALAMAR|SEICHE|ANCHOIS)/, "Alimentation", "Poissonnerie"],
   [/\b(PATES|SPAGHETTI|TAGLIATELLE|LINGUINE|PENNE|FUSILLI|FARFALLE|COQUILLETTES?|COQUIL|MACARONI|TORTIGLIONI|NOUILLES|VERMICELLE|SEMOULE|SEMOUL|RIZ|RISOTTO|QUINOA|BOULGOUR|EBLY|LENTILLES?|POIS CHICHES|FLAGEOLETS|HARICOTS SECS|POLENTA|GNOCCHI)\b/, "Alimentation", "Pâtes, semoule, riz"],
@@ -5401,7 +5404,7 @@ const LEXIQUE_TICKETS = [
 ];
 // Mots qui annulent une correspondance trop large (« crème de douche » n'est pas de la crème, « pomme dauphine »
 // surgelée reste un plat préparé, un biscuit au chocolat reste de l'épicerie)
-const LEXIQUE_EXCLUS = /\b(BISCUIT|BISC|SPECULOO|GRESSIN|CEREAL|SAUCE|SOUPE|PUREE DE|CHIPS|BOISSON|JUS|NECTAR|SIROP|GLACE|SURGELE|PIZZA|QUICHE|LASAGNE|RAVIOLI|NUGGET|COMPOTE|CONFITURE|CREME DE|PATE A TARTINER)/;
+const LEXIQUE_EXCLUS = /\b(BISCUIT|BISC(?!OTTE)|SPECULOO|GRESSIN|CEREAL|SAUCE|SOUPE|PUREE DE|CHIPS|BOISSON|JUS|NECTAR|SIROP|GLACE|SURGELE|PIZZA|QUICHE|LASAGNE|RAVIOLI|NUGGET|COMPOTE|CONFITURE|CREME DE|PATE A TARTINER)/;
 
 const cleArticle = lib => norm(lib).toUpperCase().replace(/[^A-Z0-9 ]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 24);
 
@@ -12813,7 +12816,7 @@ async function autotest(){
           const parts = partsDepuisLignes(op, pr.lignes, pr.reste);
           v("ticket : lignes classées par le lexique, parts par catégorie, total exact",
             [pr.lignes.map(l => l.sousCategorie).join(" | "), pr.reste, parts.length, Math.round(parts.reduce((s, x) => s + x.montant, 0) * 100) / 100, categorieArticle("CREME DE NOIX"), categorieArticle("LPO CREME DCHE EXTRA")?.sousCategorie],
-            ["Fruits et légumes | Boulangerie, pâtisserie, confiserie | Boucherie, charcuterie, volaille | Fromages et crèmerie | " + sousCategorieDuLivre("Maison", "Fleurs et plantes"), 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
+            ["Fruits et légumes | Pain, biscottes, viennoiseries | Boucherie, charcuterie, volaille | Fromages et crèmerie | " + sousCategorieDuLivre("Maison", "Fleurs et plantes"), 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
           const ps = propositionTicket({montant: -10.02, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: "MONTANT DU 10,02 EUR\nRECAPITULATIF TVA\nA 5,50% 6,28 0,35 6,63\nB 20,00% 2,83 0,56 3,39\nTOTAL"});
           v("ticket sans lignes lues : la part hors 5,5 % est proposée à préciser", [ps.lignes.length, ps.lignes[0]?.montant, ps.reste], [1, 3.39, 6.63]);
           // Hypermarché (« TVA HT TVA Net Brut », HT mal lu) et supérette (« Taux-T-Tot HT », codes T1/T2 avant le prix)
@@ -12877,6 +12880,9 @@ async function autotest(){
           v("ticket : pâtes, semoule, riz ; charcuterie à part de la boucherie ; lasagnes au traiteur",
             [categorieArticle("SEMOUL.FINE BL")?.sousCategorie, categorieArticle("COQUIL.CUIS.RA")?.sousCategorie, categorieArticle("RIZ BASMATI")?.sousCategorie, categorieArticle("SAUCISSON SEC")?.sousCategorie, categorieArticle("SAUCISSE TOULOUSE")?.sousCategorie, categorieArticle("LASAGNES BOLOGNAISE")?.sousCategorie],
             ["Pâtes, semoule, riz", "Pâtes, semoule, riz", "Pâtes, semoule, riz", "Boucherie, charcuterie, volaille", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
+          v("ticket : boulangerie scindée (pain et biscottes ; gâteaux et confiserie)",
+            [categorieArticle("BISCOTTES HEUDEBERT")?.sousCategorie, categorieArticle("BAGUETTE TRADITION")?.sousCategorie, categorieArticle("TARTE AUX POMMES")?.sousCategorie, categorieArticle("HARIBO TAGADA")?.sousCategorie, categorieArticle("BISCUITS FRAISE")],
+            ["Pain, biscottes, viennoiseries", "Pain, biscottes, viennoiseries", "Pâtisserie, gâteaux, confiserie", "Pâtisserie, gâteaux, confiserie", null]);
           v("ticket : farines, sucre, confiture en pâtisserie ; confit de canard en boucherie ; apéritifs",
             [categorieArticle("FRANCINE FARINE BLE")?.sousCategorie, categorieArticle("*BEGHIN SAY SUCRE P..")?.sousCategorie, categorieArticle("*BONNE MAMAN CONFIT..")?.sousCategorie, categorieArticle("CONFIT CANARD")?.sousCategorie, categorieArticle("CONFIT ANARD"), categorieArticle("*AUCHAN TORTILLA CH..")?.sousCategorie, categorieArticle("xKAMBLY FLUTES 3 GR.")?.sousCategorie, categorieArticle("NDIVE APERITIVE")],
             ["Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Boucherie, charcuterie, volaille", null, "Apéritifs salés sucrés", "Apéritifs salés sucrés", null]);

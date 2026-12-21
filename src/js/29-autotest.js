@@ -663,7 +663,7 @@ async function autotest(){
           const parts = partsDepuisLignes(op, pr.lignes, pr.reste);
           v("ticket : lignes classées par le lexique, parts par catégorie, total exact",
             [pr.lignes.map(l => l.sousCategorie).join(" | "), pr.reste, parts.length, Math.round(parts.reduce((s, x) => s + x.montant, 0) * 100) / 100, categorieArticle("CREME DE NOIX"), categorieArticle("LPO CREME DCHE EXTRA")?.sousCategorie],
-            ["Fruits et légumes | Boulangerie, pâtisserie, confiserie | Boucherie, charcuterie, volaille | Fromages et crèmerie | " + sousCategorieDuLivre("Maison", "Fleurs et plantes"), 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
+            ["Fruits et légumes | Pain, biscottes, viennoiseries | Boucherie, charcuterie, volaille | Fromages et crèmerie | " + sousCategorieDuLivre("Maison", "Fleurs et plantes"), 0, 5, -28.6, null, "Droguerie, hygiène et entretien"]);
           const ps = propositionTicket({montant: -10.02, categorie: "Alimentation", sousCategorie: "Courses"}, {texteOCR: "MONTANT DU 10,02 EUR\nRECAPITULATIF TVA\nA 5,50% 6,28 0,35 6,63\nB 20,00% 2,83 0,56 3,39\nTOTAL"});
           v("ticket sans lignes lues : la part hors 5,5 % est proposée à préciser", [ps.lignes.length, ps.lignes[0]?.montant, ps.reste], [1, 3.39, 6.63]);
           // Hypermarché (« TVA HT TVA Net Brut », HT mal lu) et supérette (« Taux-T-Tot HT », codes T1/T2 avant le prix)
@@ -727,6 +727,9 @@ async function autotest(){
           v("ticket : pâtes, semoule, riz ; charcuterie à part de la boucherie ; lasagnes au traiteur",
             [categorieArticle("SEMOUL.FINE BL")?.sousCategorie, categorieArticle("COQUIL.CUIS.RA")?.sousCategorie, categorieArticle("RIZ BASMATI")?.sousCategorie, categorieArticle("SAUCISSON SEC")?.sousCategorie, categorieArticle("SAUCISSE TOULOUSE")?.sousCategorie, categorieArticle("LASAGNES BOLOGNAISE")?.sousCategorie],
             ["Pâtes, semoule, riz", "Pâtes, semoule, riz", "Pâtes, semoule, riz", "Boucherie, charcuterie, volaille", "Boucherie, charcuterie, volaille", "Traiteur et plats préparés"]);
+          v("ticket : boulangerie scindée (pain et biscottes ; gâteaux et confiserie)",
+            [categorieArticle("BISCOTTES HEUDEBERT")?.sousCategorie, categorieArticle("BAGUETTE TRADITION")?.sousCategorie, categorieArticle("TARTE AUX POMMES")?.sousCategorie, categorieArticle("HARIBO TAGADA")?.sousCategorie, categorieArticle("BISCUITS FRAISE")],
+            ["Pain, biscottes, viennoiseries", "Pain, biscottes, viennoiseries", "Pâtisserie, gâteaux, confiserie", "Pâtisserie, gâteaux, confiserie", null]);
           v("ticket : farines, sucre, confiture en pâtisserie ; confit de canard en boucherie ; apéritifs",
             [categorieArticle("FRANCINE FARINE BLE")?.sousCategorie, categorieArticle("*BEGHIN SAY SUCRE P..")?.sousCategorie, categorieArticle("*BONNE MAMAN CONFIT..")?.sousCategorie, categorieArticle("CONFIT CANARD")?.sousCategorie, categorieArticle("CONFIT ANARD"), categorieArticle("*AUCHAN TORTILLA CH..")?.sousCategorie, categorieArticle("xKAMBLY FLUTES 3 GR.")?.sousCategorie, categorieArticle("NDIVE APERITIVE")],
             ["Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Sucres et produits pour pâtisserie", "Boucherie, charcuterie, volaille", null, "Apéritifs salés sucrés", "Apéritifs salés sucrés", null]);
