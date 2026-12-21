@@ -101,7 +101,15 @@ function cadrageMorceau(img, entiere){
   // Morceau : la photo entière (second essai réel du 21/12/2026 : rognée sur les côtés seulement, elle perdait encore
   // la colonne des montants, la zone claire retenue ne couvrant pas toute la largeur d'un ticket plié ou incliné ;
   // articles sans montant ignorés, total illisible, jonction manquée). Un fond uni et sombre ne gêne pas la lecture.
-  if (entiere) return {x: 0, y: 0, l: img.width, h: img.height};
+  // Troisième essai réel (même jour) : la photo entière, avec son grand fond sombre, faussait l'étirement du contraste
+  // (papier gris resté gris) ; libellés et montants lus en colonnes séparées, recollés en désordre. Lecture donc sur
+  // la zone de papier élargie d'un dixième de la photo de chaque côté, sur toute la hauteur : les montants restent
+  // entiers et le fond sombre ne pèse plus.
+  if (entiere){
+    const p = cadrerPapier(img), marge = img.width / 10;
+    const x0 = p ? Math.max(0, p.x - marge) : 0, x1 = p ? Math.min(img.width, p.x + p.l + marge) : img.width;
+    return {x: x0, y: 0, l: x1 - x0, h: img.height};
+  }
   return cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
 }
 async function preparerImage(blob, cote, opts){
@@ -114,7 +122,8 @@ async function preparerImage(blob, cote, opts){
   px.putImageData(dp, 0, 0);
   const couleur = await new Promise(r => photo.toBlob(r, "image/jpeg", 0.6));
   const z = cadrageMorceau(img, opts?.entiere);
-  const kz = Math.min(3, Math.max(1, 1200 / z.l), 2000 / Math.max(z.l, z.h));
+  // Morceau d'un ticket long : étroit et haut, lu un peu plus grand (2 600 px au plus sur le grand côté)
+  const kz = Math.min(3, Math.max(1, 1200 / z.l), (opts?.entiere ? 2600 : 2000) / Math.max(z.l, z.h));
   const c = document.createElement("canvas"); c.width = Math.round(z.l * kz); c.height = Math.round(z.h * kz);
   const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high"; ctx.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);
   const d = ctx.getImageData(0, 0, c.width, c.height); const p = d.data;

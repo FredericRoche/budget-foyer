@@ -31,11 +31,8 @@ async function lireMorceau(blob, progression){
 /* Image gardée d'un morceau : le ticket seul (cadré), en gris, à la largeur de la pièce. */
 async function imageMorceau(blob){
   const img = await imageRedressee(blob);
-  // Image gardée, pour l'œil : la zone de papier élargie d'un sixième de la photo de chaque côté (jamais de montant
-  // coupé, ticket assez grand pour se lire), sur toute la hauteur ; la lecture, elle, porte sur la photo entière
-  const p = cadrerPapier(img), marge = img.width / 6;
-  const x0 = p ? Math.max(0, p.x - marge) : 0, x1 = p ? Math.min(img.width, p.x + p.l + marge) : img.width;
-  const z = {x: x0, y: 0, l: x1 - x0, h: img.height};
+  // Image gardée : la zone même de la lecture (papier élargi sur les côtés, toute la hauteur)
+  const z = cadrageMorceau(img, true);
   const k = LARGEUR_PIECE_MORCEAUX / z.l;
   const c = document.createElement("canvas"); c.width = LARGEUR_PIECE_MORCEAUX; c.height = Math.max(1, Math.round(z.h * k));
   const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);
