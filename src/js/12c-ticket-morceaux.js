@@ -52,38 +52,51 @@ function lignesSemblables(a, b){
   const ka = cle(a), kb = cle(b);
   return ka.length >= 4 && ka === kb;
 }
-/* Textes des morceaux mis bout à bout. À chaque jonction, on cherche la plus longue suite de lignes d'articles (lignes
-   à montant, huit au plus) qui termine le morceau précédent et se retrouve en tête du suivant, après au plus deux
-   lignes à montant coupées par le bord ; la tête du suivant est retirée jusqu'à la fin de cette suite. Les lignes sans
-   montant (suite d'un libellé, poids) ne comptent pas : lues différemment d'une photo à l'autre, elles faisaient
-   manquer la jonction (essai réel du 21/12/2026 : œufs, oignons en double). Une ligne seule ne suffit que si ses
-   premières lettres concordent aussi (deux yaourts identiques de suite restent deux). Sans recouvrement reconnu, rien
-   n'est retiré (mieux vaut une ligne en double, à écarter, qu'un article perdu). */
+/* Textes des morceaux mis bout à bout. À chaque jonction, les lignes à montant de la fin du morceau précédent (douze
+   au plus) et du début du suivant (seize au plus) sont mises en correspondance par la plus longue sous-suite commune,
+   trous permis : une même ligne lue différemment d'une photo à l'autre (prix au kilo au lieu du total, libellé coupé
+   en deux lignes) ne rompt plus la correspondance (quatrième essai réel du 21/12/2026 : 37 lignes pour 23 articles,
+   les jonctions manquées). Deux lignes se correspondent si elles ont un montant en commun (10 centimes au moins) ou
+   les mêmes quatre premières lettres. La correspondance doit finir dans les quatre dernières lignes du précédent et
+   commencer dans les cinq premières du suivant, avec deux lignes au moins (une seule si montant et premières lettres
+   concordent). Le suivant est repris après sa dernière ligne correspondante ; les dernières lignes du précédent restées
+   sans correspondance (lues trop différemment) écartent autant de lignes voisines en tête de la suite. Sans
+   correspondance, rien n'est retiré (mieux vaut une ligne en double, à écarter, qu'un article perdu). */
 function joindreTextesMorceaux(textes){
   const lignesDe = t => String(t || "").split(/\n/).map(l => l.trim()).filter(Boolean);
-  const aMontant = l => montantsDe(l).length > 0;
-  const lettres = s => norm(s).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
-  const memeMontant = (x, y) => { const a = montantsDe(x), b = montantsDe(y); return Math.abs(a[a.length - 1] - b[b.length - 1]) < 0.005; };
+  const utiles = l => montantsDe(l).filter(v => v >= 0.1);
+  const aMontant = l => utiles(l).length > 0;
+  const lettres = (s, n) => norm(s).toUpperCase().replace(/[^A-Z]/g, "").slice(0, n);
+  const montantCommun = (x, y) => { const a = utiles(x), b = utiles(y); return a.some(v => b.some(w => Math.abs(v - w) < 0.005)); };
+  const proches = (x, y) => montantCommun(x, y) || (lettres(x, 4).length === 4 && lettres(x, 4) === lettres(y, 4));
+  const voisines = (x, y) => lettres(x, 3) === lettres(y, 3) || utiles(x).some(v => utiles(y).some(w => Math.abs(v - w) <= 0.1));
   let r = [];
-  for (const [i, t] of textes.entries()){
+  for (const [n, t] of textes.entries()){
     const b = lignesDe(t);
-    if (!i){ r = b; continue; }
-    const ia = r.map((l, n) => aMontant(l) ? n : -1).filter(n => n >= 0).slice(-8);
-    const ib = b.map((l, n) => aMontant(l) ? n : -1).filter(n => n >= 0).slice(0, 10);
+    if (!n){ r = b; continue; }
+    const R = r.map((l, q) => aMontant(l) ? q : -1).filter(q => q >= 0).slice(-12);
+    const B = b.map((l, q) => aMontant(l) ? q : -1).filter(q => q >= 0).slice(0, 16);
+    // Plus longue sous-suite commune (programmation dynamique), puis les paires retenues
+    const L = Array.from({length: R.length + 1}, () => new Array(B.length + 1).fill(0));
+    for (let i = R.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--)
+      L[i][j] = proches(r[R[i]], b[B[j]]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const paires = [];
+    for (let i = 0, j = 0; i < R.length && j < B.length;){
+      if (proches(r[R[i]], b[B[j]]) && L[i][j] === L[i + 1][j + 1] + 1){ paires.push([i, j]); i++; j++; }
+      else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+    }
     let retirer = 0;
-    trouve: for (let m = Math.min(8, ia.length, ib.length); m >= 1; m--){
-      for (let saut = 0; saut <= 2 && saut + m <= ib.length; saut++){
-        let ok = true;
-        for (let q = 0; q < m && ok; q++){
-          const x = r[ia[ia.length - m + q]], y = b[ib[saut + q]];
-          ok = memeMontant(x, y) && (m > 1 || lettres(x) === lettres(y));
-        }
-        if (ok){
-          // Retiré : la tête du suivant jusqu'à la dernière ligne commune, et les lignes sans montant qui la suivent
-          // (suite de son libellé), jusqu'à la prochaine ligne à montant
-          retirer = ib[saut + m - 1] + 1;
-          while (retirer < b.length && !aMontant(b[retirer]) && r.slice(-6).some(l => lignesSemblables(l, b[retirer]))) retirer++;
-          break trouve;
+    if (paires.length){
+      const [iDer, jDer] = paires[paires.length - 1], [, jPrem] = paires[0];
+      const strict = paires.length === 1 && montantCommun(r[R[iDer]], b[B[jDer]]) && lettres(r[R[iDer]], 3) === lettres(b[B[jDer]], 3);
+      if (iDer >= R.length - 4 && jPrem <= 4 && (paires.length >= 2 || strict)){
+        retirer = B[jDer] + 1;
+        // Lignes de fin du précédent sans correspondance : autant de lignes voisines écartées en tête de la suite
+        let restantes = R.length - 1 - iDer;
+        for (let q = iDer + 1; q < R.length && restantes > 0; q++){
+          const prochaine = b.slice(retirer).findIndex(aMontant);
+          if (prochaine < 0 || prochaine > 2 || !voisines(r[R[q]], b[retirer + prochaine])) break;
+          retirer += prochaine + 1; restantes--;
         }
       }
     }

@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I1N7v3zlQN5c5yPgSmIK//gk1Vp8ED4oAIhbIrgKL2s=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-jbG8il7zmxD5f4iHbB43W7fPBM0TSQTv2/RraOb7BLE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1812";
+const VERSION_APP = "2026-12-21.1816";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -6090,38 +6090,51 @@ function lignesSemblables(a, b){
   const ka = cle(a), kb = cle(b);
   return ka.length >= 4 && ka === kb;
 }
-/* Textes des morceaux mis bout à bout. À chaque jonction, on cherche la plus longue suite de lignes d'articles (lignes
-   à montant, huit au plus) qui termine le morceau précédent et se retrouve en tête du suivant, après au plus deux
-   lignes à montant coupées par le bord ; la tête du suivant est retirée jusqu'à la fin de cette suite. Les lignes sans
-   montant (suite d'un libellé, poids) ne comptent pas : lues différemment d'une photo à l'autre, elles faisaient
-   manquer la jonction (essai réel du 21/12/2026 : œufs, oignons en double). Une ligne seule ne suffit que si ses
-   premières lettres concordent aussi (deux yaourts identiques de suite restent deux). Sans recouvrement reconnu, rien
-   n'est retiré (mieux vaut une ligne en double, à écarter, qu'un article perdu). */
+/* Textes des morceaux mis bout à bout. À chaque jonction, les lignes à montant de la fin du morceau précédent (douze
+   au plus) et du début du suivant (seize au plus) sont mises en correspondance par la plus longue sous-suite commune,
+   trous permis : une même ligne lue différemment d'une photo à l'autre (prix au kilo au lieu du total, libellé coupé
+   en deux lignes) ne rompt plus la correspondance (quatrième essai réel du 21/12/2026 : 37 lignes pour 23 articles,
+   les jonctions manquées). Deux lignes se correspondent si elles ont un montant en commun (10 centimes au moins) ou
+   les mêmes quatre premières lettres. La correspondance doit finir dans les quatre dernières lignes du précédent et
+   commencer dans les cinq premières du suivant, avec deux lignes au moins (une seule si montant et premières lettres
+   concordent). Le suivant est repris après sa dernière ligne correspondante ; les dernières lignes du précédent restées
+   sans correspondance (lues trop différemment) écartent autant de lignes voisines en tête de la suite. Sans
+   correspondance, rien n'est retiré (mieux vaut une ligne en double, à écarter, qu'un article perdu). */
 function joindreTextesMorceaux(textes){
   const lignesDe = t => String(t || "").split(/\n/).map(l => l.trim()).filter(Boolean);
-  const aMontant = l => montantsDe(l).length > 0;
-  const lettres = s => norm(s).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
-  const memeMontant = (x, y) => { const a = montantsDe(x), b = montantsDe(y); return Math.abs(a[a.length - 1] - b[b.length - 1]) < 0.005; };
+  const utiles = l => montantsDe(l).filter(v => v >= 0.1);
+  const aMontant = l => utiles(l).length > 0;
+  const lettres = (s, n) => norm(s).toUpperCase().replace(/[^A-Z]/g, "").slice(0, n);
+  const montantCommun = (x, y) => { const a = utiles(x), b = utiles(y); return a.some(v => b.some(w => Math.abs(v - w) < 0.005)); };
+  const proches = (x, y) => montantCommun(x, y) || (lettres(x, 4).length === 4 && lettres(x, 4) === lettres(y, 4));
+  const voisines = (x, y) => lettres(x, 3) === lettres(y, 3) || utiles(x).some(v => utiles(y).some(w => Math.abs(v - w) <= 0.1));
   let r = [];
-  for (const [i, t] of textes.entries()){
+  for (const [n, t] of textes.entries()){
     const b = lignesDe(t);
-    if (!i){ r = b; continue; }
-    const ia = r.map((l, n) => aMontant(l) ? n : -1).filter(n => n >= 0).slice(-8);
-    const ib = b.map((l, n) => aMontant(l) ? n : -1).filter(n => n >= 0).slice(0, 10);
+    if (!n){ r = b; continue; }
+    const R = r.map((l, q) => aMontant(l) ? q : -1).filter(q => q >= 0).slice(-12);
+    const B = b.map((l, q) => aMontant(l) ? q : -1).filter(q => q >= 0).slice(0, 16);
+    // Plus longue sous-suite commune (programmation dynamique), puis les paires retenues
+    const L = Array.from({length: R.length + 1}, () => new Array(B.length + 1).fill(0));
+    for (let i = R.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--)
+      L[i][j] = proches(r[R[i]], b[B[j]]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const paires = [];
+    for (let i = 0, j = 0; i < R.length && j < B.length;){
+      if (proches(r[R[i]], b[B[j]]) && L[i][j] === L[i + 1][j + 1] + 1){ paires.push([i, j]); i++; j++; }
+      else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+    }
     let retirer = 0;
-    trouve: for (let m = Math.min(8, ia.length, ib.length); m >= 1; m--){
-      for (let saut = 0; saut <= 2 && saut + m <= ib.length; saut++){
-        let ok = true;
-        for (let q = 0; q < m && ok; q++){
-          const x = r[ia[ia.length - m + q]], y = b[ib[saut + q]];
-          ok = memeMontant(x, y) && (m > 1 || lettres(x) === lettres(y));
-        }
-        if (ok){
-          // Retiré : la tête du suivant jusqu'à la dernière ligne commune, et les lignes sans montant qui la suivent
-          // (suite de son libellé), jusqu'à la prochaine ligne à montant
-          retirer = ib[saut + m - 1] + 1;
-          while (retirer < b.length && !aMontant(b[retirer]) && r.slice(-6).some(l => lignesSemblables(l, b[retirer]))) retirer++;
-          break trouve;
+    if (paires.length){
+      const [iDer, jDer] = paires[paires.length - 1], [, jPrem] = paires[0];
+      const strict = paires.length === 1 && montantCommun(r[R[iDer]], b[B[jDer]]) && lettres(r[R[iDer]], 3) === lettres(b[B[jDer]], 3);
+      if (iDer >= R.length - 4 && jPrem <= 4 && (paires.length >= 2 || strict)){
+        retirer = B[jDer] + 1;
+        // Lignes de fin du précédent sans correspondance : autant de lignes voisines écartées en tête de la suite
+        let restantes = R.length - 1 - iDer;
+        for (let q = iDer + 1; q < R.length && restantes > 0; q++){
+          const prochaine = b.slice(retirer).findIndex(aMontant);
+          if (prochaine < 0 || prochaine > 2 || !voisines(r[R[q]], b[retirer + prochaine])) break;
+          retirer += prochaine + 1; restantes--;
         }
       }
     }
@@ -13671,6 +13684,10 @@ async function autotest(){
         const jm3 = joindreTextesMorceaux(["OEUF BIO DU 3,50 3un 10,50 (3)\nGREZOU\nFILET OIGNONS 3,50 1un 3,50 (3)\nJAUNES 1KG\nDROME",
           "(T 0,030 kg)\nOEUF BIO DU 3.50 3 un 10,50 (3)\nGREZ0U\nFiLET OIGNONS 3,50 fun 3,50 (3)\nJAUNES 1KG\nDR0ME\nPOLENTA 2,70 1un 2,70 (3)"]);
         const jm4 = joindreTextesMorceaux(["PAIN 1,40\nYAOURT 2,15", "YAOURT 2,15\nPOMMES 3,20"]);
+        // Quatrième essai réel : ligne relue au prix au kilo, libellé coupé en deux, dernier montant mal lu
+        const jm5 = joindreTextesMorceaux(["POMME 1ER 2,40 2,590 kg N 6,20\nORANGES 2,95 0,985 kg N 2,91\nCLEMENTINE 5,95 1,390 kg N 8,27\nCONFIT CANARD 26,50 0,277 kg 7,35",
+          "GRANGES 2,95\nCLEMENTINE 1,32\nCORSE 8,27\nCONFIT CANARD 7,36\nNASHI CHINE 5,50 0,650 kg N 3,58\nPOIRE WILLIAM 4,50 0,700 kg N 3,15"]);
+        v("ticket en morceaux : jonction tolérante (prix au kilo, ligne coupée, montant mal lu)", [(jm5.match(/CONFIT/g) || []).length, (jm5.match(/ANGES/g) || []).length, /NASHI/.test(jm5), /POIRE/.test(jm5)], [1, 1, true, true]);
         v("ticket en morceaux : jonction sur les montants, lignes lues différemment", [(jm3.match(/OIGNONS/gi) || []).length, (jm3.match(/OEUF/g) || []).length, /POLENTA/.test(jm3), jm4.split("\n").length], [1, 1, true, 3]);
         v("avances remboursables : jamais apprises ni proposées pour un article", [apprisAv, proposeAv === CATEGORIE_AVANCES], [null, false]);
         v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);

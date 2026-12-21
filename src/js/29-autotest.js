@@ -1604,6 +1604,10 @@ async function autotest(){
         const jm3 = joindreTextesMorceaux(["OEUF BIO DU 3,50 3un 10,50 (3)\nGREZOU\nFILET OIGNONS 3,50 1un 3,50 (3)\nJAUNES 1KG\nDROME",
           "(T 0,030 kg)\nOEUF BIO DU 3.50 3 un 10,50 (3)\nGREZ0U\nFiLET OIGNONS 3,50 fun 3,50 (3)\nJAUNES 1KG\nDR0ME\nPOLENTA 2,70 1un 2,70 (3)"]);
         const jm4 = joindreTextesMorceaux(["PAIN 1,40\nYAOURT 2,15", "YAOURT 2,15\nPOMMES 3,20"]);
+        // Quatrième essai réel : ligne relue au prix au kilo, libellé coupé en deux, dernier montant mal lu
+        const jm5 = joindreTextesMorceaux(["POMME 1ER 2,40 2,590 kg N 6,20\nORANGES 2,95 0,985 kg N 2,91\nCLEMENTINE 5,95 1,390 kg N 8,27\nCONFIT CANARD 26,50 0,277 kg 7,35",
+          "GRANGES 2,95\nCLEMENTINE 1,32\nCORSE 8,27\nCONFIT CANARD 7,36\nNASHI CHINE 5,50 0,650 kg N 3,58\nPOIRE WILLIAM 4,50 0,700 kg N 3,15"]);
+        v("ticket en morceaux : jonction tolérante (prix au kilo, ligne coupée, montant mal lu)", [(jm5.match(/CONFIT/g) || []).length, (jm5.match(/ANGES/g) || []).length, /NASHI/.test(jm5), /POIRE/.test(jm5)], [1, 1, true, true]);
         v("ticket en morceaux : jonction sur les montants, lignes lues différemment", [(jm3.match(/OIGNONS/gi) || []).length, (jm3.match(/OEUF/g) || []).length, /POLENTA/.test(jm3), jm4.split("\n").length], [1, 1, true, 3]);
         v("avances remboursables : jamais apprises ni proposées pour un article", [apprisAv, proposeAv === CATEGORIE_AVANCES], [null, false]);
         v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);
