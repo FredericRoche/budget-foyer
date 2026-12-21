@@ -35,7 +35,28 @@
      « Distinctes » de l'écran Fournisseurs, en lot ; 30/11/2026)
    - natureOperation {fournisseur, date, montant, nature} : nature d'une seule opération, désignée par sa fiche,
      sa date d'achat et son montant (constat du 29/11/2026 : « reclasser » avait remis en Courante des achats
-     ponctuels ; il garde désormais Ponctuelle et Exceptionnelle). */
+     ponctuels ; il garde désormais Ponctuelle et Exceptionnelle).
+   - ventilerTicket {fournisseur, date, montant, lignes: [{libelle, montant, categorie, sousCategorie}], reste?} : un
+     ticket transcrit hors de l'application (21/12/2026 : ticket long mal lu, lu par Claude sur la photo) ; la pièce
+     désignée par sa fiche (ou le nom saisi sur le téléphone), sa date et son montant reçoit ses articles et sa
+     ventilation (sur l'opération si elle est rapprochée, sinon prévue sur la pièce). Les lignes doivent faire le
+     total au centime, sauf si « reste » {categorie, sousCategorie} reçoit l'écart. */
+/* Pièce visée par ventilerTicket : une seule, sinon rien. */
+function pieceDuTicket(a){
+  const f = ficheNommeeReelle(a.fournisseur);
+  return vivants("justificatifs").filter(j => j.date === a.date && Math.abs((j.montant || 0) - Math.abs(a.montant)) < 0.011
+    && (f ? j.commercant === f.id || (!j.commercant && norm(j.commercantNom || "") === norm(f.nom)) : norm(j.commercantNom || "") === norm(a.fournisseur)));
+}
+/* Lignes, écart et parts d'un ticket transcrit. */
+function ventilationDuTicket(a, j){
+  const lignes = (a.lignes || []).map(l => ({libelle: String(l.libelle || "").trim(), montant: Math.round((+l.montant || 0) * 100) / 100, categorie: l.categorie, sousCategorie: l.sousCategorie || "", source: "ajout",
+    quantite: l.quantite, poids: l.poids})).filter(l => l.montant && l.categorie);
+  const total = Math.abs(a.montant), lu = Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, ecart = Math.round((total - lu) * 100) / 100;
+  const op = (j.operations || []).length === 1 ? obtenir("operations", j.operations[0]) : null;
+  const base = op || {montant: -total, categorie: j.categorie || "À préciser", sousCategorie: j.sousCategorie || "", lieu: j.lieu || ""};
+  const parts = partsDepuisLignes(base, lignes, a.reste ? ecart : 0, a.reste);
+  return {lignes, total, lu, ecart, op, parts};
+}
 // Nature après un reclassement : celle que la catégorie impose (Hors budget, projet…), sinon celle choisie à la main
 function natureApresReclassement(o, cat){
   const d = natureParDefaut(cat);
@@ -155,6 +176,14 @@ function preparerCorrections(lu){
         const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
         return {ok: ops.length === 1, n: ops.length, texte: "« " + a.fournisseur + " » " + a.date + ", " + euros(a.montant) + " : " + (ops.length === 1 ? "nature « " + ops[0].nature + " » → « " + a.nature + " »" : ops.length ? ops.length + " opérations possibles : ignorée" : "opération introuvable : ignorée")};
       }
+      if (a.type === "ventilerTicket"){
+        const js = pieceDuTicket(a);
+        if (js.length !== 1) return {ok: false, texte: "Ticket « " + a.fournisseur + " » du " + dateFr(a.date) + ", " + euros(Math.abs(a.montant)) + " : " + (js.length ? js.length + " pièces possibles" : "pièce introuvable") + ", ignoré"};
+        const v = ventilationDuTicket(a, js[0]);
+        if (Math.abs(v.ecart) > 0.01 && !a.reste) return {ok: false, texte: "Ticket « " + a.fournisseur + " » du " + dateFr(a.date) + " : lignes " + euros(v.lu) + " pour un total de " + euros(v.total) + ", ignoré"};
+        return {ok: true, n: 1, texte: "Ticket « " + a.fournisseur + " » du " + dateFr(a.date) + ", " + euros(v.total) + " : " + v.lignes.length + " article(s), " + v.parts.length + " part(s) "
+          + (v.op ? "sur l'opération" : "prévues sur la pièce") + " · " + v.parts.map(x => euros(-x.montant) + " " + x.categorie + " › " + x.sousCategorie).join(" ; ")};
+      }
       if (a.type === "natureCategorie"){
         const n = partsNatureAChanger(a).length;
         return {ok: true, n, texte: [a.categorie, a.sousCategorie].filter(Boolean).join(" › ") + " : nature « " + a.nature + " » pour " + n + " opération(s) ou part(s)"};
@@ -221,6 +250,21 @@ function appliquerCorrections(lu){
       if (a.natureExacte) ops[0].natureExacte = a.natureExacte;
       if (a.fiche){ const g = ficheNommee(a.fiche) || enregistrer("commercants", {nom: a.fiche, alias: [], stats: {}, natures: {}}); ops[0].commercant = g.id; invaliderIndex(); }
       enregistrer("operations", Object.assign(ops[0], {statut: "classe", verrou: true})); faites++;
+    } else if (a.type === "ventilerTicket"){
+      const js = pieceDuTicket(a); if (js.length !== 1) continue;
+      const j = js[0], v = ventilationDuTicket(a, j);
+      if (Math.abs(v.ecart) > 0.01 && !a.reste) continue;
+      for (const x of v.parts) ajouterCategorieSilencieuse(x.categorie, x.sousCategorie);
+      retenirArticles(j, v.lignes);
+      const une = v.parts.length === 1 ? {categorie: v.parts[0].categorie, sousCategorie: v.parts[0].sousCategorie} : null;
+      if (v.op){
+        if (une){ delete v.op.ventilation; Object.assign(v.op, une); } else v.op.ventilation = v.parts;
+        enregistrer("operations", Object.assign(v.op, {statut: "classe", verrou: true}));
+      } else {
+        if (une){ delete j.ventilationPrevue; Object.assign(j, une); } else j.ventilationPrevue = v.parts;
+        enregistrer("justificatifs", j);
+      }
+      faites++;
     } else if (a.type === "natureOperation"){
       const f = ficheNommee(a.fournisseur), ops = f ? opsNatureOperation(a, f) : [];
       if (ops.length !== 1) continue;

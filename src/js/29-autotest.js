@@ -515,6 +515,19 @@ async function autotest(){
             v("lot de corrections : nature d'une opération désignée par fiche, date et montant", [apn.lignes[0].ok, apn.lignes[0].n, obtenir("operations", o2.id).nature], [true, 1, "Exceptionnelle"]);
             for (const x of [o1, o2]) supprimer("operations", x.id); supprimer("justificatifs", jd.id);
             for (const f of [fa, fb, etude].filter(Boolean)) supprimer("commercants", f.id);
+            // ventilerTicket (21/12/2026) : pièce désignée par fiche, date et montant ; articles et ventilation prévue ;
+            // lignes qui ne font pas le total : ignoré
+            const fv = enregistrer("commercants", {nom: "Primeur Essai", alias: [], stats: {}, natures: {}});
+            const jv = enregistrer("justificatifs", {statut: "a_rapprocher", operations: [], type: "ticket", date: "2039-08-03", montant: 20.5, commercant: fv.id, commercantNom: fv.nom, categorie: "Alimentation", sousCategorie: "Courses"});
+            const lv = {actions: [{type: "ventilerTicket", fournisseur: "Primeur Essai", date: "2039-08-03", montant: 20.5, lignes: [
+              {libelle: "Poireaux", montant: 1.48, categorie: "Alimentation", sousCategorie: "Courses"}, {libelle: "Clémentines", montant: 8.27, categorie: "Alimentation", sousCategorie: "Courses"},
+              {libelle: "Vin essai", montant: 10.75, categorie: "Alimentation", sousCategorie: "Vins et spiritueux"}]},
+              {type: "ventilerTicket", fournisseur: "Primeur Essai", date: "2039-08-03", montant: 20.5, lignes: [{libelle: "Poireaux", montant: 1.48, categorie: "Alimentation", sousCategorie: "Courses"}]}]};
+            const apv = preparerCorrections(lv); appliquerCorrections(lv);
+            const jv2 = obtenir("justificatifs", jv.id);
+            v("lot de corrections : ventilerTicket (articles, parts prévues, total contrôlé)", [apv.lignes[0].ok, apv.lignes[1].ok, (jv2.articles || []).length, (jv2.ventilationPrevue || []).map(x => -x.montant).sort((x, y) => x - y)],
+              [true, false, 3, [9.75, 10.75]]);
+            supprimer("justificatifs", jv.id); supprimer("commercants", fv.id);
           }
           v("note de frais : un parking de gare n'est pas un billet de train", [libelleColleNature("Train", {libelle: "EFFIA VALENCE TGV"}), libelleColleNature("Train", {libelle: "SNCF-VOYAGEURS PARIS"})], [false, true]);
           const o4 = enregistrer("operations", {compte: cc.id, date: "2026-09-01", montant: -12.4, libelle: "TUNNEL ESSAI", categorie: "Voyages", sousCategorie: "Hôtels", statut: "classe"});
