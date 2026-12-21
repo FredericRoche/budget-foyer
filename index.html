@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-qLVlN6NOrZKnfPkhtGjLMZTmUdDJX7yragWOgSqp+S0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ie1sADpr03CqzTOHFOc27uW6zfBp/I+/zHO0gqNMkjk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1717";
+const VERSION_APP = "2026-12-21.1727";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4917,17 +4917,31 @@ async function lireTicket(blob, progression){
   const {jpeg, lecture, secours} = await preparerImage(blob);
   const moteur = await chargerOcr(progression);
   const passes = [[() => lecture, "3"], [secours[0], "3"], [secours[1], "6"]];
-  let premier = null;
+  // Aucune passe sûre de son total : la plus cohérente est gardée, et non plus la première (constat du 21/12/2026 :
+  // un ticket scanné de 207,51 € lu une fois à 6,20 €, alors que la deuxième passe donnait le bon total)
+  let meilleur = null;
   try {
     for (const [i, [image, mode]] of passes.entries()){
       if (i) await moteur.setParameters({tessedit_pageseg_mode: mode});
       const r = await moteur.recognize(image());
       const t = Object.assign(extraireTicket(r.data.text || ""), {passe: i + 1});
-      if (!premier) premier = t;
       if (t.confiance.montant === "sûr") return Object.assign(t, {photo: {mime: "image/jpeg", octets: jpeg}});
+      t.score = scoreLecture(t);
+      if (!meilleur || t.score > meilleur.score) meilleur = t;
     }
   } finally { await moteur.setParameters({tessedit_pageseg_mode: "3"}).catch(() => {}); }
-  return Object.assign(premier, {photo: {mime: "image/jpeg", octets: jpeg}});
+  delete meilleur.score;
+  return Object.assign(meilleur, {photo: {mime: "image/jpeg", octets: jpeg}});
+}
+/* Cohérence d'une lecture non sûre : date et fournisseur sûrs, et surtout des articles dont la somme approche le
+   total lu sans le dépasser (un montant d'article pris pour le total ne laisse qu'un ou deux articles en dessous). */
+function scoreLecture(t){
+  let s = (t.confiance?.date === "sûr" ? 2 : 0) + (t.confiance?.commercant === "sûr" ? 1 : 0);
+  if (t.montant > 0 && typeof lignesArticles === "function"){
+    const art = lignesArticles(t.texte || "", t.montant), som = art.reduce((x, a) => x + a.montant, 0);
+    if (art.length >= 3 && som <= t.montant + 0.05) s += 2 + 4 * Math.min(1, som / t.montant);
+  }
+  return s;
 }
 
 /* ---------- Extraction (pure, testable) ---------- */

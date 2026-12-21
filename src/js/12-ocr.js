@@ -141,17 +141,31 @@ async function lireTicket(blob, progression){
   const {jpeg, lecture, secours} = await preparerImage(blob);
   const moteur = await chargerOcr(progression);
   const passes = [[() => lecture, "3"], [secours[0], "3"], [secours[1], "6"]];
-  let premier = null;
+  // Aucune passe sûre de son total : la plus cohérente est gardée, et non plus la première (constat du 21/12/2026 :
+  // un ticket scanné de 207,51 € lu une fois à 6,20 €, alors que la deuxième passe donnait le bon total)
+  let meilleur = null;
   try {
     for (const [i, [image, mode]] of passes.entries()){
       if (i) await moteur.setParameters({tessedit_pageseg_mode: mode});
       const r = await moteur.recognize(image());
       const t = Object.assign(extraireTicket(r.data.text || ""), {passe: i + 1});
-      if (!premier) premier = t;
       if (t.confiance.montant === "sûr") return Object.assign(t, {photo: {mime: "image/jpeg", octets: jpeg}});
+      t.score = scoreLecture(t);
+      if (!meilleur || t.score > meilleur.score) meilleur = t;
     }
   } finally { await moteur.setParameters({tessedit_pageseg_mode: "3"}).catch(() => {}); }
-  return Object.assign(premier, {photo: {mime: "image/jpeg", octets: jpeg}});
+  delete meilleur.score;
+  return Object.assign(meilleur, {photo: {mime: "image/jpeg", octets: jpeg}});
+}
+/* Cohérence d'une lecture non sûre : date et fournisseur sûrs, et surtout des articles dont la somme approche le
+   total lu sans le dépasser (un montant d'article pris pour le total ne laisse qu'un ou deux articles en dessous). */
+function scoreLecture(t){
+  let s = (t.confiance?.date === "sûr" ? 2 : 0) + (t.confiance?.commercant === "sûr" ? 1 : 0);
+  if (t.montant > 0 && typeof lignesArticles === "function"){
+    const art = lignesArticles(t.texte || "", t.montant), som = art.reduce((x, a) => x + a.montant, 0);
+    if (art.length >= 3 && som <= t.montant + 0.05) s += 2 + 4 * Math.min(1, som / t.montant);
+  }
+  return s;
 }
 
 /* ---------- Extraction (pure, testable) ---------- */
