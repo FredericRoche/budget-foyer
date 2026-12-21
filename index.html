@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-4kzUgTf4fJUU8eD9WS+o2Z6irV8I/ehhISwmqaUWruo=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ftjNekVymU13JbBjgZQXME9kAno7eHEeAMDHQEDrYBk=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1739";
+const VERSION_APP = "2026-12-21.1746";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -2131,6 +2131,23 @@ async function imagePdf(octets, cote){
     return new Uint8Array(await b.arrayBuffer());
   } finally { await doc.destroy(); }
 }
+/* Pages d'un PDF scanné, chacune en JPEG (ticket scanné en plusieurs pages, lu morceau par morceau). */
+async function pagesPdf(octets, cote){
+  const pdfjs = await chargerPdfjs();
+  const doc = await pdfjs.getDocument({data: octets.slice(), isEvalSupported: false, disableFontFace: true}).promise;
+  try {
+    const r = [];
+    for (let p = 1; p <= Math.min(doc.numPages, 6); p++){
+      const page = await doc.getPage(p), v1 = page.getViewport({scale: 1});
+      const v = page.getViewport({scale: (cote || 2400) / Math.max(v1.width, v1.height)});
+      const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+      await page.render({canvasContext: x, viewport: v}).promise;
+      r.push(new Uint8Array(await (await new Promise(res => c.toBlob(res, "image/jpeg", 0.85))).arrayBuffer()));
+    }
+    return r;
+  } finally { await doc.destroy(); }
+}
 const pdfSansTexte = texte => (texte || "").replace(/\s+/g, "").length < 15;
 class PdfProtege extends Error { constructor(){ super("PDF protégé par un mot de passe"); this.protege = true; } }
 
@@ -2147,7 +2164,11 @@ async function lireFichier(fichier, motDePasse){
     let texte;
     try { texte = await textePdf(octets, motDePasse); }
     catch (e){ if (e && (e.name === "PasswordException" || /password/i.test(e.message))) throw new PdfProtege(); throw e; }
-    if (pdfSansTexte(texte)) return {genre: "image", nom, octets: await imagePdf(octets), mime: "image/jpeg", scanPdf: true};
+    if (pdfSansTexte(texte)){
+      // Plusieurs pages (ticket long scanné en plusieurs fois, 21/12/2026) : chaque page est un morceau du ticket
+      const pages = await pagesPdf(octets);
+      return {genre: "image", nom, octets: await imagePdf(octets), mime: "image/jpeg", scanPdf: true, pages: pages.length > 1 ? pages : undefined};
+    }
     return reconnaitrePdf(nom, texte, octets);
   }
   if (/^(jpe?g|png|heic|webp)$/.test(ext)) return {genre: "image", nom, octets, mime: fichier.type || "image/jpeg"};
@@ -4338,7 +4359,7 @@ async function fusionnerBoite(elements){
         raisonSociale: t.raisonSociale || "", commercantNom: t.commercant || "", commercantCorrige: !!t.commercantCorrige, natureExacte: t.natureExacte || "",
         categorie: s.categorie || "", sousCategorie: s.sousCategorie || "", lieu: s.lieu || "", carte: s.carte || "", carte4: t.carte4 || "", siret: t.siret || "",
         texteOCR: t.texte || "", origine: "mobile", auteur: s.auteur || "", saisie: e.nom, groupe, aValider: true,
-        photoLe: t.photoLe || (s.creeLe ? isoDe(new Date(s.creeLe)) : "")}, piece);
+        photoLe: t.photoLe || (s.creeLe ? isoDe(new Date(s.creeLe)) : ""), morceaux: (t.morceaux || []).length > 1 ? t.morceaux : undefined}, piece);
       n++;
     }
     await SESSION.adaptateur.deplacer(e.chemin, "boite/traitees");
@@ -5754,6 +5775,12 @@ async function ventilerDepuisTicket(op, opts){
 async function relireTicketPourVentiler(j, total){
   const piece = await lirePiece(j.id);
   if (!piece) return null;
+  // Ticket en plusieurs morceaux (photos ou pages) : chacun relu à part, puis les textes rejoints
+  if ((j.morceaux || []).length > 1 && /^image\//.test(piece.mime)){
+    const lus = []; for (const b of await decouperPiece(piece, j.morceaux)) lus.push({texte: (await lireMorceau(b)).texte});
+    const texte = joindreTextesMorceaux(lus.map(x => x.texte)), art = lignesArticles(texte, total);
+    return art.length ? {texte, n: art.length, angle: 0} : null;
+  }
   // PDF scanné, déposé avant le 21/12/2026 ou sans couche de texte : ses pages sont rendues en image, puis lues
   const image = piece.mime === "application/pdf" ? {mime: "image/jpeg", octets: await imagePdf(piece.octets)} : piece;
   if (!/^image\//.test(image.mime)) return null;
@@ -5987,6 +6014,126 @@ function exporterAchatsArticles(achats){
       a.prixUnitaire ? (a.unite === "u" ? "unité" : a.unite) : "", a.lu ? "texte lu du ticket" : "validé à la ventilation"])}]),
     "prix-articles-" + aujourdhui() + ".xlsx");
   message(achats.length + " achat(s) exporté(s).");
+}
+
+/* ===== 12c-ticket-morceaux.js ===== */
+/* ================= Ticket en plusieurs morceaux =================
+   Demande de l'auteur (21/12/2026) : un ticket trop long pour une photo se photographie en plusieurs fois, du haut
+   vers le bas, en laissant une ou deux lignes en commun ; ou se scanne en plusieurs pages. Constat qui l'a motivée :
+   scanné en deux morceaux posés côte à côte, un ticket de 207,51 € a été lu 6,20 € (un article de la colonne voisine
+   pris pour le total). Ici, chaque morceau est lu à part, à pleine netteté ; les textes sont mis bout à bout dans
+   l'ordre, les lignes photographiées deux fois à la jonction retirées ; le tout se lit comme un ticket court.
+   La pièce gardée est l'image des morceaux empilés ; la hauteur de chacun (j.morceaux) permet de les relire à part. */
+
+const LARGEUR_PIECE_MORCEAUX = 900;
+
+/* Lit un morceau : trois passes, la plus riche en lignes d'articles gardée (un morceau du milieu n'a ni total ni date,
+   le score des tickets entiers ne s'y applique pas). Rend {texte, image} : image = le morceau cadré sur le papier,
+   en niveaux de gris, à la largeur de la pièce. */
+async function lireMorceau(blob, progression){
+  const {lecture, secours} = await preparerImage(blob);
+  const moteur = await chargerOcr(progression);
+  const passes = [[() => lecture, "3"], [secours[0], "3"], [secours[1], "6"]];
+  let meilleur = null; const totaux = [];
+  try {
+    for (const [i, [image, mode]] of passes.entries()){
+      await moteur.setParameters({tessedit_pageseg_mode: mode});
+      const texte = (await moteur.recognize(image())).data.text || "";
+      const t = extraireTicket(texte);
+      if (t.confiance.montant === "sûr" && t.montant > 0) totaux.push(t.montant);
+      const score = lignesArticles(texte, 0).length * 2 + (t.confiance.montant === "sûr" ? 3 : 0) + (t.confiance.date === "sûr" ? 1 : 0);
+      if (!meilleur || score > meilleur.score) meilleur = {texte, score, passe: i + 1};
+    }
+  } finally { await moteur.setParameters({tessedit_pageseg_mode: "3"}).catch(() => {}); }
+  return {texte: meilleur.texte, totaux, image: await imageMorceau(blob)};
+}
+/* Image gardée d'un morceau : le ticket seul (cadré), en gris, à la largeur de la pièce. */
+async function imageMorceau(blob){
+  const img = await imageRedressee(blob);
+  const z = cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
+  const k = LARGEUR_PIECE_MORCEAUX / z.l;
+  const c = document.createElement("canvas"); c.width = LARGEUR_PIECE_MORCEAUX; c.height = Math.max(1, Math.round(z.h * k));
+  const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height), q = d.data;
+  for (let i = 0; i < q.length; i += 4){ const g = 0.299 * q[i] + 0.587 * q[i + 1] + 0.114 * q[i + 2]; q[i] = q[i + 1] = q[i + 2] = g; }
+  x.putImageData(d, 0, 0);
+  return c;
+}
+
+/* Lignes semblables d'un morceau à l'autre (la même ligne photographiée deux fois, lue un peu différemment) : mêmes
+   montants et mêmes premières lettres, ou, sans montant, mêmes lettres et chiffres (quatre au moins). */
+function lignesSemblables(a, b){
+  const cle = s => norm(s).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const lettres = s => norm(s).toUpperCase().replace(/[^A-Z]/g, "");
+  const ma = montantsDe(a), mb = montantsDe(b);
+  if (ma.length || mb.length) return ma.length === mb.length && ma.every((v, i) => Math.abs(v - mb[i]) < 0.005) && lettres(a).slice(0, 3) === lettres(b).slice(0, 3);
+  const ka = cle(a), kb = cle(b);
+  return ka.length >= 4 && ka === kb;
+}
+/* Textes des morceaux mis bout à bout. À chaque jonction, la plus longue suite de lignes (huit au plus) qui termine
+   le morceau précédent et se retrouve en tête du suivant n'est gardée qu'une fois ; jusqu'à deux lignes de tête du
+   suivant, coupées par le bord de la photo, peuvent précéder cette suite et sont retirées avec elle. Sans
+   recouvrement reconnu, rien n'est retiré (mieux vaut une ligne en double, à écarter, qu'un article perdu). */
+function joindreTextesMorceaux(textes){
+  const lignesDe = t => String(t || "").split(/\n/).map(l => l.trim()).filter(Boolean);
+  let r = [];
+  for (const [i, t] of textes.entries()){
+    const b = lignesDe(t);
+    if (!i){ r = b; continue; }
+    let retirer = 0;
+    trouve: for (let m = Math.min(8, r.length, b.length); m >= 1; m--){
+      for (let saut = 0; saut <= 2 && saut + m <= b.length; saut++){
+        let ok = true;
+        for (let k = 0; k < m && ok; k++) ok = lignesSemblables(r[r.length - m + k], b[saut + k]);
+        if (ok){ retirer = saut + m; break trouve; }
+      }
+    }
+    r = r.concat(b.slice(retirer));
+  }
+  return r.join("\n");
+}
+
+/* Morceaux empilés en une seule image JPEG ; rend {octets, hauteurs}. */
+async function empilerMorceaux(images){
+  const t = document.createElement("canvas");
+  t.width = LARGEUR_PIECE_MORCEAUX; t.height = images.reduce((s, c) => s + c.height, 0);
+  const x = t.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, t.width, t.height);
+  let y = 0; for (const c of images){ x.drawImage(c, 0, y); y += c.height; }
+  const b = await new Promise(r => t.toBlob(r, "image/jpeg", 0.7));
+  return {octets: new Uint8Array(await b.arrayBuffer()), hauteurs: images.map(c => c.height)};
+}
+
+/* Ticket entier à partir de morceaux déjà lus ([{texte, image}]) : même forme que lireTicket, avec photo (les
+   morceaux empilés) et morceaux (leurs hauteurs dans cette photo). */
+async function assemblerMorceaux(lus){
+  const texte = joindreTextesMorceaux(lus.map(m => m.texte));
+  const t = extraireTicket(texte);
+  // Total : le plus grand des totaux lus avec certitude, toutes passes de tous les morceaux confondues. Essai du
+  // 21/12/2026 : une passe prenait la ligne de TVA à 5,5 % (172,51 €) pour le total, une autre lisait 207,51 € ;
+  // un article, un sous-total ou une ligne de TVA ne dépasse jamais le total du ticket.
+  const totaux = lus.flatMap(m => m.totaux || []);
+  if (totaux.length){ const mx = Math.max(...totaux); if (!(t.montant >= mx)){ t.montant = mx; t.confiance.montant = "sûr"; } }
+  const pile = await empilerMorceaux(lus.map(m => m.image));
+  return Object.assign(t, {photo: {mime: "image/jpeg", octets: pile.octets}, morceaux: pile.hauteurs});
+}
+/* Lecture d'un ticket en plusieurs morceaux (photos ou pages), dans l'ordre du haut vers le bas. */
+async function lireTicketMorceaux(blobs, progression){
+  const lus = [];
+  for (const [i, b] of blobs.entries()) lus.push(await lireMorceau(b, p => progression && progression((i + p) / blobs.length)));
+  return assemblerMorceaux(lus);
+}
+/* Morceaux d'une pièce enregistrée (image empilée + hauteurs) : découpés de nouveau, pour la relecture. */
+async function decouperPiece(piece, hauteurs){
+  const img = await createImageBitmap(new Blob([piece.octets], {type: piece.mime}));
+  const k = img.width / LARGEUR_PIECE_MORCEAUX, r = [];
+  let y = 0;
+  for (const h0 of hauteurs){
+    const hh = Math.round(h0 * k), c = document.createElement("canvas"); c.width = img.width; c.height = hh;
+    c.getContext("2d").drawImage(img, 0, Math.round(y * k), img.width, hh, 0, 0, img.width, hh);
+    r.push(await new Promise(res => c.toBlob(res, "image/jpeg", 0.92)));
+    y += h0;
+  }
+  return r;
 }
 
 /* ===== 13-calculs.js ===== */
@@ -8175,9 +8322,11 @@ async function enregistrerFichier(f, enLot){
    été vu par personne : il attend une validation (moyen de paiement, doublon possible), comme une saisie du téléphone. */
 async function importerJustificatifPc(lu, depuisDepot){
   let t;
-  if (lu.genre === "image"){ message("Lecture du ticket « " + lu.nom + " »…"); t = await lireTicket(new Blob([lu.octets], {type: lu.mime}), null, {toutesPasses: !!lu.scanPdf});
+  if (lu.pages){ message("Lecture du ticket « " + lu.nom + " » en " + lu.pages.length + " morceaux…"); t = await lireTicketMorceaux(lu.pages.map(o => new Blob([o], {type: "image/jpeg"}))); }
+  else if (lu.genre === "image"){ message("Lecture du ticket « " + lu.nom + " »…"); t = await lireTicket(new Blob([lu.octets], {type: lu.mime}), null, {toutesPasses: !!lu.scanPdf});
     // PDF scanné : l'image rendue est gardée telle quelle (la photo réduite de lireTicket serait illisible à côté des lignes)
     if (lu.scanPdf) t.photo = {mime: "image/jpeg", octets: lu.octets}; }
+
   else { t = Object.assign(extraireTicket(lu.texte), {photo: {mime: "application/pdf", octets: lu.octets}}); if (!/facturette|notefrais|engagement/.test(t.type)) t.type = "facture"; }
   // Note de frais détaillée : montant, date de déclaration, numéro et créancier lus sur la note ; classement repris de la note précédente
   const ndf = lu.noteFrais;
@@ -8194,7 +8343,7 @@ async function importerJustificatifPc(lu, depuisDepot){
     commercant: c ? c.id : null, carte4: t.carte4, carte: ndf ? (precedente?.carte || "") : carteDesChiffres(t.carte4) || (/AMERICAN EXPRESS|\bAMEX\b/i.test(t.texte || "") && vivants("comptes").some(c => c.carte === "AMEX") ? "AMEX" : ""), siret: t.siret, numero: t.numero || "", texteOCR: t.texte, origine: depuisDepot ? "depot" : "pc",
     categorie: precedente?.categorie || c?.categorie || "", sousCategorie: precedente ? precedente.sousCategorie || "" : c?.sousCategorie || "", lieu: precedente?.lieu || c?.lieu || "", aVerifier: true,
     fournisseurDevine: devine, natureExacte: ndf ? "Note de frais n° " + ndf.numero + " (" + ndf.periode.toLowerCase() + ")" : "", lignesNdf: ndf ? ndf.lignes : undefined,
-    aValider: !!depuisDepot, statut: t.type === "engagement" ? "engagement" : "a_rapprocher"}, t.photo);
+    aValider: !!depuisDepot, statut: t.type === "engagement" ? "engagement" : "a_rapprocher", morceaux: t.morceaux}, t.photo);
   rapprocherTout();
   ETAT_ECRAN.justificatifs = Object.assign(ETAT_ECRAN.justificatifs || {}, {choisi: j.id});
   return j;   // le rangement du fichier suit sa catégorie (dossier d'un chantier)
@@ -11693,16 +11842,30 @@ async function accueilMobile(corps){
 }
 function nouvelleSaisieMobile(){ return {id: "s-" + idAleatoire(8), creeLe: Date.now(), auteur: nomAppareil() || "téléphone", tickets: [], categorie: "", sousCategorie: "", lieu: "", carte: ""}; }
 
-function photographier(corps, saisie){
+/* « Photographier la suite du ticket » (21/12/2026) : ticket trop long pour une photo. Chaque photo est un morceau, lu
+   à part ; les morceaux déjà lus (t.lus) sont gardés en mémoire, seul le nouveau est lu. */
+function photographier(corps, saisie, suite){
   const entree = h("input", {type: "file", accept: "image/*", capture: "environment", style: {display: "none"}});
   entree.addEventListener("change", async () => {
     const f = entree.files[0]; entree.remove(); if (!f) return;
     vider(corps);
-    const barre = h("span"); const info = h("p", null, "Lecture du ticket sur le téléphone…");
+    const barre = h("span"); const info = h("p", null, suite ? "Lecture de la suite du ticket (morceau " + ((suite.lus ? suite.lus.length : 1) + 1) + ")…" : "Lecture du ticket sur le téléphone…");
     corps.append(h("img", {class: "apercu-photo", src: URL.createObjectURL(f), alt: "Ticket"}), info, h("div", {class: "progression"}, barre));
     let t;
-    try { t = await lireTicket(f, p => { barre.style.width = Math.round(p * 100) + "%"; }); }
-    catch (e){ info.textContent = "Lecture impossible (" + e.message + ") : saisissez les champs à la main."; t = {photo: {mime: "image/jpeg", octets: new Uint8Array(await f.arrayBuffer())}, confiance: {}}; }
+    const prog = p => { barre.style.width = Math.round(p * 100) + "%"; };
+    try {
+      if (suite){
+        // Premier morceau : le texte déjà lu et l'image de la première photo ; puis le nouveau morceau, lu à part
+        const lus = suite.lus || [{texte: suite.texte || "", totaux: suite.confiance?.montant === "sûr" && suite.montant > 0 ? [suite.montant] : [], image: await imageMorceau(suite.fichier)}];
+        lus.push(await lireMorceau(f, prog));
+        t = Object.assign(await assemblerMorceaux(lus), {lus, photoLe: suite.photoLe});
+      } else t = Object.assign(await lireTicket(f, prog), {fichier: f});
+    }
+    catch (e){
+      info.textContent = "Lecture impossible (" + e.message + ") : saisissez les champs à la main.";
+      t = suite || {photo: {mime: "image/jpeg", octets: new Uint8Array(await f.arrayBuffer())}, confiance: {}};
+    }
+    if (suite){ formulaireMobile(corps, saisie || nouvelleSaisieMobile(), t); return; }
     // Jour de la photo (fichier pris à l'appareil : aujourd'hui ; choisi dans la photothèque : sa date) : sert à contrôler la date lue
     t.photoLe = f.lastModified ? isoDe(new Date(f.lastModified)) : aujourdhui();
     formulaireMobile(corps, saisie || nouvelleSaisieMobile(), t);
@@ -11796,7 +11959,8 @@ async function formulaireMobile(corps, saisie, t){
   rendrePuces(); majSugg();
   const lu = t && (t.raisonSociale || t.type) ? h("div", {class: "legende-tel", style: {margin: ".2rem 0 0"}}, "lu sur le ticket : " + (t.raisonSociale ? "« " + t.raisonSociale + " » · " : "") + (TYPES_JUSTIF[t.type] || "")) : null;
   const ticket = () => ({montant: montant.value, date: date.value, heure: t?.heure || "", photoLe: t?.photoLe || "", commercant: cm.value.trim(), commercantCorrige: !!fiche && norm(cm.value) !== norm(fiche.nom) || (!fiche && !!cm.value),
-    raisonSociale: t?.raisonSociale || "", natureExacte: nat.value.trim(), type: t?.type || "ticket", carte4: t?.carte4 || "", siret: t?.siret || "", texte: (t?.texte || "").slice(0, 4000),
+    raisonSociale: t?.raisonSociale || "", natureExacte: nat.value.trim(), type: t?.type || "ticket", carte4: t?.carte4 || "", siret: t?.siret || "", texte: (t?.texte || "").slice(0, (t?.morceaux || []).length > 1 ? 12000 : 4000),
+    morceaux: (t?.morceaux || []).length > 1 ? t.morceaux : undefined,
     photo: t?.photo ? {mime: t.photo.mime, b64: versB64(t.photo.octets)} : null});
   const valider = () => {
     const m = lireMontant(montant.value);
@@ -11808,6 +11972,10 @@ async function formulaireMobile(corps, saisie, t){
     !ex ? h("div", {class: "bandeau info"}, "Liste des fournisseurs et des cartes pas encore reçue du PC : saisissez le nom à la main, il sera rapproché sur le PC.") : null,
     saisie.tickets.length ? h("div", {class: "bandeau calme"}, "Paiement groupé : ticket " + (saisie.tickets.length + 1) + " (déjà : " + saisie.tickets.map(x => euros(lireMontant(x.montant))).join(" + ") + ")") : null,
     t?.photo ? h("img", {class: "apercu-photo", src: URL.createObjectURL(new Blob([t.photo.octets], {type: t.photo.mime})), alt: "Ticket", style: {maxHeight: "18vh"}}) : null,
+    // Ticket trop long pour une photo : la suite se photographie avant de remplir la fiche (la lecture est refaite)
+    t?.photo && (t.fichier || t.lus) ? h("div", {class: "bloc"}, h("button", {type: "button", class: "gros", onclick: () => photographier(corps, saisie, t)},
+      "📷 Photographier la suite du ticket"), h("div", {class: "legende-tel"}, (t.lus ? "Ticket en " + t.lus.length + " morceaux. " : "Ticket trop long ? ")
+      + "Photographiez-le du haut vers le bas, en gardant une ou deux lignes de la photo précédente ; à faire avant de remplir la fiche.")) : null,
     h("div", {class: "bloc"}, h("label", null, "Montant", t?.montant ? h("span", {class: "propose"}, "proposé") : null), montant),
     h("div", {class: "bloc deux", style: {gap: ".6rem"}}, h("div", null, h("label", null, "Date", t?.date ? h("span", {class: "propose"}, "proposé") : null), date), h("div", null, h("label", null, "Payé avec"), carte)), alerteDate,
     h("div", {class: "bloc"}, h("label", null, "Fournisseur", fiche ? h("span", {class: "propose"}, "reconnu") : t ? h("span", {class: "propose"}, "proposé") : null), cm, liste, lu),
@@ -13457,6 +13625,11 @@ async function autotest(){
         modifierParametres({lexiqueTickets: Object.assign({}, lexAvant || {}, {[cleArticle("TABLETTE ESSAI AVANCE 2")]: CATEGORIE_AVANCES + "|" + qui})});
         const proposeAv = categorieArticle("TABLETTE ESSAI AVANCE 2")?.categorie || null;
         modifierParametres({lexiqueTickets: lexAvant || {}});
+        // Ticket en morceaux (21/12/2026) : lignes communes à la jonction gardées une fois, ligne coupée par le bord retirée ;
+        // sans recouvrement, rien n'est retiré
+        const jm = joindreTextesMorceaux(["LA BOUTIQUE ESSAI\nPAIN 1,40\nYAOURT NATURE 2,15\nCREME DESSERT 3,00", "ESSERT\nYAOURT NATURE 2,15\nCREME DESSERT 3,00\nPOIREAUX 1,48\nTOTAL 8,03"]);
+        const jm2 = joindreTextesMorceaux(["PAIN 1,40\nYAOURT 2,15", "POMMES 3,20\nTOTAL 6,75"]);
+        v("ticket en morceaux : jonction des textes", [jm.split("\n").length, (jm.match(/YAOURT/g) || []).length, jm2.split("\n").length], [6, 1, 4]);
         v("avances remboursables : jamais apprises ni proposées pour un article", [apprisAv, proposeAv === CATEGORIE_AVANCES], [null, false]);
         v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);
         supprimer("operations", o1.id); supprimer("operations", o2.id); supprimer("justificatifs", j1.id);

@@ -64,6 +64,23 @@ async function imagePdf(octets, cote){
     return new Uint8Array(await b.arrayBuffer());
   } finally { await doc.destroy(); }
 }
+/* Pages d'un PDF scanné, chacune en JPEG (ticket scanné en plusieurs pages, lu morceau par morceau). */
+async function pagesPdf(octets, cote){
+  const pdfjs = await chargerPdfjs();
+  const doc = await pdfjs.getDocument({data: octets.slice(), isEvalSupported: false, disableFontFace: true}).promise;
+  try {
+    const r = [];
+    for (let p = 1; p <= Math.min(doc.numPages, 6); p++){
+      const page = await doc.getPage(p), v1 = page.getViewport({scale: 1});
+      const v = page.getViewport({scale: (cote || 2400) / Math.max(v1.width, v1.height)});
+      const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+      await page.render({canvasContext: x, viewport: v}).promise;
+      r.push(new Uint8Array(await (await new Promise(res => c.toBlob(res, "image/jpeg", 0.85))).arrayBuffer()));
+    }
+    return r;
+  } finally { await doc.destroy(); }
+}
 const pdfSansTexte = texte => (texte || "").replace(/\s+/g, "").length < 15;
 class PdfProtege extends Error { constructor(){ super("PDF protégé par un mot de passe"); this.protege = true; } }
 
@@ -80,7 +97,11 @@ async function lireFichier(fichier, motDePasse){
     let texte;
     try { texte = await textePdf(octets, motDePasse); }
     catch (e){ if (e && (e.name === "PasswordException" || /password/i.test(e.message))) throw new PdfProtege(); throw e; }
-    if (pdfSansTexte(texte)) return {genre: "image", nom, octets: await imagePdf(octets), mime: "image/jpeg", scanPdf: true};
+    if (pdfSansTexte(texte)){
+      // Plusieurs pages (ticket long scanné en plusieurs fois, 21/12/2026) : chaque page est un morceau du ticket
+      const pages = await pagesPdf(octets);
+      return {genre: "image", nom, octets: await imagePdf(octets), mime: "image/jpeg", scanPdf: true, pages: pages.length > 1 ? pages : undefined};
+    }
     return reconnaitrePdf(nom, texte, octets);
   }
   if (/^(jpe?g|png|heic|webp)$/.test(ext)) return {genre: "image", nom, octets, mime: fichier.type || "image/jpeg"};

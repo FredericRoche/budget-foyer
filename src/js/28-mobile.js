@@ -100,16 +100,30 @@ async function accueilMobile(corps){
 }
 function nouvelleSaisieMobile(){ return {id: "s-" + idAleatoire(8), creeLe: Date.now(), auteur: nomAppareil() || "téléphone", tickets: [], categorie: "", sousCategorie: "", lieu: "", carte: ""}; }
 
-function photographier(corps, saisie){
+/* « Photographier la suite du ticket » (21/12/2026) : ticket trop long pour une photo. Chaque photo est un morceau, lu
+   à part ; les morceaux déjà lus (t.lus) sont gardés en mémoire, seul le nouveau est lu. */
+function photographier(corps, saisie, suite){
   const entree = h("input", {type: "file", accept: "image/*", capture: "environment", style: {display: "none"}});
   entree.addEventListener("change", async () => {
     const f = entree.files[0]; entree.remove(); if (!f) return;
     vider(corps);
-    const barre = h("span"); const info = h("p", null, "Lecture du ticket sur le téléphone…");
+    const barre = h("span"); const info = h("p", null, suite ? "Lecture de la suite du ticket (morceau " + ((suite.lus ? suite.lus.length : 1) + 1) + ")…" : "Lecture du ticket sur le téléphone…");
     corps.append(h("img", {class: "apercu-photo", src: URL.createObjectURL(f), alt: "Ticket"}), info, h("div", {class: "progression"}, barre));
     let t;
-    try { t = await lireTicket(f, p => { barre.style.width = Math.round(p * 100) + "%"; }); }
-    catch (e){ info.textContent = "Lecture impossible (" + e.message + ") : saisissez les champs à la main."; t = {photo: {mime: "image/jpeg", octets: new Uint8Array(await f.arrayBuffer())}, confiance: {}}; }
+    const prog = p => { barre.style.width = Math.round(p * 100) + "%"; };
+    try {
+      if (suite){
+        // Premier morceau : le texte déjà lu et l'image de la première photo ; puis le nouveau morceau, lu à part
+        const lus = suite.lus || [{texte: suite.texte || "", totaux: suite.confiance?.montant === "sûr" && suite.montant > 0 ? [suite.montant] : [], image: await imageMorceau(suite.fichier)}];
+        lus.push(await lireMorceau(f, prog));
+        t = Object.assign(await assemblerMorceaux(lus), {lus, photoLe: suite.photoLe});
+      } else t = Object.assign(await lireTicket(f, prog), {fichier: f});
+    }
+    catch (e){
+      info.textContent = "Lecture impossible (" + e.message + ") : saisissez les champs à la main.";
+      t = suite || {photo: {mime: "image/jpeg", octets: new Uint8Array(await f.arrayBuffer())}, confiance: {}};
+    }
+    if (suite){ formulaireMobile(corps, saisie || nouvelleSaisieMobile(), t); return; }
     // Jour de la photo (fichier pris à l'appareil : aujourd'hui ; choisi dans la photothèque : sa date) : sert à contrôler la date lue
     t.photoLe = f.lastModified ? isoDe(new Date(f.lastModified)) : aujourdhui();
     formulaireMobile(corps, saisie || nouvelleSaisieMobile(), t);
@@ -203,7 +217,8 @@ async function formulaireMobile(corps, saisie, t){
   rendrePuces(); majSugg();
   const lu = t && (t.raisonSociale || t.type) ? h("div", {class: "legende-tel", style: {margin: ".2rem 0 0"}}, "lu sur le ticket : " + (t.raisonSociale ? "« " + t.raisonSociale + " » · " : "") + (TYPES_JUSTIF[t.type] || "")) : null;
   const ticket = () => ({montant: montant.value, date: date.value, heure: t?.heure || "", photoLe: t?.photoLe || "", commercant: cm.value.trim(), commercantCorrige: !!fiche && norm(cm.value) !== norm(fiche.nom) || (!fiche && !!cm.value),
-    raisonSociale: t?.raisonSociale || "", natureExacte: nat.value.trim(), type: t?.type || "ticket", carte4: t?.carte4 || "", siret: t?.siret || "", texte: (t?.texte || "").slice(0, 4000),
+    raisonSociale: t?.raisonSociale || "", natureExacte: nat.value.trim(), type: t?.type || "ticket", carte4: t?.carte4 || "", siret: t?.siret || "", texte: (t?.texte || "").slice(0, (t?.morceaux || []).length > 1 ? 12000 : 4000),
+    morceaux: (t?.morceaux || []).length > 1 ? t.morceaux : undefined,
     photo: t?.photo ? {mime: t.photo.mime, b64: versB64(t.photo.octets)} : null});
   const valider = () => {
     const m = lireMontant(montant.value);
@@ -215,6 +230,10 @@ async function formulaireMobile(corps, saisie, t){
     !ex ? h("div", {class: "bandeau info"}, "Liste des fournisseurs et des cartes pas encore reçue du PC : saisissez le nom à la main, il sera rapproché sur le PC.") : null,
     saisie.tickets.length ? h("div", {class: "bandeau calme"}, "Paiement groupé : ticket " + (saisie.tickets.length + 1) + " (déjà : " + saisie.tickets.map(x => euros(lireMontant(x.montant))).join(" + ") + ")") : null,
     t?.photo ? h("img", {class: "apercu-photo", src: URL.createObjectURL(new Blob([t.photo.octets], {type: t.photo.mime})), alt: "Ticket", style: {maxHeight: "18vh"}}) : null,
+    // Ticket trop long pour une photo : la suite se photographie avant de remplir la fiche (la lecture est refaite)
+    t?.photo && (t.fichier || t.lus) ? h("div", {class: "bloc"}, h("button", {type: "button", class: "gros", onclick: () => photographier(corps, saisie, t)},
+      "📷 Photographier la suite du ticket"), h("div", {class: "legende-tel"}, (t.lus ? "Ticket en " + t.lus.length + " morceaux. " : "Ticket trop long ? ")
+      + "Photographiez-le du haut vers le bas, en gardant une ou deux lignes de la photo précédente ; à faire avant de remplir la fiche.")) : null,
     h("div", {class: "bloc"}, h("label", null, "Montant", t?.montant ? h("span", {class: "propose"}, "proposé") : null), montant),
     h("div", {class: "bloc deux", style: {gap: ".6rem"}}, h("div", null, h("label", null, "Date", t?.date ? h("span", {class: "propose"}, "proposé") : null), date), h("div", null, h("label", null, "Payé avec"), carte)), alerteDate,
     h("div", {class: "bloc"}, h("label", null, "Fournisseur", fiche ? h("span", {class: "propose"}, "reconnu") : t ? h("span", {class: "propose"}, "proposé") : null), cm, liste, lu),

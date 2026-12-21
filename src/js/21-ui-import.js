@@ -285,9 +285,11 @@ async function enregistrerFichier(f, enLot){
    été vu par personne : il attend une validation (moyen de paiement, doublon possible), comme une saisie du téléphone. */
 async function importerJustificatifPc(lu, depuisDepot){
   let t;
-  if (lu.genre === "image"){ message("Lecture du ticket « " + lu.nom + " »…"); t = await lireTicket(new Blob([lu.octets], {type: lu.mime}), null, {toutesPasses: !!lu.scanPdf});
+  if (lu.pages){ message("Lecture du ticket « " + lu.nom + " » en " + lu.pages.length + " morceaux…"); t = await lireTicketMorceaux(lu.pages.map(o => new Blob([o], {type: "image/jpeg"}))); }
+  else if (lu.genre === "image"){ message("Lecture du ticket « " + lu.nom + " »…"); t = await lireTicket(new Blob([lu.octets], {type: lu.mime}), null, {toutesPasses: !!lu.scanPdf});
     // PDF scanné : l'image rendue est gardée telle quelle (la photo réduite de lireTicket serait illisible à côté des lignes)
     if (lu.scanPdf) t.photo = {mime: "image/jpeg", octets: lu.octets}; }
+
   else { t = Object.assign(extraireTicket(lu.texte), {photo: {mime: "application/pdf", octets: lu.octets}}); if (!/facturette|notefrais|engagement/.test(t.type)) t.type = "facture"; }
   // Note de frais détaillée : montant, date de déclaration, numéro et créancier lus sur la note ; classement repris de la note précédente
   const ndf = lu.noteFrais;
@@ -304,7 +306,7 @@ async function importerJustificatifPc(lu, depuisDepot){
     commercant: c ? c.id : null, carte4: t.carte4, carte: ndf ? (precedente?.carte || "") : carteDesChiffres(t.carte4) || (/AMERICAN EXPRESS|\bAMEX\b/i.test(t.texte || "") && vivants("comptes").some(c => c.carte === "AMEX") ? "AMEX" : ""), siret: t.siret, numero: t.numero || "", texteOCR: t.texte, origine: depuisDepot ? "depot" : "pc",
     categorie: precedente?.categorie || c?.categorie || "", sousCategorie: precedente ? precedente.sousCategorie || "" : c?.sousCategorie || "", lieu: precedente?.lieu || c?.lieu || "", aVerifier: true,
     fournisseurDevine: devine, natureExacte: ndf ? "Note de frais n° " + ndf.numero + " (" + ndf.periode.toLowerCase() + ")" : "", lignesNdf: ndf ? ndf.lignes : undefined,
-    aValider: !!depuisDepot, statut: t.type === "engagement" ? "engagement" : "a_rapprocher"}, t.photo);
+    aValider: !!depuisDepot, statut: t.type === "engagement" ? "engagement" : "a_rapprocher", morceaux: t.morceaux}, t.photo);
   rapprocherTout();
   ETAT_ECRAN.justificatifs = Object.assign(ETAT_ECRAN.justificatifs || {}, {choisi: j.id});
   return j;   // le rangement du fichier suit sa catégorie (dossier d'un chantier)

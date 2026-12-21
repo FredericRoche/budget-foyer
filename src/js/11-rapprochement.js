@@ -484,7 +484,7 @@ async function fusionnerBoite(elements){
         raisonSociale: t.raisonSociale || "", commercantNom: t.commercant || "", commercantCorrige: !!t.commercantCorrige, natureExacte: t.natureExacte || "",
         categorie: s.categorie || "", sousCategorie: s.sousCategorie || "", lieu: s.lieu || "", carte: s.carte || "", carte4: t.carte4 || "", siret: t.siret || "",
         texteOCR: t.texte || "", origine: "mobile", auteur: s.auteur || "", saisie: e.nom, groupe, aValider: true,
-        photoLe: t.photoLe || (s.creeLe ? isoDe(new Date(s.creeLe)) : "")}, piece);
+        photoLe: t.photoLe || (s.creeLe ? isoDe(new Date(s.creeLe)) : ""), morceaux: (t.morceaux || []).length > 1 ? t.morceaux : undefined}, piece);
       n++;
     }
     await SESSION.adaptateur.deplacer(e.chemin, "boite/traitees");

@@ -1595,6 +1595,11 @@ async function autotest(){
         modifierParametres({lexiqueTickets: Object.assign({}, lexAvant || {}, {[cleArticle("TABLETTE ESSAI AVANCE 2")]: CATEGORIE_AVANCES + "|" + qui})});
         const proposeAv = categorieArticle("TABLETTE ESSAI AVANCE 2")?.categorie || null;
         modifierParametres({lexiqueTickets: lexAvant || {}});
+        // Ticket en morceaux (21/12/2026) : lignes communes à la jonction gardées une fois, ligne coupée par le bord retirée ;
+        // sans recouvrement, rien n'est retiré
+        const jm = joindreTextesMorceaux(["LA BOUTIQUE ESSAI\nPAIN 1,40\nYAOURT NATURE 2,15\nCREME DESSERT 3,00", "ESSERT\nYAOURT NATURE 2,15\nCREME DESSERT 3,00\nPOIREAUX 1,48\nTOTAL 8,03"]);
+        const jm2 = joindreTextesMorceaux(["PAIN 1,40\nYAOURT 2,15", "POMMES 3,20\nTOTAL 6,75"]);
+        v("ticket en morceaux : jonction des textes", [jm.split("\n").length, (jm.match(/YAOURT/g) || []).length, jm2.split("\n").length], [6, 1, 4]);
         v("avances remboursables : jamais apprises ni proposées pour un article", [apprisAv, proposeAv === CATEGORIE_AVANCES], [null, false]);
         v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);
         supprimer("operations", o1.id); supprimer("operations", o2.id); supprimer("justificatifs", j1.id);

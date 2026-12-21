@@ -477,6 +477,12 @@ async function ventilerDepuisTicket(op, opts){
 async function relireTicketPourVentiler(j, total){
   const piece = await lirePiece(j.id);
   if (!piece) return null;
+  // Ticket en plusieurs morceaux (photos ou pages) : chacun relu à part, puis les textes rejoints
+  if ((j.morceaux || []).length > 1 && /^image\//.test(piece.mime)){
+    const lus = []; for (const b of await decouperPiece(piece, j.morceaux)) lus.push({texte: (await lireMorceau(b)).texte});
+    const texte = joindreTextesMorceaux(lus.map(x => x.texte)), art = lignesArticles(texte, total);
+    return art.length ? {texte, n: art.length, angle: 0} : null;
+  }
   // PDF scanné, déposé avant le 21/12/2026 ou sans couche de texte : ses pages sont rendues en image, puis lues
   const image = piece.mime === "application/pdf" ? {mime: "image/jpeg", octets: await imagePdf(piece.octets)} : piece;
   if (!/^image\//.test(image.mime)) return null;
