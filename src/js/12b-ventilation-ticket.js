@@ -291,7 +291,9 @@ function partsDepuisLignes(op, lignes, reste, resteCat){
 function retenirArticles(j, lignes){
   if (!j || lignes.some(l => l.dePart)) return;
   const a = lignes.filter(l => l.montant && l.libelle && l.source !== "tva" && l.source !== "arrondi")
-    .map(l => Object.assign({libelle: String(l.libelle).trim(), montant: Math.round(l.montant * 100) / 100}, l.quantite ? {quantite: l.quantite} : null, l.poids ? {poids: l.poids} : null));
+    .map(l => Object.assign({libelle: String(l.libelle).trim(), montant: Math.round(l.montant * 100) / 100}, l.quantite ? {quantite: l.quantite} : null, l.poids ? {poids: l.poids} : null,
+      // Catégorie de l'article (21/12/2026) : la ventilation se rouvre article par article, et non par parts
+      l.categorie ? {categorie: l.categorie, sousCategorie: l.sousCategorie || ""} : null));
   if (!a.length) return;
   j.articles = a; enregistrer("justificatifs", j);
 }
@@ -385,13 +387,20 @@ async function ventilerDepuisTicket(op, opts){
   // Ventilation déjà faite (sur la pièce, ou sur l'opération) : la fenêtre la reprend telle quelle, pour la modifier,
   // au lieu de relire le ticket (constat du 30/11/2026)
   const dejaFaite = surPiece ? (j.ventilationPrevue || []) : (op.ventilation || []);
-  const lignes = dejaFaite.length
+  // Articles gardés avec leur catégorie et qui font le total (21/12/2026 : ticket ventilé par un lot de corrections,
+  // que l'auteur voulait revoir ligne à ligne) : la ventilation se rouvre article par article
+  const arts = (j.articles || []).filter(a => a.categorie);
+  const parArticles = dejaFaite.length && arts.length && arts.length === (j.articles || []).length && Math.abs(arts.reduce((s, a) => s + a.montant, 0) - p.total) < 0.011;
+  const lignes = parArticles
+    ? arts.map(a => ({libelle: a.libelle, montant: a.montant, code: "", categorie: a.categorie, sousCategorie: sousCategorieDuLivre(a.categorie, a.sousCategorie), quantite: a.quantite, poids: a.poids,
+        source: "ajout", ajoutee: true, choisie: true, propose: a.categorie + "|" + a.sousCategorie}))
+    : dejaFaite.length
     ? dejaFaite.map(x => ({libelle: x.natureExacte || "", montant: Math.round(Math.abs(x.montant) * 100) / 100, code: "", categorie: x.categorie, sousCategorie: x.sousCategorie || "",
         source: "ajout", ajoutee: true, choisie: true, dePart: true, propose: x.categorie + "|" + (x.sousCategorie || "")}))
     : p.lignes.map(l => Object.assign({}, l, {propose: l.categorie + "|" + l.sousCategorie}));
   const corps = h("div");
   const recapTexte = p.recap.length ? "Récapitulatif de TVA lu : " + p.recap.map(x => nombre(x.taux, x.taux % 1 ? 1 : 0) + " % " + euros(x.ttc) + (x.deduit ? " (déduit du total)" : "")).join(" · ") : "Pas de récapitulatif de TVA lisible.";
-  corps.append(h("p", null, "Ticket de " + euros(p.total) + " : " + (dejaFaite.length ? "ventilation enregistrée, " + lignes.length + " part(s) ; modifiez les montants ou les catégories au besoin, ou relisez la photo pour repartir du ticket." : "") + (dejaFaite.length ? "" : lignes.length ? lignes.length + " ligne(s) lue(s). Corrigez la catégorie des lignes au besoin ; les lignes d'une même catégorie forment une part." : "la lecture n'a rien donné d'utilisable. Saisissez les articles d'après la photo avec « Ajouter une ligne » ; le reste ira dans la catégorie choisie.")),
+  corps.append(h("p", null, "Ticket de " + euros(p.total) + " : " + (parArticles ? "ventilation enregistrée, " + lignes.length + " article(s) ; vérifiez ou modifiez les montants et les catégories, puis « Ventiler » pour confirmer." : dejaFaite.length ? "ventilation enregistrée, " + lignes.length + " part(s) ; modifiez les montants ou les catégories au besoin, ou relisez la photo pour repartir du ticket." : "") + (dejaFaite.length ? "" : lignes.length ? lignes.length + " ligne(s) lue(s). Corrigez la catégorie des lignes au besoin ; les lignes d'une même catégorie forment une part." : "la lecture n'a rien donné d'utilisable. Saisissez les articles d'après la photo avec « Ajouter une ligne » ; le reste ira dans la catégorie choisie.")),
     h("p", {class: "note"}, recapTexte + (p.avertissement ? " " + p.avertissement : "")));
   const table = h("table", {class: "serre"});
   table.appendChild(h("tr", null, h("th", null, "Ligne lue"), h("th", {class: "num"}, "Montant"), h("th", null, "TVA"), h("th", null, "Catégorie")));
