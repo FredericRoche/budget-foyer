@@ -12,7 +12,7 @@ const LARGEUR_PIECE_MORCEAUX = 900;
    le score des tickets entiers ne s'y applique pas). Rend {texte, image} : image = le morceau cadré sur le papier,
    en niveaux de gris, à la largeur de la pièce. */
 async function lireMorceau(blob, progression){
-  const {lecture, secours} = await preparerImage(blob, null, {pleineHauteur: true});
+  const {lecture, secours} = await preparerImage(blob, null, {entiere: true});
   const moteur = await chargerOcr(progression);
   const passes = [[() => lecture, "3"], [secours[0], "3"], [secours[1], "6"]];
   let meilleur = null; const totaux = [];
@@ -31,7 +31,11 @@ async function lireMorceau(blob, progression){
 /* Image gardée d'un morceau : le ticket seul (cadré), en gris, à la largeur de la pièce. */
 async function imageMorceau(blob){
   const img = await imageRedressee(blob);
-  const z = cadrageMorceau(img, true);
+  // Image gardée, pour l'œil : la zone de papier élargie d'un sixième de la photo de chaque côté (jamais de montant
+  // coupé, ticket assez grand pour se lire), sur toute la hauteur ; la lecture, elle, porte sur la photo entière
+  const p = cadrerPapier(img), marge = img.width / 6;
+  const x0 = p ? Math.max(0, p.x - marge) : 0, x1 = p ? Math.min(img.width, p.x + p.l + marge) : img.width;
+  const z = {x: x0, y: 0, l: x1 - x0, h: img.height};
   const k = LARGEUR_PIECE_MORCEAUX / z.l;
   const c = document.createElement("canvas"); c.width = LARGEUR_PIECE_MORCEAUX; c.height = Math.max(1, Math.round(z.h * k));
   const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);

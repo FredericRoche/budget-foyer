@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VT45n1q3E5g5/CeUQAiOQa3bWhjZwewi7XJArDn/c3U=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9Sx0hYPv4SF2SkinaPumKCViMnGo4WngMsp52z2kdCY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1757";
+const VERSION_APP = "2026-12-21.1806";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4891,12 +4891,15 @@ function dimensionsJpeg(octets){
   }
   return null;
 }
-/* Cadrage sur le papier. Pleine hauteur (morceau d'un ticket long, 21/12/2026) : rogné sur les côtés seulement ; à la
+/* Cadrage sur le papier, sauf pour un morceau d'un ticket long (21/12/2026). Premier constat : à la
    pliure d'un ticket, l'ombre partage le papier en deux zones claires et le cadrage ne gardait que la plus grande,
    perdant les articles du bas de la photo (essai réel : second foie gras, amandines, pommes, oranges, clémentines). */
-function cadrageMorceau(img, pleineHauteur){
-  const z = cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
-  return pleineHauteur ? {x: z.x, y: 0, l: z.l, h: img.height} : z;
+function cadrageMorceau(img, entiere){
+  // Morceau : la photo entière (second essai réel du 21/12/2026 : rognée sur les côtés seulement, elle perdait encore
+  // la colonne des montants, la zone claire retenue ne couvrant pas toute la largeur d'un ticket plié ou incliné ;
+  // articles sans montant ignorés, total illisible, jonction manquée). Un fond uni et sombre ne gêne pas la lecture.
+  if (entiere) return {x: 0, y: 0, l: img.width, h: img.height};
+  return cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
 }
 async function preparerImage(blob, cote, opts){
   const img = await imageRedressee(blob);
@@ -4907,7 +4910,7 @@ async function preparerImage(blob, cote, opts){
   for (let i = 0; i < q.length; i += 4){ const g = 0.299 * q[i] + 0.587 * q[i + 1] + 0.114 * q[i + 2]; q[i] = q[i + 1] = q[i + 2] = g; }
   px.putImageData(dp, 0, 0);
   const couleur = await new Promise(r => photo.toBlob(r, "image/jpeg", 0.6));
-  const z = cadrageMorceau(img, opts?.pleineHauteur);
+  const z = cadrageMorceau(img, opts?.entiere);
   const kz = Math.min(3, Math.max(1, 1200 / z.l), 2000 / Math.max(z.l, z.h));
   const c = document.createElement("canvas"); c.width = Math.round(z.l * kz); c.height = Math.round(z.h * kz);
   const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high"; ctx.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);
@@ -6038,7 +6041,7 @@ const LARGEUR_PIECE_MORCEAUX = 900;
    le score des tickets entiers ne s'y applique pas). Rend {texte, image} : image = le morceau cadré sur le papier,
    en niveaux de gris, à la largeur de la pièce. */
 async function lireMorceau(blob, progression){
-  const {lecture, secours} = await preparerImage(blob, null, {pleineHauteur: true});
+  const {lecture, secours} = await preparerImage(blob, null, {entiere: true});
   const moteur = await chargerOcr(progression);
   const passes = [[() => lecture, "3"], [secours[0], "3"], [secours[1], "6"]];
   let meilleur = null; const totaux = [];
@@ -6057,7 +6060,11 @@ async function lireMorceau(blob, progression){
 /* Image gardée d'un morceau : le ticket seul (cadré), en gris, à la largeur de la pièce. */
 async function imageMorceau(blob){
   const img = await imageRedressee(blob);
-  const z = cadrageMorceau(img, true);
+  // Image gardée, pour l'œil : la zone de papier élargie d'un sixième de la photo de chaque côté (jamais de montant
+  // coupé, ticket assez grand pour se lire), sur toute la hauteur ; la lecture, elle, porte sur la photo entière
+  const p = cadrerPapier(img), marge = img.width / 6;
+  const x0 = p ? Math.max(0, p.x - marge) : 0, x1 = p ? Math.min(img.width, p.x + p.l + marge) : img.width;
+  const z = {x: x0, y: 0, l: x1 - x0, h: img.height};
   const k = LARGEUR_PIECE_MORCEAUX / z.l;
   const c = document.createElement("canvas"); c.width = LARGEUR_PIECE_MORCEAUX; c.height = Math.max(1, Math.round(z.h * k));
   const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);

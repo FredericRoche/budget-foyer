@@ -94,12 +94,15 @@ function dimensionsJpeg(octets){
   }
   return null;
 }
-/* Cadrage sur le papier. Pleine hauteur (morceau d'un ticket long, 21/12/2026) : rogné sur les côtés seulement ; à la
+/* Cadrage sur le papier, sauf pour un morceau d'un ticket long (21/12/2026). Premier constat : à la
    pliure d'un ticket, l'ombre partage le papier en deux zones claires et le cadrage ne gardait que la plus grande,
    perdant les articles du bas de la photo (essai réel : second foie gras, amandines, pommes, oranges, clémentines). */
-function cadrageMorceau(img, pleineHauteur){
-  const z = cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
-  return pleineHauteur ? {x: z.x, y: 0, l: z.l, h: img.height} : z;
+function cadrageMorceau(img, entiere){
+  // Morceau : la photo entière (second essai réel du 21/12/2026 : rognée sur les côtés seulement, elle perdait encore
+  // la colonne des montants, la zone claire retenue ne couvrant pas toute la largeur d'un ticket plié ou incliné ;
+  // articles sans montant ignorés, total illisible, jonction manquée). Un fond uni et sombre ne gêne pas la lecture.
+  if (entiere) return {x: 0, y: 0, l: img.width, h: img.height};
+  return cadrerPapier(img) || {x: 0, y: 0, l: img.width, h: img.height};
 }
 async function preparerImage(blob, cote, opts){
   const img = await imageRedressee(blob);
@@ -110,7 +113,7 @@ async function preparerImage(blob, cote, opts){
   for (let i = 0; i < q.length; i += 4){ const g = 0.299 * q[i] + 0.587 * q[i + 1] + 0.114 * q[i + 2]; q[i] = q[i + 1] = q[i + 2] = g; }
   px.putImageData(dp, 0, 0);
   const couleur = await new Promise(r => photo.toBlob(r, "image/jpeg", 0.6));
-  const z = cadrageMorceau(img, opts?.pleineHauteur);
+  const z = cadrageMorceau(img, opts?.entiere);
   const kz = Math.min(3, Math.max(1, 1200 / z.l), 2000 / Math.max(z.l, z.h));
   const c = document.createElement("canvas"); c.width = Math.round(z.l * kz); c.height = Math.round(z.h * kz);
   const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high"; ctx.drawImage(img, z.x, z.y, z.l, z.h, 0, 0, c.width, c.height);
