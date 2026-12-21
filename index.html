@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-NxTqijAZhrOJz05QAAYdWzW44Po+WOWcCnC2twRrNZc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-2/ELMXhQkokgpatm/wzQrnrO64zHOyzePoRQKBLxkxE=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1651";
+const VERSION_APP = "2026-12-21.1701";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -8729,8 +8729,20 @@ function piecesVoisines(j){
 }
 /* Corrections en cours d'une fiche, pas encore enregistrées : gardées d'un écran à l'autre (constat du 04/12/2026 :
    la date corrigée disparaissait quand on allait vérifier un fournisseur, et la pièce était validée avec la date mal
-   lue). En mémoire seulement, jamais écrites : effacées à l'enregistrement ou par « Fermer ✕ ». */
-const BROUILLONS_JUSTIF = new Map();
+   lue). Jamais écrites dans le livre : effacées à l'enregistrement ou par « Fermer ✕ ».
+   Gardées aussi dans la mémoire de session du navigateur (demande de l'auteur, 21/12/2026) : le rechargement qui
+   installe une nouvelle version les effaçait. Elles y sont en clair, hors du livre chiffré, jusqu'à la fermeture de
+   la fenêtre de l'application ; réserve exposée à l'auteur, qui a choisi de les garder. */
+class BrouillonsSession extends Map {
+  constructor(cle){
+    super(); this.cle = cle;
+    try { for (const [k, v] of JSON.parse(sessionStorage.getItem(cle) || "[]")) super.set(k, v); } catch (e) {}
+  }
+  ecrire(){ try { if (this.size) sessionStorage.setItem(this.cle, JSON.stringify([...this])); else sessionStorage.removeItem(this.cle); } catch (e) {} }
+  set(k, v){ super.set(k, v); if (this.cle) this.ecrire(); return this; }
+  delete(k){ const r = super.delete(k); if (r) this.ecrire(); return r; }
+}
+const BROUILLONS_JUSTIF = new BrouillonsSession("bf_brouillons_justif");
 function ecranRapprochement(j, etat, attente){
   const groupe = j.groupe ? vivants("justificatifs").filter(x => x.groupe === j.groupe) : [j];
   const idx = attente.indexOf(j);

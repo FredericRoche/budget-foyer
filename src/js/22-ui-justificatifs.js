@@ -89,8 +89,20 @@ function piecesVoisines(j){
 }
 /* Corrections en cours d'une fiche, pas encore enregistrées : gardées d'un écran à l'autre (constat du 04/12/2026 :
    la date corrigée disparaissait quand on allait vérifier un fournisseur, et la pièce était validée avec la date mal
-   lue). En mémoire seulement, jamais écrites : effacées à l'enregistrement ou par « Fermer ✕ ». */
-const BROUILLONS_JUSTIF = new Map();
+   lue). Jamais écrites dans le livre : effacées à l'enregistrement ou par « Fermer ✕ ».
+   Gardées aussi dans la mémoire de session du navigateur (demande de l'auteur, 21/12/2026) : le rechargement qui
+   installe une nouvelle version les effaçait. Elles y sont en clair, hors du livre chiffré, jusqu'à la fermeture de
+   la fenêtre de l'application ; réserve exposée à l'auteur, qui a choisi de les garder. */
+class BrouillonsSession extends Map {
+  constructor(cle){
+    super(); this.cle = cle;
+    try { for (const [k, v] of JSON.parse(sessionStorage.getItem(cle) || "[]")) super.set(k, v); } catch (e) {}
+  }
+  ecrire(){ try { if (this.size) sessionStorage.setItem(this.cle, JSON.stringify([...this])); else sessionStorage.removeItem(this.cle); } catch (e) {} }
+  set(k, v){ super.set(k, v); if (this.cle) this.ecrire(); return this; }
+  delete(k){ const r = super.delete(k); if (r) this.ecrire(); return r; }
+}
+const BROUILLONS_JUSTIF = new BrouillonsSession("bf_brouillons_justif");
 function ecranRapprochement(j, etat, attente){
   const groupe = j.groupe ? vivants("justificatifs").filter(x => x.groupe === j.groupe) : [j];
   const idx = attente.indexOf(j);
