@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-o8PIfUI5y2kCX8I1JMAlwZa9gTsuRjZWhXb16eJzZR8=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-qLVlN6NOrZKnfPkhtGjLMZTmUdDJX7yragWOgSqp+S0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1708";
+const VERSION_APP = "2026-12-21.1717";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5321,7 +5321,9 @@ function sousCategorieDuLivre(cat, sous){
 function categorieArticle(libelle){
   const cle = cleArticle(libelle); if (!cle) return null;
   const appris = (LIVRE?.parametres?.lexiqueTickets || {})[cle];
-  if (appris){ const [categorie, sousCategorie] = appris.split("|"); return {categorie, sousCategorie: sousCategorieDuLivre(categorie, sousCategorie), source: "appris"}; }
+  // Avance pour un proche : elle dit pour qui l'article est acheté, pas ce qu'il est ; jamais proposée d'office
+  // (un apprentissage antérieur à ce correctif du 21/12/2026 est ignoré)
+  if (appris && !appris.startsWith(CATEGORIE_AVANCES + "|")){ const [categorie, sousCategorie] = appris.split("|"); return {categorie, sousCategorie: sousCategorieDuLivre(categorie, sousCategorie), source: "appris"}; }
   const t = " " + norm(libelle).toUpperCase().replace(/[^A-Z0-9Œ ]+/g, " ") + " ";
   for (const [re, categorie, sousCategorie] of LEXIQUE_TICKETS){
     if (!re.test(t)) continue;
@@ -5544,7 +5546,7 @@ function apprendreLexique(lignes){
   const lex = Object.assign({}, LIVRE.parametres.lexiqueTickets || {}); let n = 0;
   for (const l of lignes){
     if (!l.corrigee || l.ajoutee) continue;
-    const cle = cleArticle(l.libelle); if (!cle || l.source === "tva" || l.source === "arrondi") continue;
+    const cle = cleArticle(l.libelle); if (!cle || l.source === "tva" || l.source === "arrondi" || l.categorie === CATEGORIE_AVANCES) continue;
     lex[cle] = l.categorie + "|" + l.sousCategorie; n++;
   }
   if (n) modifierParametres({lexiqueTickets: lex});
@@ -13430,6 +13432,13 @@ async function autotest(){
           ventilationPrevue: [{montant: -10, categorie: "Alimentation", sousCategorie: "Courses"}, {montant: -2, categorie: CATEGORIE_AVANCES, sousCategorie: qui}]});
         const a = avancesARembourser().find(x => x.personne === qui) || {};
         const charges = -somme(partsPeriode("2039-07-01", "2039-07-31", p => !horsResultat(p) && p.nature !== "Revenu"), p => p.montant);
+        const lexAvant = LIVRE.parametres.lexiqueTickets;
+        apprendreLexique([{libelle: "TABLETTE ESSAI AVANCE", categorie: CATEGORIE_AVANCES, sousCategorie: qui, corrigee: true}]);
+        const apprisAv = (LIVRE.parametres.lexiqueTickets || {})[cleArticle("TABLETTE ESSAI AVANCE")] || null;
+        modifierParametres({lexiqueTickets: Object.assign({}, lexAvant || {}, {[cleArticle("TABLETTE ESSAI AVANCE 2")]: CATEGORIE_AVANCES + "|" + qui})});
+        const proposeAv = categorieArticle("TABLETTE ESSAI AVANCE 2")?.categorie || null;
+        modifierParametres({lexiqueTickets: lexAvant || {}});
+        v("avances remboursables : jamais apprises ni proposées pour un article", [apprisAv, proposeAv === CATEGORIE_AVANCES], [null, false]);
         v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);
         supprimer("operations", o1.id); supprimer("operations", o2.id); supprimer("justificatifs", j1.id);
       }

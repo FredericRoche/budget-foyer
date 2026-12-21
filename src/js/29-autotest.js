@@ -1589,6 +1589,13 @@ async function autotest(){
           ventilationPrevue: [{montant: -10, categorie: "Alimentation", sousCategorie: "Courses"}, {montant: -2, categorie: CATEGORIE_AVANCES, sousCategorie: qui}]});
         const a = avancesARembourser().find(x => x.personne === qui) || {};
         const charges = -somme(partsPeriode("2039-07-01", "2039-07-31", p => !horsResultat(p) && p.nature !== "Revenu"), p => p.montant);
+        const lexAvant = LIVRE.parametres.lexiqueTickets;
+        apprendreLexique([{libelle: "TABLETTE ESSAI AVANCE", categorie: CATEGORIE_AVANCES, sousCategorie: qui, corrigee: true}]);
+        const apprisAv = (LIVRE.parametres.lexiqueTickets || {})[cleArticle("TABLETTE ESSAI AVANCE")] || null;
+        modifierParametres({lexiqueTickets: Object.assign({}, lexAvant || {}, {[cleArticle("TABLETTE ESSAI AVANCE 2")]: CATEGORIE_AVANCES + "|" + qui})});
+        const proposeAv = categorieArticle("TABLETTE ESSAI AVANCE 2")?.categorie || null;
+        modifierParametres({lexiqueTickets: lexAvant || {}});
+        v("avances remboursables : jamais apprises ni proposées pour un article", [apprisAv, proposeAv === CATEGORIE_AVANCES], [null, false]);
         v("avances remboursables : nature imposée, dû, hors réalisé", [natureImposee(CATEGORIE_AVANCES, qui), a.achats, a.rembourse, a.du, charges], ["Hors budget", 32, 25, 7, 70]);
         supprimer("operations", o1.id); supprimer("operations", o2.id); supprimer("justificatifs", j1.id);
       }

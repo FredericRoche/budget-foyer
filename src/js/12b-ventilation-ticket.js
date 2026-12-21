@@ -61,7 +61,9 @@ function sousCategorieDuLivre(cat, sous){
 function categorieArticle(libelle){
   const cle = cleArticle(libelle); if (!cle) return null;
   const appris = (LIVRE?.parametres?.lexiqueTickets || {})[cle];
-  if (appris){ const [categorie, sousCategorie] = appris.split("|"); return {categorie, sousCategorie: sousCategorieDuLivre(categorie, sousCategorie), source: "appris"}; }
+  // Avance pour un proche : elle dit pour qui l'article est acheté, pas ce qu'il est ; jamais proposée d'office
+  // (un apprentissage antérieur à ce correctif du 21/12/2026 est ignoré)
+  if (appris && !appris.startsWith(CATEGORIE_AVANCES + "|")){ const [categorie, sousCategorie] = appris.split("|"); return {categorie, sousCategorie: sousCategorieDuLivre(categorie, sousCategorie), source: "appris"}; }
   const t = " " + norm(libelle).toUpperCase().replace(/[^A-Z0-9Œ ]+/g, " ") + " ";
   for (const [re, categorie, sousCategorie] of LEXIQUE_TICKETS){
     if (!re.test(t)) continue;
@@ -284,7 +286,7 @@ function apprendreLexique(lignes){
   const lex = Object.assign({}, LIVRE.parametres.lexiqueTickets || {}); let n = 0;
   for (const l of lignes){
     if (!l.corrigee || l.ajoutee) continue;
-    const cle = cleArticle(l.libelle); if (!cle || l.source === "tva" || l.source === "arrondi") continue;
+    const cle = cleArticle(l.libelle); if (!cle || l.source === "tva" || l.source === "arrondi" || l.categorie === CATEGORIE_AVANCES) continue;
     lex[cle] = l.categorie + "|" + l.sousCategorie; n++;
   }
   if (n) modifierParametres({lexiqueTickets: lex});
