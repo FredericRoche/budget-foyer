@@ -419,15 +419,17 @@ async function ventilerDepuisTicket(op, opts){
       fermerDialogueCourant && fermerDialogueCourant(false);
       setTimeout(() => ventilerDepuisTicket(op, opts), 50);
     } catch (e){ message("Relecture impossible : " + e.message, true); relire.disabled = false; relire.textContent = "Relire la photo sur ce PC"; }
-  }}, lignes.length ? "Relire la photo sur ce PC" : "Relire la photo sur ce PC (le téléphone n'a pas lu les articles)") : null;
+  }}, lignes.length ? "Relire la photo sur ce PC" : !(j.texteOCR || "").trim() ? "Lire le ticket sur ce PC (rien n'a encore été lu)" : "Relire la photo sur ce PC (le téléphone n'a pas lu les articles)") : null;
   const droite = h("div", {style: {flex: "1 1 30rem", minWidth: 0}});
   droite.append(...corps.childNodes, table, h("p", {class: "outils"}, ajouter, relire), ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Une ligne manquée se lit sur la photo et s'ajoute à la main. Rien n'est enregistré avant « Ventiler »."));
   // Photo du ticket à côté des lignes (demande du 29/11/2026 : plus sûr que de deviner une écriture mal lue) ;
   // un clic l'agrandit ou la ramène à la largeur de la colonne
   const piece = !j.sansPiece ? await lirePiece(j.id).catch(() => null) : null;
   let url = "";
-  if (piece && /^image\//.test(piece.mime)){
-    url = URL.createObjectURL(new Blob([piece.octets], {type: piece.mime}));
+  // PDF scanné : ses pages rendues en image s'affichent comme une photo (lien vers le PDF gardé au-dessus des lignes)
+  const imagePiece = piece && piece.mime === "application/pdf" && pdfSansTexte(j.texteOCR) ? await imagePdf(piece.octets, 2000).then(o => ({mime: "image/jpeg", octets: o})).catch(() => null) : piece;
+  if (imagePiece && /^image\//.test(imagePiece.mime)){
+    url = URL.createObjectURL(new Blob([imagePiece.octets], {type: imagePiece.mime}));
     const img = h("img", {src: url, alt: "Ticket", title: "Cliquer pour agrandir", style: {width: "100%", cursor: "zoom-in", display: "block"}});
     img.addEventListener("click", () => { const g = img.style.width === "100%"; img.style.width = g ? "220%" : "100%"; img.style.cursor = g ? "zoom-out" : "zoom-in"; });
     corps.append(h("div", {style: {flex: "0 1 24rem", maxHeight: "75vh", overflow: "auto", background: "#fff", border: "1px solid var(--filet-clair)"}}, img));
@@ -435,6 +437,7 @@ async function ventilerDepuisTicket(op, opts){
     url = URL.createObjectURL(new Blob([piece.octets], {type: piece.mime}));
     droite.prepend(h("p", null, h("a", {href: url, target: "_blank", rel: "noopener"}, "Ouvrir le ticket (PDF)")));
   }
+  if (imagePiece !== piece) droite.prepend(h("p", null, h("a", {href: URL.createObjectURL(new Blob([piece.octets], {type: piece.mime})), target: "_blank", rel: "noopener"}, "Ouvrir le PDF")));
   corps.append(droite);
   Object.assign(corps.style, {display: "flex", gap: "1rem", alignItems: "flex-start", flexWrap: "wrap"});
   // Fenêtre élargie le temps de ce dialogue (photo + lignes)
@@ -471,13 +474,25 @@ async function ventilerDepuisTicket(op, opts){
    plus d'articles sans dépasser le total. Rend {texte, n, angle} ou null. */
 async function relireTicketPourVentiler(j, total){
   const piece = await lirePiece(j.id);
-  if (!piece || !/^image\//.test(piece.mime)) return null;
-  const img = await createImageBitmap(new Blob([piece.octets], {type: piece.mime}));
+  if (!piece) return null;
+  // PDF scanné, déposé avant le 21/12/2026 ou sans couche de texte : ses pages sont rendues en image, puis lues
+  const image = piece.mime === "application/pdf" ? {mime: "image/jpeg", octets: await imagePdf(piece.octets)} : piece;
+  if (!/^image\//.test(image.mime)) return null;
+  const img = await createImageBitmap(new Blob([image.octets], {type: image.mime}));
   const moteur = await chargerOcr();
   let meilleur = null;
   try {
+    // Scan d'un ticket trop long, posé en deux morceaux côte à côte (21/12/2026) : le mode « une colonne » (4) n'en lit
+    // qu'un morceau (12 articles sur 23 à l'essai) ; la lecture de l'import (image nettoyée, mise en page automatique)
+    // en lit 22. Les deux sont essayées ; le scan est droit, pas de rotation.
+    const pdf = piece.mime === "application/pdf";
+    if (pdf){
+      const texte = (await lireTicket(new Blob([image.octets], {type: image.mime}))).texte || "";
+      const art = lignesArticles(texte, total), s = somme(art, a => a.montant);
+      if (art.length && s <= total + 0.05) meilleur = {texte, n: art.length, angle: 0};
+    }
     await moteur.setParameters({tessedit_pageseg_mode: "4"});
-    for (const angle of [0, 90, 270]){
+    for (const angle of pdf ? [0] : [0, 90, 270]){
       const k = Math.min(2.5, 2400 / Math.max(img.width, img.height));
       const w = Math.round(img.width * k), hh = Math.round(img.height * k);
       const c = document.createElement("canvas");

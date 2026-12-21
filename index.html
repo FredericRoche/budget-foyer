@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-LtfycGcw9G+XEJe6Rbi9UAwCfSmkVr77FDFY9pYuAbI=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-NxTqijAZhrOJz05QAAYdWzW44Po+WOWcCnC2twRrNZc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-19.1908";
+const VERSION_APP = "2026-12-21.1651";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -2102,6 +2102,30 @@ async function textePdf(octets, motDePasse){
   await doc.destroy();
   return pages.join("\n\f\n").replace(/[   ]/g, " ").replace(/[ \t]+/g, " ");
 }
+/* PDF sans couche de texte (ticket trop long, passé au scanner, constat du 21/12/2026) : textePdf n'en tirait rien,
+   la pièce devenait une « facture » vide et la ventilation n'avait ni lignes ni image. Les pages (quatre au plus) sont
+   rendues l'une sous l'autre en une image JPEG, que l'on lit ensuite comme une photo de ticket. */
+async function imagePdf(octets, cote){
+  const pdfjs = await chargerPdfjs();
+  const doc = await pdfjs.getDocument({data: octets.slice(), isEvalSupported: false, disableFontFace: true}).promise;
+  try {
+    const toiles = [];
+    for (let p = 1; p <= Math.min(doc.numPages, 4); p++){
+      const page = await doc.getPage(p), v1 = page.getViewport({scale: 1});
+      const v = page.getViewport({scale: (cote || 2400) / Math.max(v1.width, v1.height)});
+      const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+      await page.render({canvasContext: x, viewport: v}).promise;
+      toiles.push(c);
+    }
+    const t = document.createElement("canvas"); t.width = Math.max(...toiles.map(c => c.width)); t.height = toiles.reduce((s, c) => s + c.height, 0);
+    const x = t.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, t.width, t.height);
+    let y = 0; for (const c of toiles){ x.drawImage(c, 0, y); y += c.height; }
+    const b = await new Promise(r => t.toBlob(r, "image/jpeg", 0.85));
+    return new Uint8Array(await b.arrayBuffer());
+  } finally { await doc.destroy(); }
+}
+const pdfSansTexte = texte => (texte || "").replace(/\s+/g, "").length < 15;
 class PdfProtege extends Error { constructor(){ super("PDF protégé par un mot de passe"); this.protege = true; } }
 
 /* ---------- Point d'entrée ---------- */
@@ -2117,6 +2141,7 @@ async function lireFichier(fichier, motDePasse){
     let texte;
     try { texte = await textePdf(octets, motDePasse); }
     catch (e){ if (e && (e.name === "PasswordException" || /password/i.test(e.message))) throw new PdfProtege(); throw e; }
+    if (pdfSansTexte(texte)) return {genre: "image", nom, octets: await imagePdf(octets), mime: "image/jpeg", scanPdf: true};
     return reconnaitrePdf(nom, texte, octets);
   }
   if (/^(jpe?g|png|heic|webp)$/.test(ext)) return {genre: "image", nom, octets, mime: fichier.type || "image/jpeg"};
@@ -5648,15 +5673,17 @@ async function ventilerDepuisTicket(op, opts){
       fermerDialogueCourant && fermerDialogueCourant(false);
       setTimeout(() => ventilerDepuisTicket(op, opts), 50);
     } catch (e){ message("Relecture impossible : " + e.message, true); relire.disabled = false; relire.textContent = "Relire la photo sur ce PC"; }
-  }}, lignes.length ? "Relire la photo sur ce PC" : "Relire la photo sur ce PC (le téléphone n'a pas lu les articles)") : null;
+  }}, lignes.length ? "Relire la photo sur ce PC" : !(j.texteOCR || "").trim() ? "Lire le ticket sur ce PC (rien n'a encore été lu)" : "Relire la photo sur ce PC (le téléphone n'a pas lu les articles)") : null;
   const droite = h("div", {style: {flex: "1 1 30rem", minWidth: 0}});
   droite.append(...corps.childNodes, table, h("p", {class: "outils"}, ajouter, relire), ecart, h("p", {class: "note"}, "Les lignes dont vous changez la catégorie sont retenues pour les prochains tickets (· = déjà appris). Une ligne manquée se lit sur la photo et s'ajoute à la main. Rien n'est enregistré avant « Ventiler »."));
   // Photo du ticket à côté des lignes (demande du 29/11/2026 : plus sûr que de deviner une écriture mal lue) ;
   // un clic l'agrandit ou la ramène à la largeur de la colonne
   const piece = !j.sansPiece ? await lirePiece(j.id).catch(() => null) : null;
   let url = "";
-  if (piece && /^image\//.test(piece.mime)){
-    url = URL.createObjectURL(new Blob([piece.octets], {type: piece.mime}));
+  // PDF scanné : ses pages rendues en image s'affichent comme une photo (lien vers le PDF gardé au-dessus des lignes)
+  const imagePiece = piece && piece.mime === "application/pdf" && pdfSansTexte(j.texteOCR) ? await imagePdf(piece.octets, 2000).then(o => ({mime: "image/jpeg", octets: o})).catch(() => null) : piece;
+  if (imagePiece && /^image\//.test(imagePiece.mime)){
+    url = URL.createObjectURL(new Blob([imagePiece.octets], {type: imagePiece.mime}));
     const img = h("img", {src: url, alt: "Ticket", title: "Cliquer pour agrandir", style: {width: "100%", cursor: "zoom-in", display: "block"}});
     img.addEventListener("click", () => { const g = img.style.width === "100%"; img.style.width = g ? "220%" : "100%"; img.style.cursor = g ? "zoom-out" : "zoom-in"; });
     corps.append(h("div", {style: {flex: "0 1 24rem", maxHeight: "75vh", overflow: "auto", background: "#fff", border: "1px solid var(--filet-clair)"}}, img));
@@ -5664,6 +5691,7 @@ async function ventilerDepuisTicket(op, opts){
     url = URL.createObjectURL(new Blob([piece.octets], {type: piece.mime}));
     droite.prepend(h("p", null, h("a", {href: url, target: "_blank", rel: "noopener"}, "Ouvrir le ticket (PDF)")));
   }
+  if (imagePiece !== piece) droite.prepend(h("p", null, h("a", {href: URL.createObjectURL(new Blob([piece.octets], {type: piece.mime})), target: "_blank", rel: "noopener"}, "Ouvrir le PDF")));
   corps.append(droite);
   Object.assign(corps.style, {display: "flex", gap: "1rem", alignItems: "flex-start", flexWrap: "wrap"});
   // Fenêtre élargie le temps de ce dialogue (photo + lignes)
@@ -5700,13 +5728,25 @@ async function ventilerDepuisTicket(op, opts){
    plus d'articles sans dépasser le total. Rend {texte, n, angle} ou null. */
 async function relireTicketPourVentiler(j, total){
   const piece = await lirePiece(j.id);
-  if (!piece || !/^image\//.test(piece.mime)) return null;
-  const img = await createImageBitmap(new Blob([piece.octets], {type: piece.mime}));
+  if (!piece) return null;
+  // PDF scanné, déposé avant le 21/12/2026 ou sans couche de texte : ses pages sont rendues en image, puis lues
+  const image = piece.mime === "application/pdf" ? {mime: "image/jpeg", octets: await imagePdf(piece.octets)} : piece;
+  if (!/^image\//.test(image.mime)) return null;
+  const img = await createImageBitmap(new Blob([image.octets], {type: image.mime}));
   const moteur = await chargerOcr();
   let meilleur = null;
   try {
+    // Scan d'un ticket trop long, posé en deux morceaux côte à côte (21/12/2026) : le mode « une colonne » (4) n'en lit
+    // qu'un morceau (12 articles sur 23 à l'essai) ; la lecture de l'import (image nettoyée, mise en page automatique)
+    // en lit 22. Les deux sont essayées ; le scan est droit, pas de rotation.
+    const pdf = piece.mime === "application/pdf";
+    if (pdf){
+      const texte = (await lireTicket(new Blob([image.octets], {type: image.mime}))).texte || "";
+      const art = lignesArticles(texte, total), s = somme(art, a => a.montant);
+      if (art.length && s <= total + 0.05) meilleur = {texte, n: art.length, angle: 0};
+    }
     await moteur.setParameters({tessedit_pageseg_mode: "4"});
-    for (const angle of [0, 90, 270]){
+    for (const angle of pdf ? [0] : [0, 90, 270]){
       const k = Math.min(2.5, 2400 / Math.max(img.width, img.height));
       const w = Math.round(img.width * k), hh = Math.round(img.height * k);
       const c = document.createElement("canvas");
@@ -7825,7 +7865,7 @@ declarerEcran("import", {titre: "Importer", rendre(c, etat){
     gauche.appendChild(tableau([{titre: "Fichier"}, {titre: "Reconnu comme"}, {titre: "Période ou date"}, {titre: "Nouvelles", num: true}, {titre: "Contrôle"}, {titre: ""}, avecDepot ? {titre: "Rangement"} : null].filter(Boolean), FICHIERS_EN_COURS, {classe: "serre", ligne: f => {
       const lu = f.lu; const p = f.prep;
       let genre = {compte: "Compte " + (lu.banque || ""), carte: lu.banque === "Amex" ? "Amex" : "Carte " + (lu.carte || ""), facture_cb: "Facture des cartes LCL", valorisation: "Valorisation · " + (lu.produit || ""),
-        corrections: "Lot de corrections · " + (lu.actions || []).length + " action(s)" + (lu.titre ? " · " + lu.titre : ""), releve_lcl: "Relevé LCL (PDF, fait foi)", releve_amex: "Relevé Amex (PDF, fait foi)", cartes_lcl: "Cartes LCL (relevé PDF) · " + (lu.titre || "").replace(/^Détail des cartes /, ""), reprise_v7: "Classeur d'inventaire (reprise)", regles: "Règles de classement", plan: "Plan (budget et échéances)", justificatif_pdf: "Justificatif (PDF)", image: "Justificatif (photo)",
+        corrections: "Lot de corrections · " + (lu.actions || []).length + " action(s)" + (lu.titre ? " · " + lu.titre : ""), releve_lcl: "Relevé LCL (PDF, fait foi)", releve_amex: "Relevé Amex (PDF, fait foi)", cartes_lcl: "Cartes LCL (relevé PDF) · " + (lu.titre || "").replace(/^Détail des cartes /, ""), reprise_v7: "Classeur d'inventaire (reprise)", regles: "Règles de classement", plan: "Plan (budget et échéances)", justificatif_pdf: "Justificatif (PDF)", image: lu.scanPdf ? "Justificatif (PDF scanné, lu comme une photo)" : "Justificatif (photo)",
         document: lu.sousGenre === "avis_impot" ? "Avis d'impôt" + (lu.titre ? " · " + lu.titre : "") : lu.sousGenre === "achat_sncf" ? "Justificatif SNCF Connect · " + lu.titre : "Avis d'opéré", inconnu: "Non reconnu"}[lu.genre] || lu.genre;
       const periode = lu.periode ? dateCourte(lu.periode.debut) + " – " + dateFr(lu.periode.fin) : lu.date ? dateFr(lu.date) : lu.arrete ? "arrêté " + dateFr(lu.arrete) : "";
       const nouvelles = p?.nb != null ? p.nb : p?.nouvelles ? p.nouvelles.length + (p.cartesSansTitulaire?.length || 0) : p?.operations ? p.operations.length : "";
@@ -8081,7 +8121,9 @@ async function enregistrerFichier(f, enLot){
    été vu par personne : il attend une validation (moyen de paiement, doublon possible), comme une saisie du téléphone. */
 async function importerJustificatifPc(lu, depuisDepot){
   let t;
-  if (lu.genre === "image"){ message("Lecture du ticket « " + lu.nom + " »…"); t = await lireTicket(new Blob([lu.octets], {type: lu.mime})); }
+  if (lu.genre === "image"){ message("Lecture du ticket « " + lu.nom + " »…"); t = await lireTicket(new Blob([lu.octets], {type: lu.mime}));
+    // PDF scanné : l'image rendue est gardée telle quelle (la photo réduite de lireTicket serait illisible à côté des lignes)
+    if (lu.scanPdf) t.photo = {mime: "image/jpeg", octets: lu.octets}; }
   else { t = Object.assign(extraireTicket(lu.texte), {photo: {mime: "application/pdf", octets: lu.octets}}); if (!/facturette|notefrais|engagement/.test(t.type)) t.type = "facture"; }
   // Note de frais détaillée : montant, date de déclaration, numéro et créancier lus sur la note ; classement repris de la note précédente
   const ndf = lu.noteFrais;
@@ -8884,9 +8926,12 @@ function ecranRapprochement(j, etat, attente){
     // au rapprochement ; une fois rapprochée, la pièce se ventile depuis l'opération (écran Opérations, « Ventiler… »)
     // Pièce à valider (constat du 03/12/2026) : l'enregistrement préalable la sortait de la file « à valider », et l'écran
     // passait à la saisie suivante après la ventilation ; elle reste à valider et à l'écran, jusqu'à « Valider la saisie »
-    j.statut === "a_rapprocher" && j.montant > 0 && !estNoteFrais(j) && j.type !== "devis" && (j.texteOCR || !j.sansPiece) ? h("button", {class: "mini", onclick: async () => {
+    // Montant encore nul (pièce illisible, montant saisi à la main, constat du 21/12/2026) : le bouton manquait, la
+    // condition lisant le montant enregistré et non celui de la fiche ; il est vérifié après l'enregistrement
+    j.statut === "a_rapprocher" && !estNoteFrais(j) && j.type !== "devis" && (j.texteOCR || !j.sansPiece) ? h("button", {class: "mini", onclick: async () => {
       const resteAValider = groupe.filter(x => x.aValider);
       if (enregistrerSaisie() === false) return;
+      if (!(obtenir("justificatifs", j.id)?.montant > 0)){ for (const x of resteAValider) enregistrer("justificatifs", Object.assign(x, {aValider: true})); rafraichirEcran(); return message("Indiquez d'abord le montant du ticket.", true); }
       for (const x of resteAValider) enregistrer("justificatifs", Object.assign(x, {aValider: true}));
       etat.choisi = j.id;
       const x = obtenir("justificatifs", j.id);

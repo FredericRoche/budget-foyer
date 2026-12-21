@@ -41,6 +41,30 @@ async function textePdf(octets, motDePasse){
   await doc.destroy();
   return pages.join("\n\f\n").replace(/[   ]/g, " ").replace(/[ \t]+/g, " ");
 }
+/* PDF sans couche de texte (ticket trop long, passé au scanner, constat du 21/12/2026) : textePdf n'en tirait rien,
+   la pièce devenait une « facture » vide et la ventilation n'avait ni lignes ni image. Les pages (quatre au plus) sont
+   rendues l'une sous l'autre en une image JPEG, que l'on lit ensuite comme une photo de ticket. */
+async function imagePdf(octets, cote){
+  const pdfjs = await chargerPdfjs();
+  const doc = await pdfjs.getDocument({data: octets.slice(), isEvalSupported: false, disableFontFace: true}).promise;
+  try {
+    const toiles = [];
+    for (let p = 1; p <= Math.min(doc.numPages, 4); p++){
+      const page = await doc.getPage(p), v1 = page.getViewport({scale: 1});
+      const v = page.getViewport({scale: (cote || 2400) / Math.max(v1.width, v1.height)});
+      const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+      await page.render({canvasContext: x, viewport: v}).promise;
+      toiles.push(c);
+    }
+    const t = document.createElement("canvas"); t.width = Math.max(...toiles.map(c => c.width)); t.height = toiles.reduce((s, c) => s + c.height, 0);
+    const x = t.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, t.width, t.height);
+    let y = 0; for (const c of toiles){ x.drawImage(c, 0, y); y += c.height; }
+    const b = await new Promise(r => t.toBlob(r, "image/jpeg", 0.85));
+    return new Uint8Array(await b.arrayBuffer());
+  } finally { await doc.destroy(); }
+}
+const pdfSansTexte = texte => (texte || "").replace(/\s+/g, "").length < 15;
 class PdfProtege extends Error { constructor(){ super("PDF protégé par un mot de passe"); this.protege = true; } }
 
 /* ---------- Point d'entrée ---------- */
@@ -56,6 +80,7 @@ async function lireFichier(fichier, motDePasse){
     let texte;
     try { texte = await textePdf(octets, motDePasse); }
     catch (e){ if (e && (e.name === "PasswordException" || /password/i.test(e.message))) throw new PdfProtege(); throw e; }
+    if (pdfSansTexte(texte)) return {genre: "image", nom, octets: await imagePdf(octets), mime: "image/jpeg", scanPdf: true};
     return reconnaitrePdf(nom, texte, octets);
   }
   if (/^(jpe?g|png|heic|webp)$/.test(ext)) return {genre: "image", nom, octets, mime: fichier.type || "image/jpeg"};
