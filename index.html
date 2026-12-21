@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-GVLldMHWWQlMMTPW6n/yKcKBQwyZeTfuTPRxAiItLaY=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-4kzUgTf4fJUU8eD9WS+o2Z6irV8I/ehhISwmqaUWruo=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-21.1731";
+const VERSION_APP = "2026-12-21.1739";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5764,8 +5764,10 @@ async function relireTicketPourVentiler(j, total){
     // Scan d'un ticket trop long, posé en deux morceaux côte à côte (21/12/2026) : le mode « une colonne » (4) n'en lit
     // qu'un morceau (12 articles sur 23 à l'essai) ; la lecture de l'import (image nettoyée, mise en page automatique)
     // en lit 22. Les deux sont essayées ; le scan est droit, pas de rotation.
+    // Une image aussi : depuis le 21/12/2026, un PDF scanné est enregistré comme l'image rendue de ses pages, et le mode
+    // une colonne n'y lisait qu'un morceau (constat sur le ticket réel : 7 lignes gardées sur 23)
     const pdf = piece.mime === "application/pdf";
-    if (pdf){
+    {
       const texte = (await lireTicket(new Blob([image.octets], {type: image.mime}), null, {toutesPasses: true})).texte || "";
       const art = lignesArticles(texte, total), s = somme(art, a => a.montant);
       if (art.length && s <= total + 0.05) meilleur = {texte, n: art.length, angle: 0};

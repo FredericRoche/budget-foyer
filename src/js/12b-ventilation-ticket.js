@@ -487,8 +487,10 @@ async function relireTicketPourVentiler(j, total){
     // Scan d'un ticket trop long, posé en deux morceaux côte à côte (21/12/2026) : le mode « une colonne » (4) n'en lit
     // qu'un morceau (12 articles sur 23 à l'essai) ; la lecture de l'import (image nettoyée, mise en page automatique)
     // en lit 22. Les deux sont essayées ; le scan est droit, pas de rotation.
+    // Une image aussi : depuis le 21/12/2026, un PDF scanné est enregistré comme l'image rendue de ses pages, et le mode
+    // une colonne n'y lisait qu'un morceau (constat sur le ticket réel : 7 lignes gardées sur 23)
     const pdf = piece.mime === "application/pdf";
-    if (pdf){
+    {
       const texte = (await lireTicket(new Blob([image.octets], {type: image.mime}), null, {toutesPasses: true})).texte || "";
       const art = lignesArticles(texte, total), s = somme(art, a => a.montant);
       if (art.length && s <= total + 0.05) meilleur = {texte, n: art.length, angle: 0};
