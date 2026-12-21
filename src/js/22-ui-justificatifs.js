@@ -498,7 +498,9 @@ async function exporterPieces(ficheId, debut, fin, avecPhotos){
     }
     const fiche = j.commercant ? obtenir("commercants", j.commercant) : null;
     liste.push({id: j.id, date: j.date, origine: j.origine || "", type: j.type, texte: j.texteOCR || "", montantValide: j.montant,
-      fournisseurValide: fiche ? {nom: fiche.nom, alias: fiche.alias || []} : null, categorie: j.categorie || "", sousCategorie: j.sousCategorie || "", fichier});
+      fournisseurValide: fiche ? {nom: fiche.nom, alias: fiche.alias || []} : null, categorie: j.categorie || "", sousCategorie: j.sousCategorie || "", fichier,
+      // Ticket en morceaux (21/12/2026) : hauteurs des morceaux dans la photo empilée, et texte de la dernière relecture
+      morceaux: j.morceaux || undefined, texteRelu: j.texteRelu || undefined});
   }
   entrees.push({nom: "pieces.json", contenu: JSON.stringify({genre: "analyse_lecture", le: aujourdhui(), debut, fin, pieces: liste}, null, 1)});
   return {zip: zipSansCompression(entrees, "application/zip"), n: js.length, photos};
