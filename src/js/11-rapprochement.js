@@ -287,6 +287,7 @@ function rapprocherTout(){
 /* Anomalies de rapprochement : ce qui est à traiter à la main (définition de Frédéric, 05/11/2026).
    - « pièce sans débit » : pièce à rapprocher dont la période est déjà couverte par le relevé de son moyen
      de paiement (le dernier relevé va au-delà de la fenêtre de la pièce) ;
+   - « pièce à compléter » : montant nul, ou moyen de paiement manquant ;
    - « pièce à rattacher » : débit de même montant sur une autre carte, ou daté de la veille du ticket ;
    - « montant différent » : même cas, mais un débit voisin existe (devise, pourboire, saisie) ;
    - « débit sans pièce » : achat carte postérieur à la première pièce saisie, sans
@@ -333,6 +334,21 @@ function debitARattacher(j, compat, pris, avantReleve){
   return {op: x.op, raison: "même montant" + (x.meme ? ", même fournisseur" : "") + ", le " + dateFr(x.op.date) + " sur " + libelleCompte(x.op.compte)
     + (x.meme ? "" : " (" + x.op.libelle + ")") + [x.autre ? " : la carte de la pièce est-elle la bonne ?" : "", x.tot ? " ; débit antérieur au ticket : la date est-elle la bonne ?" : ""].join("")};
 }
+/* Pièce incomplète (22/12/2026) : à 0 €, ou sans moyen de paiement, elle ne peut rien trouver au relevé, et n'était
+   signalée qu'au bout de la fenêtre des factures (60 jours). Montant nul, ou ticket sans moyen de paiement : signalé
+   aussitôt. Facture sans moyen de paiement : après le délai réglé (10 jours), le temps de la payer ; jamais si elle est
+   « à payer » dans un projet, ou marquée payée. À 0 €, le débit du même fournisseur à trois jours près, encore sans
+   pièce, est proposé : la saisie faite faute de ticket reprend alors le montant du relevé. */
+function pieceIncomplete(j, pris){
+  if (!versCentimes(j.montant)){
+    const op = vivants("operations").filter(o => o.montant < 0 && j.commercant && o.commercant === j.commercant && !(o.justificatifs || []).length && !pris.has(o.id) && Math.abs(ecartJours(j.date, o.date)) <= 3)
+      .sort((a, b) => Math.abs(ecartJours(j.date, a.date)) - Math.abs(ecartJours(j.date, b.date)))[0] || null;
+    return {op, raison: "montant à compléter" + (op ? " ; au relevé, même fournisseur : " + euros(-op.montant) + " le " + dateFr(op.date) + " sur " + libelleCompte(op.compte) : " : à 0 €, aucun débit ne peut être trouvé")};
+  }
+  if (j.carte || j.carte4 || (j.propositions || []).length || j.datePaiement) return null;
+  if ((j.type === "facture" || j.type === "devis") && (projetDePiece(j) || ecartJours((j.cree || j.date).slice(0, 10), aujourdhui()) < (LIVRE.parametres.delaiSansOperation ?? 10))) return null;
+  return {op: null, raison: "moyen de paiement à préciser (« Payé avec »)"};
+}
 function anomaliesRapprochement(){
   const comptes = vivants("comptes");
   const derniere = new Map();
@@ -341,6 +357,8 @@ function anomaliesRapprochement(){
   const pieces = vivants("justificatifs").filter(x => !x.aValider && !estNoteFrais(x));
   const trouves = new Set();   // débits exacts déjà annoncés du côté de leur pièce
   for (const j of pieces.filter(x => x.statut === "a_rapprocher" && x.carte !== "ESPECES")){
+    const inc = pieceIncomplete(j, trouves);
+    if (inc){ if (inc.op) trouves.add(inc.op.id); r.push({genre: "pièce à compléter", j, date: j.date, nom: nomJ(j), montant: j.montant ? -Math.abs(j.montant) : 0, aReprendre: inc.op, raison: inc.raison}); continue; }
     const jj = Object.assign({}, j); if (!jj.carte && jj.carte4) jj.carte = carteDesChiffres(jj.carte4);
     const [avant, apres] = fenetre(jj);
     const compat = comptes.filter(c => c.type !== "especes" && compteCompatible(jj, c) && derniere.has(c.id));

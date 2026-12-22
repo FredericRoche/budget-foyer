@@ -206,6 +206,10 @@ function reparerMontantsOcr(l){
   return String(l).replace(/(^|[\s:=\-])([0-9OoQZzSsIl|B]{1,6})([,.])([0-9OoQZzSsIl|B]{2})(?!\d)/g,
     (t, avant, e, sep, c) => /\d/.test(e + c) && /\d/.test(e.slice(-1) + c) ? avant + e.replace(/[^\d]/g, x => carte[x] || x) + sep + c.replace(/[^\d]/g, x => carte[x] || x) : t);
 }
+/* Date à points (« au 20.11.2026 », ou « 11.12/15:14 » sur une facturette) : son début se lisait comme un montant
+   (22/12/2026). Effacée de la ligne avant toute recherche de montant ; jour et mois plausibles exigés. */
+const sansDates = l => String(l).replace(/(?<![\d,.])(\d{1,2})\.(\d{2})(?=\/\d{1,2}[:h]\d{2})/g, (t, j, m) => +j >= 1 && +j <= 31 && +m >= 1 && +m <= 12 ? " " : t)
+ .replace(/(?<![\d,.])(\d{1,2})\. ?(\d{1,2})\. ?(?:20\d{2}|\d{2})(?![\d,]|\.\d)/g, (t, j, m) => +j >= 1 && +j <= 31 && +m >= 1 && +m <= 12 ? " " : t);
 function extraireTicket(texte){
   const lignes = texte.split(/\r?\n/).map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   const N = lignes.map(l => norm(l).toUpperCase());
@@ -226,13 +230,16 @@ function extraireTicket(texte){
      un montant d'article, de « Total: 104 44 » (virgule non lue), de « Total Avantages » ou « Total TTC (tva incl.) »
      mal triés, de « Z0.40 » (2 lu Z). Ordre : facturette (montant suivi de « EUR ») ; ligne de total ; total HT + TVA
      s'il contredit le total lu ; sinon le plus grand montant (à vérifier). */
-  const L = lignes.map(reparerMontantsOcr);
+  const L = lignes.map(l => reparerMontantsOcr(sansDates(l)));
   const motsTotal = /(TOTAL TTC|NET A PAYER|A PAYER|TOTAL|MONTANT( TTC)?|SOMME|TTC|PAYE|CB |NOTRE PRIX)/;
   // Hors total : sous-totaux, remises, lignes de TVA ou HT seules (« HT soit … TTC » reste un total), options et acomptes d'un devis
   const horsTotal = l => /SOUS.?TOTAL|RENDU|REMISE|ECONOMIE|AVANTAGE|FIDELITE|POINTS|ELIGIBLE|PREVOIR|EN SUS|EN OPTION|\bOPTIONS?\b|PAR MOIS|SUPPLEMENT|ACOMPTE|ARRHES/.test(l)
     || (/TVA|T\.V\.A|\bHT\b/.test(l) && !/TVA INCL/.test(l) && !/\bHT\b.*\bTTC\b/.test(l));
   // Montant d'une ligne de total : avec centimes, ou « 104 44 » (virgule perdue) en fin de ligne
   const montantsTotal = s => { const m = montantsDe(s); if (m.length) return m; const x = s.match(/(\d{1,5}) (\d{2})\s*[€E]?\s*$/); return x ? [+(x[1] + "." + x[2])] : []; };
+  // Avoir ou remise (« -13,90 € ») : jamais le total, tant qu'un montant positif convient (22/12/2026 : sur une facture mobile,
+  // « Les montants sont calculés… » suivi d'une régularisation négative donnait cette régularisation pour total)
+  const P = L.map(l => l.replace(/(^|\s)[-−–]\d{1,3}(?:[ .\u00a0\u202f]?\d{3})*[,.]\d{2}(?!\d)/g, " "));
   let candidat = null;
   // Facturette : le montant payé suit « MONTANT » (même ligne ou les deux suivantes), imprimé « 12,10 EUR ». Seulement
   // là : un ticket de caisse imprime aussi « 1,48 EUR » sur chaque article (pris pour le total le 07/11/2026).
@@ -241,14 +248,17 @@ function extraireTicket(texte){
     if (/TVA|\bHT\b/.test(N[iMontant + k])) continue;
     const m = l.match(/(\d{1,5})[,.](\d{2})\s*EUR\b/i); if (m){ candidat = +(m[1] + "." + m[2]); break; }
   }
-  if (candidat === null) N.forEach((l, i) => {
+  // « Le montant de 65,00 € sera prélevé le… » : ce qui sera débité, après déduction des acomptes ; il l'emporte sur le total facturé
+  const preleve = candidat === null && P.map(l => norm(l).match(/montant de (\d{1,3}(?:[ .\u00a0\u202f]?\d{3})*[,.]\d{2}) ?(?:€|eur|euros)? ?sera (?:preleve|debite)/i)).find(Boolean);
+  if (preleve) candidat = montantsDe(preleve[1])[0] ?? null;
+  for (const T of [P, L]) if (candidat === null) N.forEach((l, i) => {
     if (!motsTotal.test(l) || horsTotal(l)) return;
-    const m = montantsTotal(L[i]).concat(i + 1 < L.length && !montantsTotal(L[i]).length ? montantsDe(L[i + 1]) : []);
+    const m = montantsTotal(T[i]).concat(i + 1 < T.length && !montantsTotal(L[i]).length ? montantsDe(T[i + 1]) : []);
     if (m.length){ const v = Math.max(...m); if (candidat === null || /TOTAL TTC|NET A PAYER|A PAYER/.test(l) || v > candidat) candidat = v; }
   });
   // Total HT + TVA : si la somme figure ailleurs sur la pièce et contredit le total lu, elle l'emporte (36,60 lu pour 36,00)
   const ht = N.findIndex(l => /TOTAL HT|MONTANT HT/.test(l)), tva = N.findIndex(l => /TOTAL TVA|MONTANT TVA/.test(l));
-  if (ht >= 0 && tva >= 0){
+  if (ht >= 0 && tva >= 0 && !preleve){
     const [a] = montantsDe(L[ht]), [b] = montantsDe(L[tva]);
     if (a > 0 && b >= 0){
       const s = Math.round((a + b) * 100) / 100;

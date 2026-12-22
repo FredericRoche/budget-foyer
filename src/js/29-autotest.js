@@ -1223,6 +1223,27 @@ async function autotest(){
       v("rapprocher quand même : lié, écart noté, plus d'anomalie", [obtenir("justificatifs", jq.id).statut, obtenir("justificatifs", jq.id).ecartMontant, anomaliesRapprochement().some(a => a.op?.id === oq.id)], ["rapproche", 2.06, false]);
       supprimer("justificatifs", jq.id); supprimer("operations", oq.id); supprimer("commercants", fq.id);
       {
+        // Date à points lue comme un montant ; pièces incomplètes signalées sans attendre (22/12/2026)
+        const NL = String.fromCharCode(10);
+        v("date à points : jamais un montant ; vrais montants gardés",
+          [extraireTicket(["prélevé au 20.11.2026", "Votre facture du 10.11.26", "13,08 €"].join(NL)).montant, extraireTicket(["total du montant prélevé au 20.11.2026", "13,08 €"].join(NL)).montant, extraireTicket(["TOTAL 20.11", "CB 20.11"].join(NL)).montant, extraireTicket("TOTAL TTC 1.250,00").montant, sansDates("45.99.2026 et 12.50")],
+          [13.08, 13.08, 20.11, 1250, "45.99.2026 et 12.50"]);
+        v("montant : régularisation négative jamais prise pour le total, montant prélevé après acomptes, date de facturette, avoir seul",
+          [extraireTicket(["total du montant prélevé", "13,08 €", "Les montants sont calculés au prorata", "-13,98 €"].join(NL)).montant,
+            extraireTicket(["Le montant de 65,10€ sera prélevé le 23/12/2026", "Total facture TTC 2333,70 €", "Paiements déjà effectués -2 268,60 €"].join(NL)).montant,
+            extraireTicket("PAIEMENT 5 EUR 11.12/15:14").montant, extraireTicket(["Avoir", "TOTAL -12,50 €"].join(NL)).montant], [13.08, 65.1, 5, 12.5]);
+        const fz = enregistrer("commercants", {nom: "Fromager Essai", alias: [], stats: {}, natures: {}});
+        const pz = o => enregistrer("justificatifs", Object.assign({type: "ticket", date: "2027-06-10", carte: "X333", commercant: fz.id, commercantNom: fz.nom, statut: "a_rapprocher", operations: [], cree: aujourdhui() + "T10:00:00"}, o));
+        const oz = enregistrer("operations", {compte: carte.id, date: "2027-06-11", montant: -35.7, libelle: "FROMAGER ESSAI", commercant: fz.id, categorie: "Alimentation", statut: "propose"});
+        const z1 = pz({montant: 0, type: "facture", sansPiece: true}), z2 = pz({montant: 5, carte: "", date: "2027-06-20"}), z3 = pz({montant: 6, carte: "", type: "facture", date: "2027-06-20"}), z4 = pz({montant: 7, carte: "", type: "facture", date: "2027-06-20", cree: ajouterJours(aujourdhui(), -12) + "T10:00:00"}), z5 = pz({montant: 8, carte: "", date: "2027-06-20", carte4: "0333"}), z6 = pz({montant: 0, date: "2027-06-25"});
+        const an = anomaliesRapprochement(), g = j => { const a = an.filter(x => x.j?.id === j.id && x.genre === "pièce à compléter")[0]; return a ? a.aReprendre?.id || "oui" : ""; };
+        v("pièce à compléter : 0 € (débit proposé s'il existe), ticket sans moyen de paiement, facture après 10 jours ; débit annoncé une fois",
+          [g(z1), g(z2), g(z3), g(z4), g(z5), g(z6), an.some(a => a.op?.id === oz.id)], [oz.id, "oui", "", "oui", "", "oui", false]);
+        z1.montant = 35.7; lierPieceSaisie(z1, oz);
+        v("montant repris du relevé : pièce rattachée, plus d'anomalie", [z1.statut, anomaliesRapprochement().some(a => a.j?.id === z1.id || a.op?.id === oz.id)], ["rapproche", false]);
+        for (const x of [z1, z2, z3, z4, z5, z6]) supprimer("justificatifs", x.id); supprimer("operations", oz.id); supprimer("commercants", fz.id);
+      }
+      {
         // Six corrections du 22/12/2026
         const NL = String.fromCharCode(10);
         const tp = ["PRIMEUR ESSAI", "0.926X L38 ENDIVE EXTRA 5,99 4,55 C", "0.346X F43 ORANGE 3,99 1,38 C", "Nombre de lignes:2", "TOTAL HT:5,62", "TOTAL TVA:0,31", "TOTAL TTC:5,93", "CARTE BLEUE:5,93"].join(NL);
