@@ -110,6 +110,23 @@ function achatsGroupes(libres){
   return r;
 }
 
+/* Ventilation du ticket gardée malgré un écart accepté avec le débit (22/12/2026 : elle était perdue). Débit rond, de moins
+   d'un euro au-dessus du ticket : l'écart est l'arrondi solidaire, en don. Sinon il va à la part la plus forte, si elle
+   garde son sens. Rend null si la ventilation ne correspond pas au montant de la pièce. */
+const estArrondiSolidaire = (debit, ticket) => { const d = versCentimes(debit), e = d - versCentimes(ticket); return d % 100 === 0 && e > 0 && e < 100; };
+function ventilationAvecEcart(vp, op, j){
+  const cents = somme(vp, x => versCentimes(x.montant)), ecart = versCentimes(op.montant) - cents;
+  if (cents !== -versCentimes(j.montant) || !ecart) return null;
+  const parts = vp.map(x => Object.assign({}, x, {lieu: x.lieu || op.lieu || ""}));
+  if (estArrondiSolidaire(-op.montant, j.montant)) parts.push({montant: ecart / 100, categorie: "Dons", sousCategorie: sousCategorieDuLivre("Dons", "Arrondi solidaire"),
+    nature: natureParDefaut("Dons"), lieu: op.lieu || "", natureExacte: "Arrondi solidaire"});
+  else {
+    const p = parts.reduce((m, x) => x.montant < m.montant ? x : m, parts[0]), n = versCentimes(p.montant) + ecart;
+    if (n >= 0) return null;
+    p.montant = n / 100;
+  }
+  return parts;
+}
 function lier(js, op, auto){
   // Date lue fausse (photo prise près du débit, date lue loin des deux) : la pièce prend la date de l'opération
   for (const j of js) if (j.photoLe && alerteDateLue(j.date, j.photoLe) && Math.abs(ecartJours(j.photoLe, op.date)) <= 7 && Math.abs(ecartJours(j.date, op.date)) > 7)
@@ -121,6 +138,7 @@ function lier(js, op, auto){
   const vp = js.length === 1 && j0.ventilationPrevue;
   if (vp && !(op.ventilation || []).length && Math.abs(somme(vp, x => x.montant) - op.montant) < 0.005)
     op.ventilation = vp.map(x => Object.assign({}, x, {lieu: x.lieu || op.lieu || ""}));
+  else if (vp && !(op.ventilation || []).length && j0.ecartMontant) op.ventilation = ventilationAvecEcart(vp, op, j0) || op.ventilation;
   if (js.length > 1){
     op.ventilation = js.map(j => ({montant: -Math.abs(j.montant), natureExacte: j.natureExacte || "", categorie: j.categorie || op.categorie,
       sousCategorie: j.sousCategorie || op.sousCategorie, lieu: j.lieu || op.lieu, justificatif: j.id, commercantNom: j.commercantNom || ""}));
@@ -140,7 +158,9 @@ function lier(js, op, auto){
     // Catégorie changée : la nature suit la nouvelle catégorie (un virement « Revenu » devenu Transfert passe hors budget)
     Object.assign(op, {categorie: j0.categorie, sousCategorie: j0.sousCategorie || op.sousCategorie, nature: j0.nature || (op.categorie === j0.categorie && op.nature) || natureParDefaut(j0.categorie)});
     if (j0.lieu) op.lieu = j0.lieu;
-    validerClassement(op, corrige && !auto);
+    // Fournisseur encore sans catégorie : il prend celle de la pièce ; déjà classé : un achat ponctuel n'y change rien
+    const sansHabitude = !(op.commercant && obtenir("commercants", op.commercant)?.categorie);
+    validerClassement(op, corrige && !auto && sansHabitude, !sansHabitude);
   } else enregistrer("operations", op);
   for (const j of js) enregistrer("justificatifs", Object.assign(j, {operations: [op.id], statut: "rapproche", auto: !!auto, rapprocheLe: new Date().toISOString(), propositions: null}));
 }
@@ -267,6 +287,7 @@ function rapprocherTout(){
 /* Anomalies de rapprochement : ce qui est à traiter à la main (définition de Frédéric, 05/11/2026).
    - « pièce sans débit » : pièce à rapprocher dont la période est déjà couverte par le relevé de son moyen
      de paiement (le dernier relevé va au-delà de la fenêtre de la pièce) ;
+   - « pièce à rattacher » : débit de même montant sur une autre carte, ou daté de la veille du ticket ;
    - « montant différent » : même cas, mais un débit voisin existe (devise, pourboire, saisie) ;
    - « débit sans pièce » : achat carte postérieur à la première pièce saisie, sans
      pièce et non écarté (« pas de pièce pour celui-ci ») ;
@@ -288,6 +309,30 @@ const dateAvantControle = j => !!j.cree && j.cree.slice(0, 10) >= debutAnomalies
   && (j.type === "ticket" || j.type === "facturette" || j.origine === "mobile");
 const pieceClose = j => j.statut === "a_rapprocher" && !j.aValider && !estNoteFrais(j) && (j.date || "") < debutAnomalies() && !((j.photoLe || "") >= debutAnomalies()) && !dateAvantControle(j);
 const pieceOuverte = j => j.statut === "a_rapprocher" && !pieceClose(j);
+/* Débit de même montant que la recherche ordinaire écarte (22/12/2026) : il est sur un autre moyen de paiement que celui
+   saisi, ou un ticket est daté du lendemain du débit (trois jours s'il s'agit du même fournisseur). Proposé, jamais
+   rapproché d'office. avantReleve : le relevé de la carte saisie n'est pas encore là ; seul compte alors un débit du
+   même fournisseur sur une autre carte, non écarté par « Pas de pièce ». */
+function debitARattacher(j, compat, pris, avantReleve){
+  const [avant, apres] = fenetre(j), cents = versCentimes(j.montant);
+  if (!cents) return null;
+  const nomP = [j.commercantNom, j.raisonSociale, j.commercant && obtenir("commercants", j.commercant)?.nom].filter(Boolean).join(" ");
+  const l = [];
+  for (const op of vivants("operations")){
+    if (op.montant >= 0 || -versCentimes(op.montant) !== cents || pris.has(op.id)) continue;
+    const d = ecartJours(j.date, op.date); if (d > apres || d < -Math.max(avant, 3)) continue;
+    if ((op.justificatifs || []).some(id => obtenir("justificatifs", id)?.type === j.type)) continue;
+    const c = obtenir("comptes", op.compte); if (!c || c.type === "especes") continue;
+    const autre = !compat.some(x => x.id === op.compte), tot = d < -avant;
+    const meme = (j.commercant && j.commercant === op.commercant) || similarite(nomP, [(op.commercant && obtenir("commercants", op.commercant)?.nom) || "", op.libelle].join(" ")) >= 0.5;
+    if ((!autre && !tot) || (tot && d < -1 && !meme) || (avantReleve && (!autre || !meme || op.sansPiece))) continue;
+    l.push({op, meme, autre, tot, cle: (meme ? 0 : 1000) + Math.abs(d)});
+  }
+  const x = l.sort((a, b) => a.cle - b.cle)[0];
+  if (!x) return null;
+  return {op: x.op, raison: "même montant" + (x.meme ? ", même fournisseur" : "") + ", le " + dateFr(x.op.date) + " sur " + libelleCompte(x.op.compte)
+    + (x.meme ? "" : " (" + x.op.libelle + ")") + [x.autre ? " : la carte de la pièce est-elle la bonne ?" : "", x.tot ? " ; débit antérieur au ticket : la date est-elle la bonne ?" : ""].join("")};
+}
 function anomaliesRapprochement(){
   const comptes = vivants("comptes");
   const derniere = new Map();
@@ -300,7 +345,12 @@ function anomaliesRapprochement(){
     const [avant, apres] = fenetre(jj);
     const compat = comptes.filter(c => c.type !== "especes" && compteCompatible(jj, c) && derniere.has(c.id));
     const couvert = compat.reduce((m, c) => derniere.get(c.id) > m ? derniere.get(c.id) : m, "");
-    if (compat.length && couvert < ajouterJours(j.date, apres)) continue;   // relevé pas encore arrivé
+    if (compat.length && couvert < ajouterJours(j.date, apres)){   // relevé pas encore arrivé
+      // … sauf si le débit est déjà là sur une autre carte, chez le même fournisseur : la pièce porte la mauvaise carte
+      const d = !(j.propositions || []).length && debitARattacher(jj, compat, trouves, true);
+      if (d){ trouves.add(d.op.id); r.push({genre: "pièce à rattacher", j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), debit: d.op, raison: d.raison}); }
+      continue;
+    }
     const cents = versCentimes(j.montant);
     const dansFenetre = o => { const d = ecartJours(j.date, o.date); return d >= -avant && d <= apres; };
     const libre = o => !(o.justificatifs || []).some(id => obtenir("justificatifs", id)?.type === j.type);
@@ -312,15 +362,17 @@ function anomaliesRapprochement(){
       const exact = vivants("operations").find(o => o.montant < 0 && -versCentimes(o.montant) === cents && dansFenetre(o) && libre(o) && compat.some(c => c.id === o.compte));
       if (exact){ r.push({genre, j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), debitTrouve: exact,
         raison: "débit trouvé : " + dateFr(exact.date) + " · " + exact.libelle + " · " + euros(exact.montant) + " ; ouvrir la pièce pour rapprocher, ou « Relancer le rapprochement »"}); trouves.add(exact.id); continue; }
-      const ailleurs = vivants("operations").find(o => o.montant < 0 && -versCentimes(o.montant) === cents && dansFenetre(o) && libre(o) && !compat.some(c => c.id === o.compte));
-      const voisin = !ailleurs && vivants("operations").find(o => o.montant < 0 && compat.some(c => c.id === o.compte) && dansFenetre(o) && libre(o)
+      const d = debitARattacher(jj, compat, trouves, false);
+      if (d){ trouves.add(d.op.id); r.push({genre: "pièce à rattacher", j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), debit: d.op, raison: d.raison}); continue; }
+      const voisin = vivants("operations").find(o => o.montant < 0 && compat.some(c => c.id === o.compte) && dansFenetre(o) && libre(o)
         && Math.abs(-versCentimes(o.montant) - cents) <= Math.max(10, cents * 0.03) && -versCentimes(o.montant) !== cents);
       if (voisin) genre = "montant différent";
-      raison = ailleurs ? "même montant le " + dateFr(ailleurs.date) + " sur " + libelleCompte(ailleurs.compte) + " : la carte de la pièce est-elle la bonne ?"
-        : voisin ? "au relevé : " + euros(voisin.montant) + " le " + dateFr(voisin.date) + " (devise, pourboire, erreur de saisie ?)"
+      raison = voisin ? "au relevé : " + euros(voisin.montant) + " le " + dateFr(voisin.date) + " (devise, pourboire, erreur de saisie ?)"
         : "aucun débit de ce montant au relevé (" + libelleMoyen(jj.carte) + ") : espèces, autre moyen, date ou montant mal lus ?";
-      if (!ailleurs && ticketNommeAmex(j) && jj.carte !== "AMEX") raison += " ; le ticket nomme American Express";
+      if (ticketNommeAmex(j) && jj.carte !== "AMEX") raison += " ; le ticket nomme American Express";
     }
+    const calcule = totalContredit(j.texteRelu || j.texteOCR, j.montant);
+    if (calcule) raison += " ; le détail du ticket donne " + euros(calcule) + " : montant à vérifier";
     if (alerteDateLue(j.date, j.photoLe)) raison += " ; " + alerteDateLue(j.date, j.photoLe);
     else if (dateAvantControle(j)) raison += " ; saisie le " + dateFr(j.cree.slice(0, 10)) + ", date lue antérieure au début du contrôle : date à vérifier";
     r.push({genre, j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), raison});

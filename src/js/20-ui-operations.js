@@ -90,7 +90,11 @@ function panneauOperation(o, etat){
       o.ventilation ? [h("dt", null, "Ventilation"), h("dd", null, o.ventilation.map(v => euros(v.montant) + " " + v.sousCategorie + (v.natureExacte ? " (" + v.natureExacte + ")" : "")).join(" · "))] : null,
       h("dt", null, "Justificatifs"), h("dd", null, js.length ? js.map(j => h("button", {class: "lien", onclick: () => voirPiece(j)}, "📎 " + (TYPES_JUSTIF[j.type] || "pièce") + " ")) : h("span", {class: "discret"}, "aucun"),
         h("br"), h("button", {class: "mini discret", style: {marginTop: ".3rem"}, onclick: () => ajouterPieceAOperation(o)}, "Joindre une pièce…"),
-        o.montant < 0 ? h("button", {class: "mini discret", style: {marginTop: ".3rem", marginLeft: ".3rem"}, onclick: () => choisirPieceSaisie(o)}, "Choisir une pièce saisie…") : null),
+        o.montant < 0 ? h("button", {class: "mini discret", style: {marginTop: ".3rem", marginLeft: ".3rem"}, onclick: () => choisirPieceSaisie(o)}, "Choisir une pièce saisie…") : null,
+        // « Pas de pièce » (22/12/2026) : n'existait que dans la liste des anomalies ; ici aussi, et réversible
+        o.montant < 0 && !js.length ? (o.sansPiece ? h("div", {class: "petit discret", style: {marginTop: ".3rem"}}, "Marqué « Pas de pièce » : plus signalé. ",
+            h("button", {class: "lien", onclick: () => { enregistrer("operations", Object.assign(o, {sansPiece: false})); rafraichirEcran(); }}, "Signaler à nouveau"))
+          : compte?.type === "carte" ? h("button", {class: "mini discret", style: {marginTop: ".3rem", marginLeft: ".3rem"}, title: "Aucun ticket à joindre : ce débit n'est plus signalé dans les anomalies", onclick: () => { enregistrer("operations", Object.assign(o, {sansPiece: true})); message("Ce débit ne sera plus signalé."); rafraichirEcran(); }}, "Pas de pièce") : null) : null),
       h("dt", null, "Origine"), h("dd", null, marqueOrigine(o), o.import ? " " + (obtenir("imports", o.import)?.fichier || "") : "")));
   p.appendChild(h("div", {class: "outils", style: {marginTop: ".8rem"}},
     h("button", {class: "primaire mini", onclick: () => {

@@ -47,6 +47,9 @@ L'application dédoublonne (rien n'est importé deux fois), classe, rapproche le
 
 - **Opérations à classer** : validez les propositions cochées, ou corrigez la catégorie et le lieu. Une correction est retenue par la fiche du fournisseur et s'applique ensuite d'elle-même.
 - **Justificatifs à rapprocher** : choisissez l'opération candidate, ou « paiement en espèces ».
+- **Anomalies à traiter à la main** (écran Justificatifs) : « Rattacher à ce débit » quand la pièce porte la mauvaise carte ou la date du lendemain ; « Rapprocher quand même » malgré un écart (la ventilation est gardée, un arrondi à l'euro va en don) ; « Pas de pièce » s'il n'y a rien à joindre, aussi dans le détail de l'opération.
+- **Montant contredit par le ticket** : si le détail du ticket (articles, TVA) donne un autre total que le montant saisi, il est affiché à côté, avec un bouton pour le reprendre, sur le téléphone comme sur le PC. L'absence d'alerte ne prouve pas que le montant est juste.
+- Un achat ponctuel rapproché ne change plus la catégorie habituelle du fournisseur : elle se change dans sa fiche ou dans le détail d'une opération.
 - **Rapprochés automatiquement** : relisez-les ; « Défaire » annule, et rend la catégorie d'avant. Une pièce validée l'emporte d'office sur un classement deviné par l'application (même fournisseur, même carte, montant exact, un seul débit) ; elle attend votre accord si vous aviez déjà classé l'opération. Le motif de l'attente est écrit sous l'opération candidate.
 - **Écarts de facture de cartes** : le plus souvent, un achat de fin de période à retrouver au prochain export.
 - **Échéances à confirmer** : hypothèses reprises du classeur ou d'un plan ; « Confirmer » une fois montant et date vérifiés, « Modifier » sinon. Elles comptent déjà dans les projections.

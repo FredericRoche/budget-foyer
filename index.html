@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-qRUtGSHlBlyuDwi0UwWZOoGf5AiU/dNrehbBGcWJFMA=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Mm5QH+vh1140BJtLuuyz3+tLEBBbXf2CVHzzCqerGX0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-22.2111";
+const VERSION_APP = "2026-12-22.2201";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -1882,6 +1882,17 @@ function apprendreCorrection(op){
   Object.assign(c, {categorie: op.categorie, sousCategorie: op.sousCategorie || "", nature: op.nature || "", lieu: op.lieu || "", fixe: true});
   apprendre(op);
 }
+/* Classement venu d'une pièce rapprochée (22/12/2026) : un achat ponctuel (un accessoire dans une boutique dont on a
+   l'abonnement, un livre offert) ne change pas la catégorie habituelle d'un fournisseur déjà classé, et n'entre pas
+   dans ses statistiques ; la nature exacte est retenue. Fournisseur sans catégorie, ou même classement : apprentissage
+   ordinaire. L'habitude se change dans la fiche ou dans le détail de l'opération. */
+function apprendreDePiece(op){
+  const c = op.commercant ? obtenir("commercants", op.commercant) : null;
+  if (!c || !c.categorie || (c.categorie === op.categorie && (c.sousCategorie || "") === (op.sousCategorie || ""))) return apprendre(op);
+  if (!op.natureExacte) return;
+  c.natures = c.natures || {}; c.natures[op.natureExacte] = (c.natures[op.natureExacte] || 0) + 1;
+  enregistrer("commercants", c);
+}
 function recalculerDefaut(c){
   if (c.fixe) return;
   const entrees = Object.entries(c.stats || {}); const total = somme(entrees, e => e[1]);
@@ -1998,9 +2009,9 @@ function ajouterCategorieSilencieuse(cat, sous){
   ajouterCategorie(cat, sous);
 }
 /* Validation (par l'utilisateur) d'un classement : verrouille l'opération et nourrit la fiche. */
-function validerClassement(op, corrige){
+function validerClassement(op, corrige, dePiece){
   op.statut = "classe"; op.verrou = true;
-  if (corrige) apprendreCorrection(op); else apprendre(op);
+  if (dePiece) apprendreDePiece(op); else if (corrige) apprendreCorrection(op); else apprendre(op);
   enregistrer("operations", op);
 }
 
@@ -4029,6 +4040,23 @@ function achatsGroupes(libres){
   return r;
 }
 
+/* Ventilation du ticket gardée malgré un écart accepté avec le débit (22/12/2026 : elle était perdue). Débit rond, de moins
+   d'un euro au-dessus du ticket : l'écart est l'arrondi solidaire, en don. Sinon il va à la part la plus forte, si elle
+   garde son sens. Rend null si la ventilation ne correspond pas au montant de la pièce. */
+const estArrondiSolidaire = (debit, ticket) => { const d = versCentimes(debit), e = d - versCentimes(ticket); return d % 100 === 0 && e > 0 && e < 100; };
+function ventilationAvecEcart(vp, op, j){
+  const cents = somme(vp, x => versCentimes(x.montant)), ecart = versCentimes(op.montant) - cents;
+  if (cents !== -versCentimes(j.montant) || !ecart) return null;
+  const parts = vp.map(x => Object.assign({}, x, {lieu: x.lieu || op.lieu || ""}));
+  if (estArrondiSolidaire(-op.montant, j.montant)) parts.push({montant: ecart / 100, categorie: "Dons", sousCategorie: sousCategorieDuLivre("Dons", "Arrondi solidaire"),
+    nature: natureParDefaut("Dons"), lieu: op.lieu || "", natureExacte: "Arrondi solidaire"});
+  else {
+    const p = parts.reduce((m, x) => x.montant < m.montant ? x : m, parts[0]), n = versCentimes(p.montant) + ecart;
+    if (n >= 0) return null;
+    p.montant = n / 100;
+  }
+  return parts;
+}
 function lier(js, op, auto){
   // Date lue fausse (photo prise près du débit, date lue loin des deux) : la pièce prend la date de l'opération
   for (const j of js) if (j.photoLe && alerteDateLue(j.date, j.photoLe) && Math.abs(ecartJours(j.photoLe, op.date)) <= 7 && Math.abs(ecartJours(j.date, op.date)) > 7)
@@ -4040,6 +4068,7 @@ function lier(js, op, auto){
   const vp = js.length === 1 && j0.ventilationPrevue;
   if (vp && !(op.ventilation || []).length && Math.abs(somme(vp, x => x.montant) - op.montant) < 0.005)
     op.ventilation = vp.map(x => Object.assign({}, x, {lieu: x.lieu || op.lieu || ""}));
+  else if (vp && !(op.ventilation || []).length && j0.ecartMontant) op.ventilation = ventilationAvecEcart(vp, op, j0) || op.ventilation;
   if (js.length > 1){
     op.ventilation = js.map(j => ({montant: -Math.abs(j.montant), natureExacte: j.natureExacte || "", categorie: j.categorie || op.categorie,
       sousCategorie: j.sousCategorie || op.sousCategorie, lieu: j.lieu || op.lieu, justificatif: j.id, commercantNom: j.commercantNom || ""}));
@@ -4059,7 +4088,9 @@ function lier(js, op, auto){
     // Catégorie changée : la nature suit la nouvelle catégorie (un virement « Revenu » devenu Transfert passe hors budget)
     Object.assign(op, {categorie: j0.categorie, sousCategorie: j0.sousCategorie || op.sousCategorie, nature: j0.nature || (op.categorie === j0.categorie && op.nature) || natureParDefaut(j0.categorie)});
     if (j0.lieu) op.lieu = j0.lieu;
-    validerClassement(op, corrige && !auto);
+    // Fournisseur encore sans catégorie : il prend celle de la pièce ; déjà classé : un achat ponctuel n'y change rien
+    const sansHabitude = !(op.commercant && obtenir("commercants", op.commercant)?.categorie);
+    validerClassement(op, corrige && !auto && sansHabitude, !sansHabitude);
   } else enregistrer("operations", op);
   for (const j of js) enregistrer("justificatifs", Object.assign(j, {operations: [op.id], statut: "rapproche", auto: !!auto, rapprocheLe: new Date().toISOString(), propositions: null}));
 }
@@ -4186,6 +4217,7 @@ function rapprocherTout(){
 /* Anomalies de rapprochement : ce qui est à traiter à la main (définition de Frédéric, 05/11/2026).
    - « pièce sans débit » : pièce à rapprocher dont la période est déjà couverte par le relevé de son moyen
      de paiement (le dernier relevé va au-delà de la fenêtre de la pièce) ;
+   - « pièce à rattacher » : débit de même montant sur une autre carte, ou daté de la veille du ticket ;
    - « montant différent » : même cas, mais un débit voisin existe (devise, pourboire, saisie) ;
    - « débit sans pièce » : achat carte postérieur à la première pièce saisie, sans
      pièce et non écarté (« pas de pièce pour celui-ci ») ;
@@ -4207,6 +4239,30 @@ const dateAvantControle = j => !!j.cree && j.cree.slice(0, 10) >= debutAnomalies
   && (j.type === "ticket" || j.type === "facturette" || j.origine === "mobile");
 const pieceClose = j => j.statut === "a_rapprocher" && !j.aValider && !estNoteFrais(j) && (j.date || "") < debutAnomalies() && !((j.photoLe || "") >= debutAnomalies()) && !dateAvantControle(j);
 const pieceOuverte = j => j.statut === "a_rapprocher" && !pieceClose(j);
+/* Débit de même montant que la recherche ordinaire écarte (22/12/2026) : il est sur un autre moyen de paiement que celui
+   saisi, ou un ticket est daté du lendemain du débit (trois jours s'il s'agit du même fournisseur). Proposé, jamais
+   rapproché d'office. avantReleve : le relevé de la carte saisie n'est pas encore là ; seul compte alors un débit du
+   même fournisseur sur une autre carte, non écarté par « Pas de pièce ». */
+function debitARattacher(j, compat, pris, avantReleve){
+  const [avant, apres] = fenetre(j), cents = versCentimes(j.montant);
+  if (!cents) return null;
+  const nomP = [j.commercantNom, j.raisonSociale, j.commercant && obtenir("commercants", j.commercant)?.nom].filter(Boolean).join(" ");
+  const l = [];
+  for (const op of vivants("operations")){
+    if (op.montant >= 0 || -versCentimes(op.montant) !== cents || pris.has(op.id)) continue;
+    const d = ecartJours(j.date, op.date); if (d > apres || d < -Math.max(avant, 3)) continue;
+    if ((op.justificatifs || []).some(id => obtenir("justificatifs", id)?.type === j.type)) continue;
+    const c = obtenir("comptes", op.compte); if (!c || c.type === "especes") continue;
+    const autre = !compat.some(x => x.id === op.compte), tot = d < -avant;
+    const meme = (j.commercant && j.commercant === op.commercant) || similarite(nomP, [(op.commercant && obtenir("commercants", op.commercant)?.nom) || "", op.libelle].join(" ")) >= 0.5;
+    if ((!autre && !tot) || (tot && d < -1 && !meme) || (avantReleve && (!autre || !meme || op.sansPiece))) continue;
+    l.push({op, meme, autre, tot, cle: (meme ? 0 : 1000) + Math.abs(d)});
+  }
+  const x = l.sort((a, b) => a.cle - b.cle)[0];
+  if (!x) return null;
+  return {op: x.op, raison: "même montant" + (x.meme ? ", même fournisseur" : "") + ", le " + dateFr(x.op.date) + " sur " + libelleCompte(x.op.compte)
+    + (x.meme ? "" : " (" + x.op.libelle + ")") + [x.autre ? " : la carte de la pièce est-elle la bonne ?" : "", x.tot ? " ; débit antérieur au ticket : la date est-elle la bonne ?" : ""].join("")};
+}
 function anomaliesRapprochement(){
   const comptes = vivants("comptes");
   const derniere = new Map();
@@ -4219,7 +4275,12 @@ function anomaliesRapprochement(){
     const [avant, apres] = fenetre(jj);
     const compat = comptes.filter(c => c.type !== "especes" && compteCompatible(jj, c) && derniere.has(c.id));
     const couvert = compat.reduce((m, c) => derniere.get(c.id) > m ? derniere.get(c.id) : m, "");
-    if (compat.length && couvert < ajouterJours(j.date, apres)) continue;   // relevé pas encore arrivé
+    if (compat.length && couvert < ajouterJours(j.date, apres)){   // relevé pas encore arrivé
+      // … sauf si le débit est déjà là sur une autre carte, chez le même fournisseur : la pièce porte la mauvaise carte
+      const d = !(j.propositions || []).length && debitARattacher(jj, compat, trouves, true);
+      if (d){ trouves.add(d.op.id); r.push({genre: "pièce à rattacher", j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), debit: d.op, raison: d.raison}); }
+      continue;
+    }
     const cents = versCentimes(j.montant);
     const dansFenetre = o => { const d = ecartJours(j.date, o.date); return d >= -avant && d <= apres; };
     const libre = o => !(o.justificatifs || []).some(id => obtenir("justificatifs", id)?.type === j.type);
@@ -4231,15 +4292,17 @@ function anomaliesRapprochement(){
       const exact = vivants("operations").find(o => o.montant < 0 && -versCentimes(o.montant) === cents && dansFenetre(o) && libre(o) && compat.some(c => c.id === o.compte));
       if (exact){ r.push({genre, j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), debitTrouve: exact,
         raison: "débit trouvé : " + dateFr(exact.date) + " · " + exact.libelle + " · " + euros(exact.montant) + " ; ouvrir la pièce pour rapprocher, ou « Relancer le rapprochement »"}); trouves.add(exact.id); continue; }
-      const ailleurs = vivants("operations").find(o => o.montant < 0 && -versCentimes(o.montant) === cents && dansFenetre(o) && libre(o) && !compat.some(c => c.id === o.compte));
-      const voisin = !ailleurs && vivants("operations").find(o => o.montant < 0 && compat.some(c => c.id === o.compte) && dansFenetre(o) && libre(o)
+      const d = debitARattacher(jj, compat, trouves, false);
+      if (d){ trouves.add(d.op.id); r.push({genre: "pièce à rattacher", j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), debit: d.op, raison: d.raison}); continue; }
+      const voisin = vivants("operations").find(o => o.montant < 0 && compat.some(c => c.id === o.compte) && dansFenetre(o) && libre(o)
         && Math.abs(-versCentimes(o.montant) - cents) <= Math.max(10, cents * 0.03) && -versCentimes(o.montant) !== cents);
       if (voisin) genre = "montant différent";
-      raison = ailleurs ? "même montant le " + dateFr(ailleurs.date) + " sur " + libelleCompte(ailleurs.compte) + " : la carte de la pièce est-elle la bonne ?"
-        : voisin ? "au relevé : " + euros(voisin.montant) + " le " + dateFr(voisin.date) + " (devise, pourboire, erreur de saisie ?)"
+      raison = voisin ? "au relevé : " + euros(voisin.montant) + " le " + dateFr(voisin.date) + " (devise, pourboire, erreur de saisie ?)"
         : "aucun débit de ce montant au relevé (" + libelleMoyen(jj.carte) + ") : espèces, autre moyen, date ou montant mal lus ?";
-      if (!ailleurs && ticketNommeAmex(j) && jj.carte !== "AMEX") raison += " ; le ticket nomme American Express";
+      if (ticketNommeAmex(j) && jj.carte !== "AMEX") raison += " ; le ticket nomme American Express";
     }
+    const calcule = totalContredit(j.texteRelu || j.texteOCR, j.montant);
+    if (calcule) raison += " ; le détail du ticket donne " + euros(calcule) + " : montant à vérifier";
     if (alerteDateLue(j.date, j.photoLe)) raison += " ; " + alerteDateLue(j.date, j.photoLe);
     else if (dateAvantControle(j)) raison += " ; saisie le " + dateFr(j.cree.slice(0, 10)) + ", date lue antérieure au début du contrôle : date à vérifier";
     r.push({genre, j, date: j.date, nom: nomJ(j), montant: -Math.abs(j.montant), raison});
@@ -5669,6 +5732,45 @@ function recapitulatifTva(texte, total){
     if (d > 0) return r.map(x => x === douteux[0] ? {taux: x.taux, ttc: d, deduit: true} : net(x));
   }
   return [];
+}
+
+/* Montant saisi contredit par le ticket (22/12/2026 : sur une impression pâle, un 6 lu puis saisi 8 ; le détail du ticket
+   donnait pourtant le bon total). Trois calculs indépendants du total imprimé : somme des articles, total HT + total
+   TVA, récapitulatif par taux. Un seul qui confirme le montant suffit à se taire. L'alerte demande deux calculs
+   concordants, ou un seul dont le résultat est aussi imprimé sur le ticket, ou un HT et une TVA qui se répondent à un
+   taux légal : un article mal lu ne doit pas faire douter d'un montant juste. Arrondi solidaire (montant rond, moins
+   d'un euro au-dessus du ticket) : rien. Renvoie le total calculé, ou 0. */
+function totalContredit(texte, montant){
+  const m0 = Math.round(Math.abs(montant || 0) * 100) / 100;
+  if (!texte || !m0) return 0;
+  const arr = x => Math.round(x * 100) / 100, egal = (a, b) => Math.abs(a - b) < 0.015;
+  const lignes = String(texte).split(/\r?\n/).map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const calculs = [];
+  const articles = lignesArticles(texte, m0);
+  if (articles.length >= 2) calculs.push({c: arr(somme(articles, a => a.montant))});
+  const montantDe = re => { for (const l of lignes){ if (!re.test(norm(l).toUpperCase())) continue; const m = montantsLigne(l); if (m.length === 1) return m[0]; } return 0; };
+  const ht = montantDe(/\bTOTAL H\.? ?T\b/), tva = montantDe(/\bTOTAL (DES )?(T\.? ?V\.? ?A|TAXES)\b/);
+  if (ht > 0 && tva > 0 && tva < ht * 0.21) calculs.push({c: arr(ht + tva), ttc: true, taux: TAUX_TVA.some(t => egal(arr(ht * t / 100), tva))});
+  const i0 = lignes.findIndex(l => RE_DEBUT_RECAP.test(norm(l)));
+  const recap = i0 < 0 ? [] : lignes.slice(i0 + 1, i0 + 9).filter(l => !/TOTAL/i.test(norm(l))).map(lireLigneRecap).filter(x => x.sur && x.taux);
+  if (recap.length && new Set(recap.map(x => x.taux)).size === recap.length) calculs.push({c: arr(somme(recap, x => x.ttc))});
+  // Le montant est aussi confirmé quand un calcul donne son hors taxes (lignes d'une facture imprimées hors taxes)
+  if (calculs.some(x => egal(x.c, m0) || !x.ttc && TAUX_TVA.some(t => egal(arr(x.c * (1 + t / 100)), m0)))) return 0;
+  const imprimes = lignes.flatMap(l => montantsLigne(l));
+  // Facture dont la mise en page sépare les libellés des montants : hors taxes, TVA et total imprimés, qui se répondent à
+  // un taux légal. Retenu s'il n'y a qu'un seul total de ce genre et si le montant saisi n'est imprimé nulle part.
+  // (Un avoir, « -13,90 », n'est pas un total : il ne confirme rien.)
+  const positifs = lignes.flatMap(l => montantsLigne(l.replace(/(^|\s)[-−–] ?\d{1,4}[,.]\d{2}(?!\d)/g, " ")));
+  if (!positifs.some(x => egal(x, m0))){
+    const u = [...new Set(imprimes)], ttc = new Set();
+    for (const h of u) for (const t of TAUX_TVA){ const v = arr(h * t / 100), c = arr(h + v); if (v >= 0.2 && u.some(x => Math.abs(x - v) < 0.006) && u.some(x => Math.abs(x - c) < 0.006)) ttc.add(c); }
+    if (ttc.size === 1) calculs.push({c: [...ttc][0], ttc: true, taux: true});
+  }
+  const desArticles = articles.map(a => a.montant);
+  const imprime = c => imprimes.filter(x => egal(x, c)).length > desArticles.filter(x => egal(x, c)).length;
+  const retenu = calculs.find(x => x.c > 0 && (x.taux || calculs.some(y => y !== x && egal(y.c, x.c)) || imprime(x.c)));
+  if (!retenu || (egal(m0, Math.round(m0)) && m0 > retenu.c && m0 - retenu.c < 1)) return 0;
+  return retenu.c;
 }
 
 /* ---------- Proposition ----------
@@ -8092,7 +8194,11 @@ function panneauOperation(o, etat){
       o.ventilation ? [h("dt", null, "Ventilation"), h("dd", null, o.ventilation.map(v => euros(v.montant) + " " + v.sousCategorie + (v.natureExacte ? " (" + v.natureExacte + ")" : "")).join(" · "))] : null,
       h("dt", null, "Justificatifs"), h("dd", null, js.length ? js.map(j => h("button", {class: "lien", onclick: () => voirPiece(j)}, "📎 " + (TYPES_JUSTIF[j.type] || "pièce") + " ")) : h("span", {class: "discret"}, "aucun"),
         h("br"), h("button", {class: "mini discret", style: {marginTop: ".3rem"}, onclick: () => ajouterPieceAOperation(o)}, "Joindre une pièce…"),
-        o.montant < 0 ? h("button", {class: "mini discret", style: {marginTop: ".3rem", marginLeft: ".3rem"}, onclick: () => choisirPieceSaisie(o)}, "Choisir une pièce saisie…") : null),
+        o.montant < 0 ? h("button", {class: "mini discret", style: {marginTop: ".3rem", marginLeft: ".3rem"}, onclick: () => choisirPieceSaisie(o)}, "Choisir une pièce saisie…") : null,
+        // « Pas de pièce » (22/12/2026) : n'existait que dans la liste des anomalies ; ici aussi, et réversible
+        o.montant < 0 && !js.length ? (o.sansPiece ? h("div", {class: "petit discret", style: {marginTop: ".3rem"}}, "Marqué « Pas de pièce » : plus signalé. ",
+            h("button", {class: "lien", onclick: () => { enregistrer("operations", Object.assign(o, {sansPiece: false})); rafraichirEcran(); }}, "Signaler à nouveau"))
+          : compte?.type === "carte" ? h("button", {class: "mini discret", style: {marginTop: ".3rem", marginLeft: ".3rem"}, title: "Aucun ticket à joindre : ce débit n'est plus signalé dans les anomalies", onclick: () => { enregistrer("operations", Object.assign(o, {sansPiece: true})); message("Ce débit ne sera plus signalé."); rafraichirEcran(); }}, "Pas de pièce") : null) : null),
       h("dt", null, "Origine"), h("dd", null, marqueOrigine(o), o.import ? " " + (obtenir("imports", o.import)?.fichier || "") : "")));
   p.appendChild(h("div", {class: "outils", style: {marginTop: ".8rem"}},
     h("button", {class: "primaire mini", onclick: () => {
@@ -9113,7 +9219,7 @@ declarerEcran("justificatifs", {titre: "Justificatifs", rendre(c, etat){
   c.appendChild(entete("Justificatifs", (nbValider ? nbValider + " pièce(s) à valider (téléphone ou dépôt) · " : "") + aRapprocher.length + " à rapprocher · " + tous.length + " au total",
     [h("button", {onclick: async () => { const f = await choisirFichier("image/*,application/pdf", true); if (f?.length){ for (const x of f) await importerJustificatifPc(await lireFichier(x)); rafraichirEcran(); } }}, "Ajouter des tickets ou factures…"),
      h("button", {onclick: async () => { const nj = await creerJustificatif({type: "facture", date: aujourdhui(), montant: 0, origine: "pc", sansPiece: true}); etat.choisi = nj.id; message("Saisie sans pièce : complétez-la, puis « Enregistrer la saisie ». La pièce se joindra à réception."); rafraichirEcran(); }}, "Saisie sans pièce"),
-     h("button", {class: "discret", onclick: () => { const n = rapprocherTout(); message(n + " rapprochement(s) fait(s) d'office ; ceux qui changeraient fournisseur ou catégorie sont proposés, à confirmer."); rafraichirEcran(); }}, "Relancer le rapprochement"),
+     h("button", {class: "discret", onclick: () => { const n = rapprocherTout(); message(n + " rapprochement(s) fait(s) d'office ; les cas qui demandent votre accord sont proposés, avec leur motif."); rafraichirEcran(); }}, "Relancer le rapprochement"),
      h("button", {class: "discret", onclick: () => dialogueFiabiliteLecture()}, "Fiabilité de la lecture…"),
      h("button", {class: "discret", onclick: () => dialogueExporterPieces()}, "Exporter des pièces…")]));
   const anomalies = anomaliesRapprochement(), raisonDe = new Map(anomalies.filter(a => a.j && a.genre !== "fournisseur non reconnu").map(a => [a.j.id, a.raison]));
@@ -9129,9 +9235,12 @@ declarerEcran("justificatifs", {titre: "Justificatifs", rendre(c, etat){
     ouvert && anomalies.length ? tableau([{titre: "Date"}, {titre: "Anomalie"}, {titre: "Fournisseur ou libellé"}, {titre: "Montant", num: true}, {titre: "Piste"}, {titre: ""}], anomalies, {classe: "serre", limite: 60, ligne: a =>
       h("tr", {class: "cliquable" + (a.j && a.j === j ? " choisie" : ""), onclick: () => { if (a.j){ etat.choisi = a.j.id; rafraichirEcran(); window.scrollTo(0, 0); } else aller("operations", {compte: a.op.compte, mois: a.op.date.slice(0, 7), choisie: a.op.id}); }},
         h("td", null, dateFr(a.date)), h("td", null, a.genre), h("td", null, a.nom), h("td", {class: "num"}, euros(a.montant)), h("td", {class: "petit"}, a.raison),
-        h("td", null, a.piece ? h("button", {class: "mini primaire", title: "Rattacher cette pièce à ce débit malgré l'écart de montant", onclick: async e => { e.stopPropagation();
+        h("td", null, a.debit ? h("button", {class: "mini primaire", title: "Rattacher cette pièce à ce débit ; son moyen de paiement devient celui du relevé", onclick: async e => { e.stopPropagation();
+            const ch = changementsRapprochement([a.j], a.debit);
+            if (await confirmer("Rattacher la pièce « " + a.nom + " » de " + euros(a.j.montant) + " (" + dateFr(a.j.date) + ", " + (a.j.carte ? libelleMoyen(a.j.carte) : "sans moyen de paiement") + ") au débit « " + a.debit.libelle + " » du " + dateFr(a.debit.date) + " sur " + libelleCompte(a.debit.compte) + " ?" + (ch.length ? " L'opération changera : " + ch.join(" ; ") + "." : ""), "Rattacher")){ lierPieceSaisie(a.j, a.debit); message("Pièce rattachée."); rafraichirEcran(); } }}, "Rattacher à ce débit") : null,
+          a.piece ? h("button", {class: "mini primaire", title: "Rattacher cette pièce à ce débit malgré l'écart de montant", onclick: async e => { e.stopPropagation();
             const ecart = Math.abs(a.op.montant) - a.piece.montant;
-            if (await confirmer("Rapprocher la pièce « " + (a.piece.commercantNom || a.piece.raisonSociale || "?") + " » de " + euros(a.piece.montant) + " (" + dateFr(a.piece.date) + ") du débit « " + a.nom + " » de " + euros(-a.op.montant) + " (" + dateFr(a.op.date) + ") ? Écart de " + eurosSigne(ecart) + " : le relevé fait foi pour les comptes, la pièce garde son montant.", "Rapprocher")){ rapprocherAvecEcart(a.piece, a.op); message("Rapproché, écart de " + eurosSigne(ecart) + " noté sur la pièce."); rafraichirEcran(); } }}, "Rapprocher quand même") : null,
+            if (await confirmer("Rapprocher la pièce « " + (a.piece.commercantNom || a.piece.raisonSociale || "?") + " » de " + euros(a.piece.montant) + " (" + dateFr(a.piece.date) + ") du débit « " + a.nom + " » de " + euros(-a.op.montant) + " (" + dateFr(a.op.date) + ") ? Écart de " + eurosSigne(ecart) + " : le relevé fait foi pour les comptes, la pièce garde son montant." + ((a.piece.ventilationPrevue || []).length && estArrondiSolidaire(-a.op.montant, a.piece.montant) ? " La ventilation du ticket est gardée, l'écart compté en don (arrondi solidaire)." : ""), "Rapprocher")){ rapprocherAvecEcart(a.piece, a.op); message("Rapproché, écart de " + eurosSigne(ecart) + " noté sur la pièce."); rafraichirEcran(); } }}, "Rapprocher quand même") : null,
           a.op ? h("button", {class: "mini discret", title: "Ne plus signaler ce débit (péage, abonnement, achat sans ticket…)", onclick: e => { e.stopPropagation(); enregistrer("operations", Object.assign(a.op, {sansPiece: true})); rafraichirEcran(); }}, "Pas de pièce") : null,
           a.op && a.op.commercant ? h("button", {class: "mini discret", title: "Ne plus signaler les débits de ce fournisseur (péages, abonnements…) ; réversible dans sa fiche", onclick: e => { e.stopPropagation(); const f = obtenir("commercants", a.op.commercant); if (f){ enregistrer("commercants", Object.assign(f, {sansPiece: true})); rafraichirEcran(); } }}, "Jamais pour ce fournisseur") : null))}) : null);
   const sures = propositionsSures();
@@ -9296,7 +9405,13 @@ function ecranRapprochement(j, etat, attente){
     const ligneDate = ligneOcr("Date", date, avisDate(x.date));
     date.addEventListener("change", () => { const iso = date.value; if (!iso) return; vider(ligneDate.querySelector(".confiance")).append(avisDate(iso));
       if (k === 0) dateEntete.textContent = dateFr(iso); });
-    saisie.append(ligneOcr("Type", type, "reconnu"), ligneOcr("Montant", montant, x.origine === "mobile" || x.sansPiece ? "saisi" : "lu"), ligneDate, ligneOcr("N° de facture", num, x.numero ? "lu" : ""),
+    // Montant contredit par le détail du ticket : signalé, et corrigé d'un clic
+    const ligneMontant = ligneOcr("Montant", montant, "");
+    const majMontant = () => { const z = vider(ligneMontant.querySelector(".confiance")), c = totalContredit(x.texteRelu || x.texteOCR, lireMontant(montant.value));
+      if (!c) return z.append(x.origine === "mobile" || x.sansPiece ? "saisi" : "lu");
+      z.append(h("span", {class: "neg"}, "le détail du ticket donne " + euros(c) + " "), h("button", {type: "button", class: "mini", onclick: () => { montant.value = nombre(c); for (const e of ["input", "change"]) montant.dispatchEvent(new Event(e)); }}, "Mettre " + euros(c))); };
+    montant.addEventListener("change", majMontant);
+    saisie.append(ligneOcr("Type", type, "reconnu"), ligneMontant, ligneDate, ligneOcr("N° de facture", num, x.numero ? "lu" : ""),
       ligneOcr("Raison sociale lue", h("input", {type: "text", value: x.raisonSociale || "", readonly: true}), "lu, conservé"),
       ligneOcr("Fournisseur", h("span", {class: "pile"}, listeF, cm), connu && x.fournisseurDevine ? h("span", {class: "neg"}, "deviné dans le texte de la pièce : à confirmer") : connu ? "fichier des fournisseurs" : x.commercantNom ? (x.origine === "mobile" ? "provisoire, saisi sur le téléphone : à confirmer" : "nouveau, lu sur la pièce") : ""), ligneOcr("Nature exacte", nat, ""), sugg,
       // Pièce ventilée : les parts prennent la place de la catégorie, qu'elles remplacent (demande du 03/12/2026 : la
@@ -9316,6 +9431,7 @@ function ecranRapprochement(j, etat, attente){
       for (const c of [date, carte, type]) c.dispatchEvent(new Event("change"));
       repris = true;
     }
+    majMontant();
     const noter = () => {
       const avant = BROUILLONS_JUSTIF.get(x.id) || {};
       const v = Object.fromEntries(Object.entries(ctl).map(([k, c]) => [k, c.value]));
@@ -12150,6 +12266,12 @@ async function formulaireMobile(corps, saisie, t){
   // « 25/11 ») ; la date lue reste proposée d'un clic, pour un vieux ticket photographié après coup.
   if (t && !t.dateLue && t.date && t.photoLe && alerteDateLue(t.date, t.photoLe)) Object.assign(t, {dateLue: t.date, date: t.photoLe});
   const date = champDate({value: t?.date || aujourdhui()});
+  // Montant contredit par le détail du ticket (articles, HT + TVA) : signalé avant l'envoi, corrigé d'un toucher
+  const alerteMontant = h("div", {class: "legende-tel neg", style: {margin: ".2rem 0 0"}});
+  const majAlerteMontant = () => { vider(alerteMontant); const c = totalContredit(t?.texte, lireMontant(montant.value));
+    if (c) alerteMontant.append("Le détail du ticket donne " + euros(c) + ". ", h("button", {type: "button", class: "lien", onclick: () => { montant.value = nombre(c); majAlerteMontant(); }}, "Mettre " + euros(c))); };
+  montant.addEventListener("blur", majAlerteMontant); montant.addEventListener("change", majAlerteMontant);
+  majAlerteMontant();
   const alerteDate = h("div", {class: "legende-tel neg", style: {margin: ".2rem 0 0"}});
   const majAlerteDate = () => {
     vider(alerteDate);
@@ -12230,7 +12352,7 @@ async function formulaireMobile(corps, saisie, t){
     t?.photo && (t.fichier || t.lus) ? h("div", {class: "bloc"}, h("button", {type: "button", class: "gros", onclick: () => photographier(corps, saisie, t)},
       "📷 Photographier la suite du ticket"), h("div", {class: "legende-tel"}, (t.lus ? "Ticket en " + t.lus.length + " morceaux. " : "Ticket trop long ? ")
       + "Photographiez-le du haut vers le bas, en gardant une ou deux lignes de la photo précédente ; à faire avant de remplir la fiche.")) : null,
-    h("div", {class: "bloc"}, h("label", null, "Montant", t?.montant ? h("span", {class: "propose"}, "proposé") : null), montant),
+    h("div", {class: "bloc"}, h("label", null, "Montant", t?.montant ? h("span", {class: "propose"}, "proposé") : null), montant, alerteMontant),
     h("div", {class: "bloc deux", style: {gap: ".6rem"}}, h("div", null, h("label", null, "Date", t?.date ? h("span", {class: "propose"}, "proposé") : null), date), h("div", null, h("label", null, "Payé avec"), carte)), alerteDate,
     h("div", {class: "bloc"}, h("label", null, "Fournisseur", fiche ? h("span", {class: "propose"}, "reconnu") : t ? h("span", {class: "propose"}, "proposé") : null), cm, liste, lu),
     h("div", {class: "bloc"}, h("label", null, "Nature exacte de la dépense"), nat, sugg),
@@ -13506,6 +13628,44 @@ async function autotest(){
       rapprocherAvecEcart(obtenir("justificatifs", jq.id), obtenir("operations", oq.id));
       v("rapprocher quand même : lié, écart noté, plus d'anomalie", [obtenir("justificatifs", jq.id).statut, obtenir("justificatifs", jq.id).ecartMontant, anomaliesRapprochement().some(a => a.op?.id === oq.id)], ["rapproche", 2.06, false]);
       supprimer("justificatifs", jq.id); supprimer("operations", oq.id); supprimer("commercants", fq.id);
+      {
+        // Six corrections du 22/12/2026
+        const NL = String.fromCharCode(10);
+        const tp = ["PRIMEUR ESSAI", "0.926X L38 ENDIVE EXTRA 5,99 4,55 C", "0.346X F43 ORANGE 3,99 1,38 C", "Nombre de lignes:2", "TOTAL HT:5,62", "TOTAL TVA:0,31", "TOTAL TTC:5,93", "CARTE BLEUE:5,93"].join(NL);
+        const ff = ["Votre facture mobile", "total du montant 14,16", "TOTAL HT 11,80", "TOTAL TVA 2,36"].join(NL);
+        const tm = ["EPICERIE ESSAI", "PAIN COMPLET 2,10 A", "LAIT ENTIER 1,45 A", "TOTAL 3,56"].join(NL);   // un article mal lu : rien à dire
+        v("montant contredit par le détail du ticket : signalé ; montant juste, article mal lu, arrondi solidaire, sans texte : rien",
+          [totalContredit(tp, 8.93), totalContredit(tp, 5.93), totalContredit(ff, 14.93), totalContredit(tm, 3.56), totalContredit(tp, 6), totalContredit("", 5), totalContredit(tp, NaN), totalContredit(["Contrat A 100,00", "Contrat B 20,00", "Montant hors taxes 120,00", "Net 144,00"].join(NL), 144), totalContredit(["prélevé au 20.11 13,08", "HT TTC", "10,90 13,08", "TVA payée = 2,18", "régularisation -13,98 €"].join(NL), 13.98)], [5.93, 0, 14.16, 0, 0, 0, 0, 0, 13.08]);
+        const fh = enregistrer("commercants", {nom: "Operateur Essai", alias: [], stats: {"Télécom|Box|Courante|": 5}, natures: {}, categorie: "Télécom", sousCategorie: "Box", nature: "Courante"});
+        const fn = enregistrer("commercants", {nom: "Neuf Essai", alias: [], stats: {}, natures: {}});
+        const op = (o, compte) => enregistrer("operations", Object.assign({compte: compte || carte.id, date: "2027-04-10", libelle: "OPERATEUR ESSAI", commercant: fh.id, categorie: "Télécom", sousCategorie: "Box", nature: "Courante", statut: "propose"}, o));
+        const pj = o => enregistrer("justificatifs", Object.assign({type: "ticket", date: "2027-04-10", carte: "X333", commercant: fh.id, commercantNom: fh.nom, categorie: "Maison", sousCategorie: "Informatique, image et son", natureExacte: "Prise", statut: "a_rapprocher", operations: []}, o));
+        const o1 = op({montant: -29.99}), j1 = pj({montant: 29.99}); lier([j1], o1, false);
+        const o2 = op({montant: -12, commercant: fn.id, libelle: "NEUF ESSAI", categorie: "À préciser", sousCategorie: ""}), j2 = pj({montant: 12, commercant: fn.id, commercantNom: fn.nom}); lier([j2], o2, false);
+        v("achat ponctuel rapproché : l'opération suit la pièce, la fiche garde son habitude ; fiche sans catégorie : elle la prend",
+          [o1.categorie, obtenir("commercants", fh.id).categorie, !!obtenir("commercants", fh.id).fixe, Object.keys(obtenir("commercants", fh.id).stats).length, obtenir("commercants", fh.id).natures.Prise, obtenir("commercants", fn.id).categorie], ["Maison", "Télécom", false, 1, 1, "Maison"]);
+        const vp = [{montant: -20, categorie: "Alimentation", sousCategorie: "Courses"}, {montant: -3.2, categorie: "Maison", sousCategorie: "Droguerie"}], vt = o => (o.ventilation || []).map(x => x.categorie + x.montant).join();
+        const o3 = op({montant: -24}), j3 = pj({montant: 23.2, ventilationPrevue: vp}); rapprocherAvecEcart(j3, o3);
+        const o4 = op({montant: -23.7}), j4 = pj({montant: 23.2, ventilationPrevue: vp}); rapprocherAvecEcart(j4, o4);
+        const o5 = op({montant: -23.2}), j5 = pj({montant: 23.2, ventilationPrevue: vp}); lier([j5], o5, false);
+        v("ventilation gardée malgré l'écart : débit rond, don ; autre écart, part la plus forte ; sans écart, inchangée",
+          [vt(o3), vt(o4), vt(o5), j3.ecartMontant], ["Alimentation-20,Maison-3.2,Dons-0.8", "Alimentation-20.5,Maison-3.2", "Alimentation-20,Maison-3.2", 0.8]);
+        for (const x of [o1, o2, o3, o4, o5]) supprimer("operations", x.id); for (const x of [j1, j2, j3, j4, j5]) supprimer("justificatifs", x.id);
+        // Pièce saisie sur une autre carte, ou ticket du lendemain du débit
+        const c2 = enregistrer("comptes", {nom: "Carte Essai Bis", type: "carte", banque: "LCL", carte: "X444", actif: true});
+        const fin1 = op({montant: -1, date: "2027-05-30", sansPiece: true}), fin2 = op({montant: -1, date: "2027-05-30", sansPiece: true}, c2.id);
+        const o6 = op({montant: -4.89}, c2.id), j6 = pj({montant: 4.89}), o7 = op({montant: -15.99, date: "2027-04-19"}), j7 = pj({montant: 15.99, date: "2027-04-20"}), o8 = op({montant: -7.77, date: "2027-04-10"}), j8 = pj({montant: 7.77, date: "2027-04-17"});
+        const o9 = op({montant: -6.66, date: "2027-05-29"}, c2.id), j9 = pj({montant: 6.66, date: "2027-05-29"});
+        const an = anomaliesRapprochement(), de = j => { const a = an.filter(x => x.j?.id === j.id)[0]; return [a?.genre || "", a?.debit?.id || ""]; }, dit = o => an.some(x => x.op?.id === o.id);
+        v("pièce à rattacher : autre carte (même avant le relevé), veille du ticket ; pas une semaine avant ; débit annoncé une seule fois",
+          [de(j6), de(j7), de(j8), de(j9), dit(o6), dit(o7), dit(o8), dit(o9)], [["pièce à rattacher", o6.id], ["pièce à rattacher", o7.id], ["pièce sans débit", ""], ["pièce à rattacher", o9.id], false, false, true, false]);
+        lierPieceSaisie(j6, o6);
+        v("rattacher : la pièce prend la carte du relevé, plus d'anomalie", [j6.carte, j6.statut, anomaliesRapprochement().some(a => a.j?.id === j6.id || a.op?.id === o6.id)], ["X444", "rapproche", false]);
+        const txt = () => panneauOperation(o8, {}).textContent, avant = txt(); o8.sansPiece = true; const apres = txt(); o6.sansPiece = false;
+        v("« Pas de pièce » dans le détail de l'opération, réversible, absent si une pièce est jointe", [avant.includes("Pas de pièce"), apres.includes("Signaler à nouveau"), panneauOperation(o6, {}).textContent.includes("Pas de pièce")], [true, true, false]);
+        for (const x of [o6, o7, o8, o9, fin1, fin2]) supprimer("operations", x.id); for (const x of [j6, j7, j8, j9]) supprimer("justificatifs", x.id);
+        supprimer("comptes", c2.id); supprimer("commercants", fh.id); supprimer("commercants", fn.id);
+      }
       // Date lue au téléphone loin du jour de la photo (28/11 lu 08/11, constaté le 28/11/2026)
       v("date lue au téléphone : écart au jour de la photo signalé, un chiffre mal lu repéré ; même jour ou 3 jours avant : rien",
         [alerteDateLue("2026-11-08", "2026-11-28"), alerteDateLue("2026-11-28", "2026-11-28"), alerteDateLue("2026-11-25", "2026-11-28"), !!alerteDateLue("2026-11-29", "2026-11-28"), alerteDateLue("2026-11-08", "")],

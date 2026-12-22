@@ -227,6 +227,45 @@ function recapitulatifTva(texte, total){
   return [];
 }
 
+/* Montant saisi contredit par le ticket (22/12/2026 : sur une impression pâle, un 6 lu puis saisi 8 ; le détail du ticket
+   donnait pourtant le bon total). Trois calculs indépendants du total imprimé : somme des articles, total HT + total
+   TVA, récapitulatif par taux. Un seul qui confirme le montant suffit à se taire. L'alerte demande deux calculs
+   concordants, ou un seul dont le résultat est aussi imprimé sur le ticket, ou un HT et une TVA qui se répondent à un
+   taux légal : un article mal lu ne doit pas faire douter d'un montant juste. Arrondi solidaire (montant rond, moins
+   d'un euro au-dessus du ticket) : rien. Renvoie le total calculé, ou 0. */
+function totalContredit(texte, montant){
+  const m0 = Math.round(Math.abs(montant || 0) * 100) / 100;
+  if (!texte || !m0) return 0;
+  const arr = x => Math.round(x * 100) / 100, egal = (a, b) => Math.abs(a - b) < 0.015;
+  const lignes = String(texte).split(/\r?\n/).map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const calculs = [];
+  const articles = lignesArticles(texte, m0);
+  if (articles.length >= 2) calculs.push({c: arr(somme(articles, a => a.montant))});
+  const montantDe = re => { for (const l of lignes){ if (!re.test(norm(l).toUpperCase())) continue; const m = montantsLigne(l); if (m.length === 1) return m[0]; } return 0; };
+  const ht = montantDe(/\bTOTAL H\.? ?T\b/), tva = montantDe(/\bTOTAL (DES )?(T\.? ?V\.? ?A|TAXES)\b/);
+  if (ht > 0 && tva > 0 && tva < ht * 0.21) calculs.push({c: arr(ht + tva), ttc: true, taux: TAUX_TVA.some(t => egal(arr(ht * t / 100), tva))});
+  const i0 = lignes.findIndex(l => RE_DEBUT_RECAP.test(norm(l)));
+  const recap = i0 < 0 ? [] : lignes.slice(i0 + 1, i0 + 9).filter(l => !/TOTAL/i.test(norm(l))).map(lireLigneRecap).filter(x => x.sur && x.taux);
+  if (recap.length && new Set(recap.map(x => x.taux)).size === recap.length) calculs.push({c: arr(somme(recap, x => x.ttc))});
+  // Le montant est aussi confirmé quand un calcul donne son hors taxes (lignes d'une facture imprimées hors taxes)
+  if (calculs.some(x => egal(x.c, m0) || !x.ttc && TAUX_TVA.some(t => egal(arr(x.c * (1 + t / 100)), m0)))) return 0;
+  const imprimes = lignes.flatMap(l => montantsLigne(l));
+  // Facture dont la mise en page sépare les libellés des montants : hors taxes, TVA et total imprimés, qui se répondent à
+  // un taux légal. Retenu s'il n'y a qu'un seul total de ce genre et si le montant saisi n'est imprimé nulle part.
+  // (Un avoir, « -13,90 », n'est pas un total : il ne confirme rien.)
+  const positifs = lignes.flatMap(l => montantsLigne(l.replace(/(^|\s)[-−–] ?\d{1,4}[,.]\d{2}(?!\d)/g, " ")));
+  if (!positifs.some(x => egal(x, m0))){
+    const u = [...new Set(imprimes)], ttc = new Set();
+    for (const h of u) for (const t of TAUX_TVA){ const v = arr(h * t / 100), c = arr(h + v); if (v >= 0.2 && u.some(x => Math.abs(x - v) < 0.006) && u.some(x => Math.abs(x - c) < 0.006)) ttc.add(c); }
+    if (ttc.size === 1) calculs.push({c: [...ttc][0], ttc: true, taux: true});
+  }
+  const desArticles = articles.map(a => a.montant);
+  const imprime = c => imprimes.filter(x => egal(x, c)).length > desArticles.filter(x => egal(x, c)).length;
+  const retenu = calculs.find(x => x.c > 0 && (x.taux || calculs.some(y => y !== x && egal(y.c, x.c)) || imprime(x.c)));
+  if (!retenu || (egal(m0, Math.round(m0)) && m0 > retenu.c && m0 - retenu.c < 1)) return 0;
+  return retenu.c;
+}
+
 /* ---------- Proposition ----------
    Lignes classées par le lexique ; lignes non reconnues et reste non lu dans la catégorie de l'opération. Si les
    lignes lues dépassent le total (lecture fautive), elles sont écartées et seul le récapitulatif de TVA sert :

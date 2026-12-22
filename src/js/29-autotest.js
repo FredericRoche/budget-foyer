@@ -1222,6 +1222,44 @@ async function autotest(){
       rapprocherAvecEcart(obtenir("justificatifs", jq.id), obtenir("operations", oq.id));
       v("rapprocher quand même : lié, écart noté, plus d'anomalie", [obtenir("justificatifs", jq.id).statut, obtenir("justificatifs", jq.id).ecartMontant, anomaliesRapprochement().some(a => a.op?.id === oq.id)], ["rapproche", 2.06, false]);
       supprimer("justificatifs", jq.id); supprimer("operations", oq.id); supprimer("commercants", fq.id);
+      {
+        // Six corrections du 22/12/2026
+        const NL = String.fromCharCode(10);
+        const tp = ["PRIMEUR ESSAI", "0.926X L38 ENDIVE EXTRA 5,99 4,55 C", "0.346X F43 ORANGE 3,99 1,38 C", "Nombre de lignes:2", "TOTAL HT:5,62", "TOTAL TVA:0,31", "TOTAL TTC:5,93", "CARTE BLEUE:5,93"].join(NL);
+        const ff = ["Votre facture mobile", "total du montant 14,16", "TOTAL HT 11,80", "TOTAL TVA 2,36"].join(NL);
+        const tm = ["EPICERIE ESSAI", "PAIN COMPLET 2,10 A", "LAIT ENTIER 1,45 A", "TOTAL 3,56"].join(NL);   // un article mal lu : rien à dire
+        v("montant contredit par le détail du ticket : signalé ; montant juste, article mal lu, arrondi solidaire, sans texte : rien",
+          [totalContredit(tp, 8.93), totalContredit(tp, 5.93), totalContredit(ff, 14.93), totalContredit(tm, 3.56), totalContredit(tp, 6), totalContredit("", 5), totalContredit(tp, NaN), totalContredit(["Contrat A 100,00", "Contrat B 20,00", "Montant hors taxes 120,00", "Net 144,00"].join(NL), 144), totalContredit(["prélevé au 20.11 13,08", "HT TTC", "10,90 13,08", "TVA payée = 2,18", "régularisation -13,98 €"].join(NL), 13.98)], [5.93, 0, 14.16, 0, 0, 0, 0, 0, 13.08]);
+        const fh = enregistrer("commercants", {nom: "Operateur Essai", alias: [], stats: {"Télécom|Box|Courante|": 5}, natures: {}, categorie: "Télécom", sousCategorie: "Box", nature: "Courante"});
+        const fn = enregistrer("commercants", {nom: "Neuf Essai", alias: [], stats: {}, natures: {}});
+        const op = (o, compte) => enregistrer("operations", Object.assign({compte: compte || carte.id, date: "2027-04-10", libelle: "OPERATEUR ESSAI", commercant: fh.id, categorie: "Télécom", sousCategorie: "Box", nature: "Courante", statut: "propose"}, o));
+        const pj = o => enregistrer("justificatifs", Object.assign({type: "ticket", date: "2027-04-10", carte: "X333", commercant: fh.id, commercantNom: fh.nom, categorie: "Maison", sousCategorie: "Informatique, image et son", natureExacte: "Prise", statut: "a_rapprocher", operations: []}, o));
+        const o1 = op({montant: -29.99}), j1 = pj({montant: 29.99}); lier([j1], o1, false);
+        const o2 = op({montant: -12, commercant: fn.id, libelle: "NEUF ESSAI", categorie: "À préciser", sousCategorie: ""}), j2 = pj({montant: 12, commercant: fn.id, commercantNom: fn.nom}); lier([j2], o2, false);
+        v("achat ponctuel rapproché : l'opération suit la pièce, la fiche garde son habitude ; fiche sans catégorie : elle la prend",
+          [o1.categorie, obtenir("commercants", fh.id).categorie, !!obtenir("commercants", fh.id).fixe, Object.keys(obtenir("commercants", fh.id).stats).length, obtenir("commercants", fh.id).natures.Prise, obtenir("commercants", fn.id).categorie], ["Maison", "Télécom", false, 1, 1, "Maison"]);
+        const vp = [{montant: -20, categorie: "Alimentation", sousCategorie: "Courses"}, {montant: -3.2, categorie: "Maison", sousCategorie: "Droguerie"}], vt = o => (o.ventilation || []).map(x => x.categorie + x.montant).join();
+        const o3 = op({montant: -24}), j3 = pj({montant: 23.2, ventilationPrevue: vp}); rapprocherAvecEcart(j3, o3);
+        const o4 = op({montant: -23.7}), j4 = pj({montant: 23.2, ventilationPrevue: vp}); rapprocherAvecEcart(j4, o4);
+        const o5 = op({montant: -23.2}), j5 = pj({montant: 23.2, ventilationPrevue: vp}); lier([j5], o5, false);
+        v("ventilation gardée malgré l'écart : débit rond, don ; autre écart, part la plus forte ; sans écart, inchangée",
+          [vt(o3), vt(o4), vt(o5), j3.ecartMontant], ["Alimentation-20,Maison-3.2,Dons-0.8", "Alimentation-20.5,Maison-3.2", "Alimentation-20,Maison-3.2", 0.8]);
+        for (const x of [o1, o2, o3, o4, o5]) supprimer("operations", x.id); for (const x of [j1, j2, j3, j4, j5]) supprimer("justificatifs", x.id);
+        // Pièce saisie sur une autre carte, ou ticket du lendemain du débit
+        const c2 = enregistrer("comptes", {nom: "Carte Essai Bis", type: "carte", banque: "LCL", carte: "X444", actif: true});
+        const fin1 = op({montant: -1, date: "2027-05-30", sansPiece: true}), fin2 = op({montant: -1, date: "2027-05-30", sansPiece: true}, c2.id);
+        const o6 = op({montant: -4.89}, c2.id), j6 = pj({montant: 4.89}), o7 = op({montant: -15.99, date: "2027-04-19"}), j7 = pj({montant: 15.99, date: "2027-04-20"}), o8 = op({montant: -7.77, date: "2027-04-10"}), j8 = pj({montant: 7.77, date: "2027-04-17"});
+        const o9 = op({montant: -6.66, date: "2027-05-29"}, c2.id), j9 = pj({montant: 6.66, date: "2027-05-29"});
+        const an = anomaliesRapprochement(), de = j => { const a = an.filter(x => x.j?.id === j.id)[0]; return [a?.genre || "", a?.debit?.id || ""]; }, dit = o => an.some(x => x.op?.id === o.id);
+        v("pièce à rattacher : autre carte (même avant le relevé), veille du ticket ; pas une semaine avant ; débit annoncé une seule fois",
+          [de(j6), de(j7), de(j8), de(j9), dit(o6), dit(o7), dit(o8), dit(o9)], [["pièce à rattacher", o6.id], ["pièce à rattacher", o7.id], ["pièce sans débit", ""], ["pièce à rattacher", o9.id], false, false, true, false]);
+        lierPieceSaisie(j6, o6);
+        v("rattacher : la pièce prend la carte du relevé, plus d'anomalie", [j6.carte, j6.statut, anomaliesRapprochement().some(a => a.j?.id === j6.id || a.op?.id === o6.id)], ["X444", "rapproche", false]);
+        const txt = () => panneauOperation(o8, {}).textContent, avant = txt(); o8.sansPiece = true; const apres = txt(); o6.sansPiece = false;
+        v("« Pas de pièce » dans le détail de l'opération, réversible, absent si une pièce est jointe", [avant.includes("Pas de pièce"), apres.includes("Signaler à nouveau"), panneauOperation(o6, {}).textContent.includes("Pas de pièce")], [true, true, false]);
+        for (const x of [o6, o7, o8, o9, fin1, fin2]) supprimer("operations", x.id); for (const x of [j6, j7, j8, j9]) supprimer("justificatifs", x.id);
+        supprimer("comptes", c2.id); supprimer("commercants", fh.id); supprimer("commercants", fn.id);
+      }
       // Date lue au téléphone loin du jour de la photo (28/11 lu 08/11, constaté le 28/11/2026)
       v("date lue au téléphone : écart au jour de la photo signalé, un chiffre mal lu repéré ; même jour ou 3 jours avant : rien",
         [alerteDateLue("2026-11-08", "2026-11-28"), alerteDateLue("2026-11-28", "2026-11-28"), alerteDateLue("2026-11-25", "2026-11-28"), !!alerteDateLue("2026-11-29", "2026-11-28"), alerteDateLue("2026-11-08", "")],

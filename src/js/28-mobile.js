@@ -154,6 +154,12 @@ async function formulaireMobile(corps, saisie, t){
   // « 25/11 ») ; la date lue reste proposée d'un clic, pour un vieux ticket photographié après coup.
   if (t && !t.dateLue && t.date && t.photoLe && alerteDateLue(t.date, t.photoLe)) Object.assign(t, {dateLue: t.date, date: t.photoLe});
   const date = champDate({value: t?.date || aujourdhui()});
+  // Montant contredit par le détail du ticket (articles, HT + TVA) : signalé avant l'envoi, corrigé d'un toucher
+  const alerteMontant = h("div", {class: "legende-tel neg", style: {margin: ".2rem 0 0"}});
+  const majAlerteMontant = () => { vider(alerteMontant); const c = totalContredit(t?.texte, lireMontant(montant.value));
+    if (c) alerteMontant.append("Le détail du ticket donne " + euros(c) + ". ", h("button", {type: "button", class: "lien", onclick: () => { montant.value = nombre(c); majAlerteMontant(); }}, "Mettre " + euros(c))); };
+  montant.addEventListener("blur", majAlerteMontant); montant.addEventListener("change", majAlerteMontant);
+  majAlerteMontant();
   const alerteDate = h("div", {class: "legende-tel neg", style: {margin: ".2rem 0 0"}});
   const majAlerteDate = () => {
     vider(alerteDate);
@@ -234,7 +240,7 @@ async function formulaireMobile(corps, saisie, t){
     t?.photo && (t.fichier || t.lus) ? h("div", {class: "bloc"}, h("button", {type: "button", class: "gros", onclick: () => photographier(corps, saisie, t)},
       "📷 Photographier la suite du ticket"), h("div", {class: "legende-tel"}, (t.lus ? "Ticket en " + t.lus.length + " morceaux. " : "Ticket trop long ? ")
       + "Photographiez-le du haut vers le bas, en gardant une ou deux lignes de la photo précédente ; à faire avant de remplir la fiche.")) : null,
-    h("div", {class: "bloc"}, h("label", null, "Montant", t?.montant ? h("span", {class: "propose"}, "proposé") : null), montant),
+    h("div", {class: "bloc"}, h("label", null, "Montant", t?.montant ? h("span", {class: "propose"}, "proposé") : null), montant, alerteMontant),
     h("div", {class: "bloc deux", style: {gap: ".6rem"}}, h("div", null, h("label", null, "Date", t?.date ? h("span", {class: "propose"}, "proposé") : null), date), h("div", null, h("label", null, "Payé avec"), carte)), alerteDate,
     h("div", {class: "bloc"}, h("label", null, "Fournisseur", fiche ? h("span", {class: "propose"}, "reconnu") : t ? h("span", {class: "propose"}, "proposé") : null), cm, liste, lu),
     h("div", {class: "bloc"}, h("label", null, "Nature exacte de la dépense"), nat, sugg),

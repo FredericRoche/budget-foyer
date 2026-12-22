@@ -19,7 +19,7 @@ declarerEcran("justificatifs", {titre: "Justificatifs", rendre(c, etat){
   c.appendChild(entete("Justificatifs", (nbValider ? nbValider + " pièce(s) à valider (téléphone ou dépôt) · " : "") + aRapprocher.length + " à rapprocher · " + tous.length + " au total",
     [h("button", {onclick: async () => { const f = await choisirFichier("image/*,application/pdf", true); if (f?.length){ for (const x of f) await importerJustificatifPc(await lireFichier(x)); rafraichirEcran(); } }}, "Ajouter des tickets ou factures…"),
      h("button", {onclick: async () => { const nj = await creerJustificatif({type: "facture", date: aujourdhui(), montant: 0, origine: "pc", sansPiece: true}); etat.choisi = nj.id; message("Saisie sans pièce : complétez-la, puis « Enregistrer la saisie ». La pièce se joindra à réception."); rafraichirEcran(); }}, "Saisie sans pièce"),
-     h("button", {class: "discret", onclick: () => { const n = rapprocherTout(); message(n + " rapprochement(s) fait(s) d'office ; ceux qui changeraient fournisseur ou catégorie sont proposés, à confirmer."); rafraichirEcran(); }}, "Relancer le rapprochement"),
+     h("button", {class: "discret", onclick: () => { const n = rapprocherTout(); message(n + " rapprochement(s) fait(s) d'office ; les cas qui demandent votre accord sont proposés, avec leur motif."); rafraichirEcran(); }}, "Relancer le rapprochement"),
      h("button", {class: "discret", onclick: () => dialogueFiabiliteLecture()}, "Fiabilité de la lecture…"),
      h("button", {class: "discret", onclick: () => dialogueExporterPieces()}, "Exporter des pièces…")]));
   const anomalies = anomaliesRapprochement(), raisonDe = new Map(anomalies.filter(a => a.j && a.genre !== "fournisseur non reconnu").map(a => [a.j.id, a.raison]));
@@ -35,9 +35,12 @@ declarerEcran("justificatifs", {titre: "Justificatifs", rendre(c, etat){
     ouvert && anomalies.length ? tableau([{titre: "Date"}, {titre: "Anomalie"}, {titre: "Fournisseur ou libellé"}, {titre: "Montant", num: true}, {titre: "Piste"}, {titre: ""}], anomalies, {classe: "serre", limite: 60, ligne: a =>
       h("tr", {class: "cliquable" + (a.j && a.j === j ? " choisie" : ""), onclick: () => { if (a.j){ etat.choisi = a.j.id; rafraichirEcran(); window.scrollTo(0, 0); } else aller("operations", {compte: a.op.compte, mois: a.op.date.slice(0, 7), choisie: a.op.id}); }},
         h("td", null, dateFr(a.date)), h("td", null, a.genre), h("td", null, a.nom), h("td", {class: "num"}, euros(a.montant)), h("td", {class: "petit"}, a.raison),
-        h("td", null, a.piece ? h("button", {class: "mini primaire", title: "Rattacher cette pièce à ce débit malgré l'écart de montant", onclick: async e => { e.stopPropagation();
+        h("td", null, a.debit ? h("button", {class: "mini primaire", title: "Rattacher cette pièce à ce débit ; son moyen de paiement devient celui du relevé", onclick: async e => { e.stopPropagation();
+            const ch = changementsRapprochement([a.j], a.debit);
+            if (await confirmer("Rattacher la pièce « " + a.nom + " » de " + euros(a.j.montant) + " (" + dateFr(a.j.date) + ", " + (a.j.carte ? libelleMoyen(a.j.carte) : "sans moyen de paiement") + ") au débit « " + a.debit.libelle + " » du " + dateFr(a.debit.date) + " sur " + libelleCompte(a.debit.compte) + " ?" + (ch.length ? " L'opération changera : " + ch.join(" ; ") + "." : ""), "Rattacher")){ lierPieceSaisie(a.j, a.debit); message("Pièce rattachée."); rafraichirEcran(); } }}, "Rattacher à ce débit") : null,
+          a.piece ? h("button", {class: "mini primaire", title: "Rattacher cette pièce à ce débit malgré l'écart de montant", onclick: async e => { e.stopPropagation();
             const ecart = Math.abs(a.op.montant) - a.piece.montant;
-            if (await confirmer("Rapprocher la pièce « " + (a.piece.commercantNom || a.piece.raisonSociale || "?") + " » de " + euros(a.piece.montant) + " (" + dateFr(a.piece.date) + ") du débit « " + a.nom + " » de " + euros(-a.op.montant) + " (" + dateFr(a.op.date) + ") ? Écart de " + eurosSigne(ecart) + " : le relevé fait foi pour les comptes, la pièce garde son montant.", "Rapprocher")){ rapprocherAvecEcart(a.piece, a.op); message("Rapproché, écart de " + eurosSigne(ecart) + " noté sur la pièce."); rafraichirEcran(); } }}, "Rapprocher quand même") : null,
+            if (await confirmer("Rapprocher la pièce « " + (a.piece.commercantNom || a.piece.raisonSociale || "?") + " » de " + euros(a.piece.montant) + " (" + dateFr(a.piece.date) + ") du débit « " + a.nom + " » de " + euros(-a.op.montant) + " (" + dateFr(a.op.date) + ") ? Écart de " + eurosSigne(ecart) + " : le relevé fait foi pour les comptes, la pièce garde son montant." + ((a.piece.ventilationPrevue || []).length && estArrondiSolidaire(-a.op.montant, a.piece.montant) ? " La ventilation du ticket est gardée, l'écart compté en don (arrondi solidaire)." : ""), "Rapprocher")){ rapprocherAvecEcart(a.piece, a.op); message("Rapproché, écart de " + eurosSigne(ecart) + " noté sur la pièce."); rafraichirEcran(); } }}, "Rapprocher quand même") : null,
           a.op ? h("button", {class: "mini discret", title: "Ne plus signaler ce débit (péage, abonnement, achat sans ticket…)", onclick: e => { e.stopPropagation(); enregistrer("operations", Object.assign(a.op, {sansPiece: true})); rafraichirEcran(); }}, "Pas de pièce") : null,
           a.op && a.op.commercant ? h("button", {class: "mini discret", title: "Ne plus signaler les débits de ce fournisseur (péages, abonnements…) ; réversible dans sa fiche", onclick: e => { e.stopPropagation(); const f = obtenir("commercants", a.op.commercant); if (f){ enregistrer("commercants", Object.assign(f, {sansPiece: true})); rafraichirEcran(); } }}, "Jamais pour ce fournisseur") : null))}) : null);
   const sures = propositionsSures();
@@ -202,7 +205,13 @@ function ecranRapprochement(j, etat, attente){
     const ligneDate = ligneOcr("Date", date, avisDate(x.date));
     date.addEventListener("change", () => { const iso = date.value; if (!iso) return; vider(ligneDate.querySelector(".confiance")).append(avisDate(iso));
       if (k === 0) dateEntete.textContent = dateFr(iso); });
-    saisie.append(ligneOcr("Type", type, "reconnu"), ligneOcr("Montant", montant, x.origine === "mobile" || x.sansPiece ? "saisi" : "lu"), ligneDate, ligneOcr("N° de facture", num, x.numero ? "lu" : ""),
+    // Montant contredit par le détail du ticket : signalé, et corrigé d'un clic
+    const ligneMontant = ligneOcr("Montant", montant, "");
+    const majMontant = () => { const z = vider(ligneMontant.querySelector(".confiance")), c = totalContredit(x.texteRelu || x.texteOCR, lireMontant(montant.value));
+      if (!c) return z.append(x.origine === "mobile" || x.sansPiece ? "saisi" : "lu");
+      z.append(h("span", {class: "neg"}, "le détail du ticket donne " + euros(c) + " "), h("button", {type: "button", class: "mini", onclick: () => { montant.value = nombre(c); for (const e of ["input", "change"]) montant.dispatchEvent(new Event(e)); }}, "Mettre " + euros(c))); };
+    montant.addEventListener("change", majMontant);
+    saisie.append(ligneOcr("Type", type, "reconnu"), ligneMontant, ligneDate, ligneOcr("N° de facture", num, x.numero ? "lu" : ""),
       ligneOcr("Raison sociale lue", h("input", {type: "text", value: x.raisonSociale || "", readonly: true}), "lu, conservé"),
       ligneOcr("Fournisseur", h("span", {class: "pile"}, listeF, cm), connu && x.fournisseurDevine ? h("span", {class: "neg"}, "deviné dans le texte de la pièce : à confirmer") : connu ? "fichier des fournisseurs" : x.commercantNom ? (x.origine === "mobile" ? "provisoire, saisi sur le téléphone : à confirmer" : "nouveau, lu sur la pièce") : ""), ligneOcr("Nature exacte", nat, ""), sugg,
       // Pièce ventilée : les parts prennent la place de la catégorie, qu'elles remplacent (demande du 03/12/2026 : la
@@ -222,6 +231,7 @@ function ecranRapprochement(j, etat, attente){
       for (const c of [date, carte, type]) c.dispatchEvent(new Event("change"));
       repris = true;
     }
+    majMontant();
     const noter = () => {
       const avant = BROUILLONS_JUSTIF.get(x.id) || {};
       const v = Object.fromEntries(Object.entries(ctl).map(([k, c]) => [k, c.value]));

@@ -137,6 +137,17 @@ function apprendreCorrection(op){
   Object.assign(c, {categorie: op.categorie, sousCategorie: op.sousCategorie || "", nature: op.nature || "", lieu: op.lieu || "", fixe: true});
   apprendre(op);
 }
+/* Classement venu d'une pièce rapprochée (22/12/2026) : un achat ponctuel (un accessoire dans une boutique dont on a
+   l'abonnement, un livre offert) ne change pas la catégorie habituelle d'un fournisseur déjà classé, et n'entre pas
+   dans ses statistiques ; la nature exacte est retenue. Fournisseur sans catégorie, ou même classement : apprentissage
+   ordinaire. L'habitude se change dans la fiche ou dans le détail de l'opération. */
+function apprendreDePiece(op){
+  const c = op.commercant ? obtenir("commercants", op.commercant) : null;
+  if (!c || !c.categorie || (c.categorie === op.categorie && (c.sousCategorie || "") === (op.sousCategorie || ""))) return apprendre(op);
+  if (!op.natureExacte) return;
+  c.natures = c.natures || {}; c.natures[op.natureExacte] = (c.natures[op.natureExacte] || 0) + 1;
+  enregistrer("commercants", c);
+}
 function recalculerDefaut(c){
   if (c.fixe) return;
   const entrees = Object.entries(c.stats || {}); const total = somme(entrees, e => e[1]);
@@ -253,8 +264,8 @@ function ajouterCategorieSilencieuse(cat, sous){
   ajouterCategorie(cat, sous);
 }
 /* Validation (par l'utilisateur) d'un classement : verrouille l'opération et nourrit la fiche. */
-function validerClassement(op, corrige){
+function validerClassement(op, corrige, dePiece){
   op.statut = "classe"; op.verrou = true;
-  if (corrige) apprendreCorrection(op); else apprendre(op);
+  if (dePiece) apprendreDePiece(op); else if (corrige) apprendreCorrection(op); else apprendre(op);
   enregistrer("operations", op);
 }
