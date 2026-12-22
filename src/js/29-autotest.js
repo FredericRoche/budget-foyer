@@ -951,6 +951,15 @@ async function autotest(){
         v("en-cours : seules les vraies attentes", [f.n, Math.round(f.montant * 100) / 100], [2, 53.53]);
         for (const x of js) supprimer("justificatifs", x.id); for (const x of os) supprimer("operations", x.id); for (const x of [c1, c2]) supprimer("comptes", x.id);
       }
+      {
+        // Encours par carte (22/12/2026) : achats non débités, plus les pièces en attente de cette carte, sans celles déjà débitées
+        const c1 = enregistrer("comptes", {nom: "Carte essai encours", type: "carte", banque: "Essai", carte: "X973", actif: true}), auj = aujourdhui();
+        const os = [[-10, -30.25, null], [-3, -20.5, null], [-3, 5, null], [-40, -99, ajouterJours(auj, -12)]].map(([j, montant, dateDebit]) => enregistrer("operations", {compte: c1.id, date: ajouterJours(auj, j), dateDebit, montant, libelle: "ESSAI ENCOURS", categorie: "Divers", statut: "classe", justificatifs: []}));
+        const js = [["X973", 10.1], ["X973", 20.5], ["AMEX", 7]].map(([carte, montant]) => enregistrer("justificatifs", {type: "ticket", date: auj, montant, carte, statut: "a_rapprocher", operations: []}));
+        const x = encoursParCarte(new Map([[js[1].id, "debit"]])).find(y => y.compte.id === c1.id);
+        v("encours par carte : banque, saisi en attente, total", x && [x.banque, x.saisi, x.n, x.total, x.recu], [45.75, 10.1, 1, 55.85, ajouterJours(auj, -3)]);
+        for (const y of js) supprimer("justificatifs", y.id); for (const y of os) supprimer("operations", y.id); supprimer("comptes", c1.id);
+      }
       v("factures : montants entiers en euros", [f1.montant, f1.type, f2.montant, f2.type], [1070, "facture", 4272, "facture"]);
     }
     const t1 = extraireTicket("BOUCHERIE ST-VICTOR\nSARL VIANDES ST VICTOR\n12 rue Exemple\nGigot 1,2 kg 38,40\nSaucisses x6 10,20\nTOTAL TTC 48,60\nCB 48,60\n12/03/2027 10:48\nSIRET 123 456 789 00012");

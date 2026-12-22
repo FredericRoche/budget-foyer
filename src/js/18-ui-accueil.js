@@ -93,6 +93,15 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
       h("table", {class: "serre", style: {width: "100%"}}, h("tbody", null, lignesM.map(([lib, v]) => h("tr", null, h("td", null, lib),
         h("td", {class: "num" + (v != null && v < 0 ? " neg" : "")}, v == null ? "—" : euros(v, 0)))))),
       h("p", {class: "note"}, "Détail jour par jour, seuils et virements à prévoir : écran Trésorerie."));
+    // Encours des cartes (demande du 22/12/2026) : au centime, pour se comparer d'un coup d'œil à l'encours affiché par la banque
+    const ec = encoursParCarte(dejaReleve);
+    if (ec.length) carteTreso.append(h("h3", {style: {marginTop: ".8rem"}}, "Encours des cartes"),
+      tableau([{titre: "Carte"}, {titre: "En banque", num: true}, {titre: "Saisi, pas encore en banque", num: true}, {titre: "Total", num: true}],
+        ec.concat([{total: somme(ec, x => x.total), banque: somme(ec, x => x.banque), saisi: somme(ec, x => x.saisi), somme: true}]), {classe: "serre", ligne: x =>
+        h("tr", {class: x.somme ? "total" : "cliquable", onclick: x.somme ? null : () => aller("operations", {compte: x.compte.id, nonDebitees: true, mois: ""})},
+          h("td", null, x.somme ? "Total" : x.compte.nom, x.recu ? h("div", {class: "petit discret"}, (x.depuis ? "achats du " + dateCourte(x.depuis) + " au " : "reçu jusqu'au ") + dateCourte(x.recu)) : null),
+          h("td", {class: "num"}, euros(x.banque)), h("td", {class: "num"}, x.saisi ? euros(x.saisi) : "—"), h("td", {class: "num"}, h("strong", null, euros(x.total))))}),
+      h("p", {class: "note"}, "Achats pas encore débités du compte, à comparer à l'encours affiché par la banque. L'encours court depuis le dernier arrêté de la carte : il ne se confond pas avec les dépenses du mois."));
   }
   const li = (n, texte, ecran, bouton) => n ? h("li", null, h("span", null, h("span", {class: "compte-traiter"}, String(n)), " " + texte), h("button", {class: "mini", onclick: () => aller(ecran)}, bouton)) : null;
   const autos = vivants("justificatifs").filter(j => j.auto && !j.vu).length;

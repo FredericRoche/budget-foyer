@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-nAx1Eori8Hi/SYWCMXNXn0kE6UVmsUBeAklcZOss3qI=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-GZXBzXofe8QTbHfPgV+QTMw1tWlGeupozWVjyhOKMT0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-22.1943";
+const VERSION_APP = "2026-12-22.2102";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -6800,6 +6800,18 @@ function encoursCarte(c, date){
   const limite = ajouterJours(date, -ANCIENNETE_ENCOURS);
   return {recents: tous.filter(x => x.date > limite), anciens: tous.filter(x => x.date <= limite)};
 }
+/* Encours par carte (22/12/2026) : ce que la banque connaît (achats importés non débités, le chiffre de l'encours affiché
+   par la banque à la date de l'export), ce qui est saisi et pas encore au relevé, et la somme des deux.
+   dejaReleve : pièces dont le débit est déjà arrivé (piecesDejaAuReleve), à ne pas ajouter. */
+function encoursParCarte(dejaReleve){
+  const recues = new Map(fraicheurReleves().map(x => [x.compte.id, x.date]));
+  return vivants("comptes").filter(c => c.type === "carte" && c.actif !== false).map(c => {
+    const ops = encoursCarte(c, aujourdhui()).recents;
+    const s = c.carte && c.carte !== "LCL-NV" ? encoursSaisis(j => j.carte === c.carte && !dejaReleve.has(j.id)) : {n: 0, montant: 0};
+    const banque = Math.round(-somme(ops, o => o.montant) * 100) / 100, saisi = Math.round(s.montant * 100) / 100;
+    return {compte: c, banque, saisi, n: s.n, total: Math.round((banque + saisi) * 100) / 100, depuis: ops.map(o => o.date).sort()[0] || "", recu: recues.get(c.id) || ""};
+  }).filter(x => Math.abs(x.banque) > 0.004 || x.n);
+}
 /* Flux passés du compte suivi, mois par mois, d'après les opérations importées (relevés) : entrées et sorties
    (dont débits des cartes), virements entre comptes à part (net), plus bas et solde de fin. Les soldes partent
    du solde connu à la date d'arrivée et remontent le temps opération par opération : le tableau s'enchaîne
@@ -7653,6 +7665,15 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
       h("table", {class: "serre", style: {width: "100%"}}, h("tbody", null, lignesM.map(([lib, v]) => h("tr", null, h("td", null, lib),
         h("td", {class: "num" + (v != null && v < 0 ? " neg" : "")}, v == null ? "—" : euros(v, 0)))))),
       h("p", {class: "note"}, "Détail jour par jour, seuils et virements à prévoir : écran Trésorerie."));
+    // Encours des cartes (demande du 22/12/2026) : au centime, pour se comparer d'un coup d'œil à l'encours affiché par la banque
+    const ec = encoursParCarte(dejaReleve);
+    if (ec.length) carteTreso.append(h("h3", {style: {marginTop: ".8rem"}}, "Encours des cartes"),
+      tableau([{titre: "Carte"}, {titre: "En banque", num: true}, {titre: "Saisi, pas encore en banque", num: true}, {titre: "Total", num: true}],
+        ec.concat([{total: somme(ec, x => x.total), banque: somme(ec, x => x.banque), saisi: somme(ec, x => x.saisi), somme: true}]), {classe: "serre", ligne: x =>
+        h("tr", {class: x.somme ? "total" : "cliquable", onclick: x.somme ? null : () => aller("operations", {compte: x.compte.id, nonDebitees: true, mois: ""})},
+          h("td", null, x.somme ? "Total" : x.compte.nom, x.recu ? h("div", {class: "petit discret"}, (x.depuis ? "achats du " + dateCourte(x.depuis) + " au " : "reçu jusqu'au ") + dateCourte(x.recu)) : null),
+          h("td", {class: "num"}, euros(x.banque)), h("td", {class: "num"}, x.saisi ? euros(x.saisi) : "—"), h("td", {class: "num"}, h("strong", null, euros(x.total))))}),
+      h("p", {class: "note"}, "Achats pas encore débités du compte, à comparer à l'encours affiché par la banque. L'encours court depuis le dernier arrêté de la carte : il ne se confond pas avec les dépenses du mois."));
   }
   const li = (n, texte, ecran, bouton) => n ? h("li", null, h("span", null, h("span", {class: "compte-traiter"}, String(n)), " " + texte), h("button", {class: "mini", onclick: () => aller(ecran)}, bouton)) : null;
   const autos = vivants("justificatifs").filter(j => j.auto && !j.vu).length;
@@ -13174,6 +13195,15 @@ async function autotest(){
         const f = encoursSaisis(j => js.includes(j) && !d.has(j.id));
         v("en-cours : seules les vraies attentes", [f.n, Math.round(f.montant * 100) / 100], [2, 53.53]);
         for (const x of js) supprimer("justificatifs", x.id); for (const x of os) supprimer("operations", x.id); for (const x of [c1, c2]) supprimer("comptes", x.id);
+      }
+      {
+        // Encours par carte (22/12/2026) : achats non débités, plus les pièces en attente de cette carte, sans celles déjà débitées
+        const c1 = enregistrer("comptes", {nom: "Carte essai encours", type: "carte", banque: "Essai", carte: "X973", actif: true}), auj = aujourdhui();
+        const os = [[-10, -30.25, null], [-3, -20.5, null], [-3, 5, null], [-40, -99, ajouterJours(auj, -12)]].map(([j, montant, dateDebit]) => enregistrer("operations", {compte: c1.id, date: ajouterJours(auj, j), dateDebit, montant, libelle: "ESSAI ENCOURS", categorie: "Divers", statut: "classe", justificatifs: []}));
+        const js = [["X973", 10.1], ["X973", 20.5], ["AMEX", 7]].map(([carte, montant]) => enregistrer("justificatifs", {type: "ticket", date: auj, montant, carte, statut: "a_rapprocher", operations: []}));
+        const x = encoursParCarte(new Map([[js[1].id, "debit"]])).find(y => y.compte.id === c1.id);
+        v("encours par carte : banque, saisi en attente, total", x && [x.banque, x.saisi, x.n, x.total, x.recu], [45.75, 10.1, 1, 55.85, ajouterJours(auj, -3)]);
+        for (const y of js) supprimer("justificatifs", y.id); for (const y of os) supprimer("operations", y.id); supprimer("comptes", c1.id);
       }
       v("factures : montants entiers en euros", [f1.montant, f1.type, f2.montant, f2.type], [1070, "facture", 4272, "facture"]);
     }

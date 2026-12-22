@@ -77,6 +77,18 @@ function encoursCarte(c, date){
   const limite = ajouterJours(date, -ANCIENNETE_ENCOURS);
   return {recents: tous.filter(x => x.date > limite), anciens: tous.filter(x => x.date <= limite)};
 }
+/* Encours par carte (22/12/2026) : ce que la banque connaît (achats importés non débités, le chiffre de l'encours affiché
+   par la banque à la date de l'export), ce qui est saisi et pas encore au relevé, et la somme des deux.
+   dejaReleve : pièces dont le débit est déjà arrivé (piecesDejaAuReleve), à ne pas ajouter. */
+function encoursParCarte(dejaReleve){
+  const recues = new Map(fraicheurReleves().map(x => [x.compte.id, x.date]));
+  return vivants("comptes").filter(c => c.type === "carte" && c.actif !== false).map(c => {
+    const ops = encoursCarte(c, aujourdhui()).recents;
+    const s = c.carte && c.carte !== "LCL-NV" ? encoursSaisis(j => j.carte === c.carte && !dejaReleve.has(j.id)) : {n: 0, montant: 0};
+    const banque = Math.round(-somme(ops, o => o.montant) * 100) / 100, saisi = Math.round(s.montant * 100) / 100;
+    return {compte: c, banque, saisi, n: s.n, total: Math.round((banque + saisi) * 100) / 100, depuis: ops.map(o => o.date).sort()[0] || "", recu: recues.get(c.id) || ""};
+  }).filter(x => Math.abs(x.banque) > 0.004 || x.n);
+}
 /* Flux passés du compte suivi, mois par mois, d'après les opérations importées (relevés) : entrées et sorties
    (dont débits des cartes), virements entre comptes à part (net), plus bas et solde de fin. Les soldes partent
    du solde connu à la date d'arrivée et remontent le temps opération par opération : le tableau s'enchaîne
