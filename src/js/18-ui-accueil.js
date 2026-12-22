@@ -26,12 +26,19 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   const tb = somme(lignes.filter(l => l.ligne), l => l.budget), tr = somme(lignes, l => l.realise) - depensesProjets(borneB(an + "-" + pad2(mo) + "-01"), finMo, regP);
   // Dépenses du mois saisies (tickets, factures, chèques) dont l'opération n'est pas encore au relevé,
   // retenues selon la même règle que le réalisé (hors « Hors budget » et revenus)
-  const piecesEnAttente = vivants("justificatifs").filter(j => pieceOuverte(j) && j.carte !== "ESPECES" && !estNoteFrais(j) && (j.date || "").slice(0, 7) === an + "-" + pad2(mo) && !estDepenseProjet(j, regP, true)
+  // Une pièce dont le débit est déjà arrivé n'est plus en attente : l'ajouter compterait l'achat deux fois (22/12/2026)
+  const dejaReleve = piecesDejaAuReleve();
+  const piecesAnnee = vivants("justificatifs").filter(j => pieceOuverte(j) && !dejaReleve.has(j.id) && j.carte !== "ESPECES" && !estNoteFrais(j) && (j.date || "") >= borneB(an + "-01-01") && j.date <= finMo && !estDepenseProjet(j, regP, true)
     && (n => !NATURES_HORS_RESULTAT.includes(n) && n !== "Revenu")((budget?.lignes || []).find(x => x.categorie === j.categorie && (x.sousCategorie || "") === (j.sousCategorie || ""))?.nature || natureParDefaut(j.categorie)));
   // Ticket ventilé avant le relevé : ses parts « Hors budget » (avances pour un proche) ne sont pas des charges
-  const taEnAttente = somme(piecesEnAttente, j => (j.montant || 0) - somme((j.ventilationPrevue || []).filter(p => horsResultat(p)), p => Math.abs(p.montant || 0)));
+  const partCourante = j => (j.montant || 0) - somme((j.ventilationPrevue || []).filter(p => horsResultat(p)), p => Math.abs(p.montant || 0));
+  const piecesEnAttente = piecesAnnee.filter(j => j.date.slice(0, 7) === an + "-" + pad2(mo));
+  // Pilotage au jour le jour (22/12/2026) : « Dépensé » et « Reste à dépenser » comptent les achats dès leur saisie,
+  // sans attendre l'import hebdomadaire ; la part qui attend le relevé est dite sous le chiffre.
+  const taEnAttente = somme(piecesEnAttente, partCourante), td = tr + taEnAttente;
   const cumulB = budget ? somme(tableauBudget(budget, an, 1, mo, ""), l => l.budget) : 0;
   const cumulR = budget ? somme(tableauBudget(budget, an, 1, mo, ""), l => l.realise) - depensesProjets(borneB(an + "-01-01"), finMo, regP) : 0;
+  const cumulD = cumulR + somme(piecesAnnee, partCourante);
   const sim = simulerTresorerie(); const ana = ETAT_TRESO_CACHE || analyseTresorerie(sim);
   const bil = bilan(aujourdhui()); const bil0 = bilan(an + "-01-01");
   const ind = h("div", {class: "indicateurs"});
@@ -45,12 +52,12 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
       h("div", {class: "det"}, eurosSigne(Math.round(rA.courant / 12)) + " par mois · solde de l'année " + eurosSigne(Math.round(rA.soldeFinal)))));
   } else {
   ind.appendChild(h("div", {class: "indicateur"}, h("div", {class: "lib"}, "Dépensé en " + MOIS_LONG[mo - 1]),
-    h("div", {class: "val"}, euros(tr, 0)), h("div", {class: "det"}, budget ? "pour un budget de " + euros(tb, 0) + " · hors projets" : "aucun budget pour " + an),
-    taEnAttente > 0.5 ? h("div", {class: "det discret"}, "+ " + euros(taEnAttente, 0) + " saisis, pas encore au relevé") : null,
-    h("div", {class: "jauge"}, h("span", {class: tr > tb ? "depasse" : "", style: {width: Math.min(100, tb ? tr / tb * 100 : 0) + "%"}}))));
+    h("div", {class: "val"}, euros(td, 0)), h("div", {class: "det"}, budget ? "pour un budget de " + euros(tb, 0) + " · hors projets" : "aucun budget pour " + an),
+    taEnAttente > 0.5 ? h("div", {class: "det discret"}, "dont " + euros(taEnAttente, 0) + " saisis, pas encore au relevé") : null,
+    h("div", {class: "jauge"}, h("span", {class: td > tb ? "depasse" : "", style: {width: Math.min(100, tb ? td / tb * 100 : 0) + "%"}}))));
   ind.appendChild(h("div", {class: "indicateur"}, h("div", {class: "lib"}, "Reste à dépenser"),
-    h("div", {class: "val" + (tb - tr < 0 ? " neg" : "")}, euros(tb - tr, 0)),
-    h("div", {class: "det"}, "cumul " + an + " : ", h("span", {class: cumulB - cumulR >= 0 ? "pos" : "neg"}, euros(Math.abs(cumulB - cumulR), 0)), cumulB - cumulR >= 0 ? " sous le budget" : " au-dessus du budget")));
+    h("div", {class: "val" + (tb - td < 0 ? " neg" : "")}, euros(tb - td, 0)),
+    h("div", {class: "det"}, "cumul " + an + " : ", h("span", {class: cumulB - cumulD >= 0 ? "pos" : "neg"}, euros(Math.abs(cumulB - cumulD), 0)), cumulB - cumulD >= 0 ? " sous le budget" : " au-dessus du budget")));
   }
   ind.appendChild(h("div", {class: "indicateur" + (ana?.premierBas ? " alerte" : "")}, h("div", {class: "lib"}, "Trésorerie au plus bas (12 mois)"),
     h("div", {class: "val"}, ana ? euros(ana.min.solde, 0) : "—"), h("div", {class: "det"}, ana ? "le " + dateFr(ana.min.date) + " · seuil " + euros(LIVRE.parametres.seuilBas, 0) : "pas de compte de trésorerie")));
@@ -74,7 +81,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
     const finSolde = jm.length ? jm[jm.length - 1].solde : sim.soldeDepart;
     const bas = jm.reduce((m, j) => j.solde < m.solde ? j : m, {solde: sim.soldeDepart ?? 0, date: auj});
     const prochain = sim.evenements.find(e => e.montant < 0 && e.date <= ajouterJours(auj, 31));
-    const directs = somme(encoursSaisis().lignes.filter(l => /^(Virements|Chèques)/.test(l.moyen)), l => l.montant);
+    const directs = somme(encoursSaisis(j => !dejaReleve.has(j.id)).lignes.filter(l => /^(Virements|Chèques)/.test(l.moyen)), l => l.montant);
     const imp = vivants("imports").sort((a, b) => a.date < b.date ? 1 : -1)[0];
     const lignesM = [
       ["Solde connu" + (imp ? " (relevé importé le " + dateCourte(imp.date.slice(0, 10)) + ")" : ""), sim.soldeDepart],
@@ -94,11 +101,16 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
     li(a.echeances, "échéance(s) à confirmer", "tresorerie", "Voir"), li(ana?.premierBas ? 1 : 0, "alerte de trésorerie", "tresorerie", "Voir"));
   if (!listeT.children.length) listeT.appendChild(h("li", null, h("span", {class: "discret"}, "Rien en attente.")));
   // Dépenses saisies (justificatifs) pas encore au relevé, par moyen de paiement
-  const enc = encoursSaisis();
+  const enc = encoursSaisis(j => !dejaReleve.has(j.id)), passees = encoursSaisis(j => dejaReleve.has(j.id));
+  const frais = fraicheurReleves();
   const blocEnc = enc.lignes.length ? h("div", null, h("h3", null, "Dépenses saisies, pas encore au relevé"),
     tableau([{titre: "Payé avec"}, {titre: "Nombre", num: true}, {titre: "Montant", num: true}, {titre: "Depuis le"}], enc.lignes.concat([{moyen: "Total", n: enc.n, montant: enc.montant, total: true}]), {classe: "serre", ligne: x =>
       h("tr", {class: (x.total ? "total" : "cliquable"), onclick: x.total ? null : () => aller("justificatifs")}, h("td", null, x.moyen), h("td", {class: "num"}, String(x.n)), h("td", {class: "num"}, euros(x.montant, 0)), h("td", null, x.depuis ? dateFr(x.depuis) : ""))}),
     h("p", {class: "note"}, "Factures et tickets saisis dont l'opération n'est pas encore dans un relevé importé. Les prélèvements, eux, n'apparaissent qu'au relevé.")) : null;
+  // Pièces dont le débit est déjà arrivé, ou dont le relevé est passé sans lui : à régler à la main, non ajoutées au « Dépensé »
+  const blocPassees = passees.n ? h("p", null, h("strong", null, passees.n + " pièce(s), " + euros(passees.montant, 0)), " : relevé déjà reçu, à valider ou à rapprocher à la main (montant, carte ou date à vérifier). Non ajoutées au « Dépensé ». ",
+    h("button", {class: "mini", onclick: () => aller("justificatifs")}, "Voir")) : null;
+  const blocFrais = frais.length ? h("p", {class: "note"}, "Dernière opération reçue : " + frais.map(x => x.compte.nom + " " + dateCourte(x.date)).join(" · ") + ".") : null;
   // Avances remboursables (21/12/2026) : ce que chaque proche doit encore
   const av = avancesARembourser();
   const blocAv = av.length ? h("div", null, h("h3", null, "Avances à rembourser"),
@@ -115,7 +127,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
             + (l.total && Math.abs(l.total - l.montant) > 0.004 ? ", ticket de " + euros(Math.abs(l.total)) : ""))))))),
     h("p", {class: "note"}, "Achats classés ou ventilés en « " + CATEGORIE_AVANCES + " », moins les remboursements classés de même (en liquide : opération positive sur le compte Espèces). Hors budget : ils ne comptent ni dans le réalisé ni dans les statistiques.")) : null;
   grille.append(carteTreso, h("section", {class: "carte"}, h("h2", null, "À traiter"), listeT,
-    autos ? h("p", {class: "note"}, autos + " rapprochement(s) fait(s) depuis le dernier passage, à contrôler et réversibles (« À traiter »)."): null, blocEnc, blocAv));
+    autos ? h("p", {class: "note"}, autos + " rapprochement(s) fait(s) depuis le dernier passage, à contrôler et réversibles (« À traiter »)."): null, blocEnc, blocPassees, blocFrais, blocAv));
   c.appendChild(grille);
 
   // Revenus et résultat de l'année : mêmes chiffres que la version imprimable du budget

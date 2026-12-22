@@ -936,6 +936,21 @@ async function autotest(){
         const en = encoursSaisis();
         vrai("en-cours : virements saisis regroupés par compte", en.lignes.some(l => l.moyen === "Virements · " + cj.nom && l.montant >= 200));
       }
+      {
+        // Pièces ouvertes dont le débit est déjà arrivé (22/12/2026) : débit ressemblant sur une autre carte, montant voisin
+        // chez le même fournisseur, relevé passé sans lui ; un achat plus récent que le relevé reste en attente
+        const c1 = enregistrer("comptes", {nom: "Carte essai relevé A", type: "carte", banque: "Essai", carte: "X971", actif: true});
+        const c2 = enregistrer("comptes", {nom: "Carte essai relevé B", type: "carte", banque: "Essai", carte: "X972", actif: true});
+        const op = (c, date, montant, commercant) => enregistrer("operations", {compte: c.id, date, montant, libelle: "ESSAI RELEVE", commercant, categorie: "Divers", statut: "classe", justificatifs: []});
+        const pc = (date, montant, commercant, type) => enregistrer("justificatifs", {type: type || "ticket", date, montant, commercant, carte: "X971", statut: "a_rapprocher", operations: []});
+        const os = [op(c2, "2048-05-10", -89.17, "fe1"), op(c1, "2048-05-11", -24, "fe2"), op(c1, "2048-05-20", -5.55, "fe3")];
+        const js = [pc("2048-05-10", 89.17, "fe1", "facture"), pc("2048-05-11", 23.2, "fe2"), pc("2048-05-02", 77.77, "fe4"), pc("2048-05-19", 41.41, "fe4"), pc("2048-05-22", 12.12, "fe2")];
+        const d = piecesDejaAuReleve();
+        v("pièces ouvertes : débit déjà arrivé, relevé passé, ou vraiment en attente", js.map(j => d.get(j.id) || "attente"), ["debit", "debit", "passe", "attente", "attente"]);
+        const f = encoursSaisis(j => js.includes(j) && !d.has(j.id));
+        v("en-cours : seules les vraies attentes", [f.n, Math.round(f.montant * 100) / 100], [2, 53.53]);
+        for (const x of js) supprimer("justificatifs", x.id); for (const x of os) supprimer("operations", x.id); for (const x of [c1, c2]) supprimer("comptes", x.id);
+      }
       v("factures : montants entiers en euros", [f1.montant, f1.type, f2.montant, f2.type], [1070, "facture", 4272, "facture"]);
     }
     const t1 = extraireTicket("BOUCHERIE ST-VICTOR\nSARL VIANDES ST VICTOR\n12 rue Exemple\nGigot 1,2 kg 38,40\nSaucisses x6 10,20\nTOTAL TTC 48,60\nCB 48,60\n12/03/2027 10:48\nSIRET 123 456 789 00012");

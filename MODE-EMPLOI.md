@@ -85,7 +85,7 @@ Le téléphone ne peut ni lire les comptes ni relire ses dépôts. Sur le PC, l'
 
 ## 6. Restitution
 
-- **Tableau de bord** : dépensé et reste à dépenser du mois, trésorerie au plus bas, patrimoine net, écarts, répartition par lieu.
+- **Tableau de bord** : dépensé et reste à dépenser du mois (relevés importés, plus les tickets et factures saisis pas encore au relevé), trésorerie au plus bas, patrimoine net, écarts, répartition par lieu.
 - **Budget et réalisé** : par mois, cumul ou année, filtre par lieu. Un clic sur une ligne ouvre ses opérations. Le bouton « Copier pour 2028 » prépare l'année suivante.
 - **Bilan et résultat** : patrimoine à une date (soldes relevés, valorisations lues dans les PDF), compte de résultat par nature, avec un contrôle qui rapproche les deux.
 - **Trésorerie** : la marche courante seule (revenus, budget, impôts), projetée jour par jour sur 12 mois, avec seuils bas et haut, virement conseillé avant un découvert, échéances.

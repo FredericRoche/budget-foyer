@@ -402,15 +402,61 @@ function libelleMoyen(carte){
   const c = vivants("comptes").find(x => x.carte === carte);
   return c ? c.nom : "Carte " + carte;
 }
-function encoursSaisis(){
+function encoursSaisis(filtre){
   const m = new Map();
   // Facture de projet encore à payer : rien n'est émis, elle n'est pas un en-cours (le moyen choisi n'est qu'une intention)
-  for (const j of vivants("justificatifs").filter(x => pieceOuverte(x) && x.carte !== "ESPECES" && !estNoteFrais(x) && !(projetDePiece(x) && statutFacture(x) === "a_payer"))){
+  for (const j of vivants("justificatifs").filter(x => pieceOuverte(x) && x.carte !== "ESPECES" && !estNoteFrais(x) && !(projetDePiece(x) && statutFacture(x) === "a_payer") && (!filtre || filtre(x)))){
     const k = libelleMoyen(j.carte); const g = m.get(k) || m.set(k, {moyen: k, n: 0, montant: 0, depuis: j.date}).get(k);
     g.n++; g.montant += j.montant || 0; if (j.date && j.date < g.depuis) g.depuis = j.date;
   }
   const lignes = [...m.values()].sort((a, b) => b.montant - a.montant);
   return {lignes, n: somme(lignes, x => x.n), montant: somme(lignes, x => x.montant)};
+}
+/* Pièces ouvertes dont le débit est déjà arrivé, ou aurait dû arriver (22/12/2026) : elles ne sont plus « pas encore au
+   relevé » mais à valider ou à rapprocher à la main, et les ajouter au réalisé compterait l'achat deux fois.
+   Renvoie une Map id de pièce → "debit" ou "passe" :
+   - « debit » : un débit sans pièce lui ressemble (montant exact, quel que soit le moyen de paiement ; ou même
+     fournisseur à 25 % près), à 3 jours près (facture : de 7 jours avant à 30 jours après). Un débit ne sert qu'à une pièce ;
+   - « passe » : les opérations reçues sur son moyen de paiement dépassent sa fenêtre (une facture réglée par carte est
+     débitée comme un ticket). Rien n'est écrit : le rapprochement reste décidé ailleurs. */
+function piecesDejaAuReleve(){
+  const pieces = vivants("justificatifs").filter(j => pieceOuverte(j) && j.carte !== "ESPECES" && !estNoteFrais(j) && !(j.operations || []).length);
+  const r = new Map(); if (!pieces.length) return r;
+  const comptes = vivants("comptes").filter(c => c.type === "courant" || c.type === "carte");
+  const derniere = new Map(comptes.map(c => [c.id, ""]));
+  const plusAncienne = pieces.reduce((m, j) => (j.date || "") && j.date < m ? j.date : m, "9999-12-31");
+  const debits = [];
+  for (const o of vivants("operations")){
+    if (!derniere.has(o.compte)) continue;
+    if (o.date > derniere.get(o.compte)) derniere.set(o.compte, o.date);
+    if (o.montant < 0 && !(o.justificatifs || []).length && o.categorie !== "Transfert" && o.date >= ajouterJours(plusAncienne, -7)) debits.push(o);
+  }
+  const paires = [];
+  for (const j of pieces) if (j.date && j.montant > 0) for (const o of debits){
+    const d = ecartJours(j.date, o.date), facture = j.type === "facture" || j.type === "devis";
+    if (facture ? (d < -7 || d > 30) : Math.abs(d) > 3) continue;
+    const ecart = Math.abs(versCentimes(-o.montant) - versCentimes(j.montant)), meme = !!j.commercant && j.commercant === o.commercant;
+    if (ecart && !(meme && ecart <= versCentimes(-o.montant) * 0.25)) continue;
+    paires.push({j, o, cle: (ecart ? 1e6 : 0) + (meme ? 0 : 1e5) + Math.abs(d) * 1000 + Math.min(ecart, 999)});
+  }
+  const pris = new Set();
+  for (const p of paires.sort((a, b) => a.cle - b.cle)) if (!r.has(p.j.id) && !pris.has(p.o.id)){ r.set(p.j.id, "debit"); pris.add(p.o.id); }
+  for (const j of pieces){
+    if (r.has(j.id) || !j.date) continue;
+    const jj = !j.carte && j.carte4 ? Object.assign({}, j, {carte: carteDesChiffres(j.carte4)}) : j;
+    const compat = comptes.filter(c => derniere.get(c.id) && compteCompatible(jj, c) && c.carte !== "LCL-NV");
+    const recu = compat.reduce((m, c) => derniere.get(c.id) > m ? derniere.get(c.id) : m, "");
+    const parCarte = jj.carte === "AMEX" || /^X\d+/.test(jj.carte || "");
+    if (recu && recu >= ajouterJours(j.datePaiement || j.date, parCarte ? LIVRE.parametres.tolTicketApres : fenetre(jj)[1])) r.set(j.id, "passe");
+  }
+  return r;
+}
+/* Dernière opération reçue par compte courant et par carte : jusqu'où vont les chiffres venus des relevés. */
+function fraicheurReleves(){
+  const lim = ajouterJours(aujourdhui(), -ANCIENNETE_ENCOURS), m = new Map();
+  for (const o of vivants("operations")) if (o.date >= lim && o.date <= aujourdhui() && o.date > (m.get(o.compte) || "")) m.set(o.compte, o.date);
+  return vivants("comptes").filter(c => (c.type === "courant" || c.type === "carte") && c.actif !== false && c.carte !== "LCL-NV" && m.has(c.id))
+    .map(c => ({compte: c, date: m.get(c.id)}));
 }
 /* Justificatif déjà enregistré pour le même achat : même montant, même date, même fournisseur (ou même raison sociale lue). */
 function justificatifDejaLa(x){
