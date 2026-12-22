@@ -999,6 +999,36 @@ async function autotest(){
       supprimer("justificatifs", jy.id); supprimer("operations", opY.id); supprimer("commercants", fVrai.id); if (obtenir("commercants", fProv.id)) supprimer("commercants", fProv.id);
     }
     {
+      // La pièce validée prime sur un classement deviné (22/12/2026) ; l'accord reste demandé dans les autres cas, motif dit
+      const f1 = enregistrer("commercants", {nom: "Primeur Essai Motif", alias: [], fixe: true, stats: {}, natures: {}});
+      const f2 = enregistrer("commercants", {nom: "Autre Essai Motif", alias: [], fixe: true, stats: {}, natures: {}});
+      const essai = (op, piece, doublon) => {
+        const o = enregistrer("operations", Object.assign({compte: carte.id, date: "2027-03-24", montant: -17.23, libelle: "PRIMEUR ESSAI MOTIF", commercant: f1.id, categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante", origine: "commercant", statut: "classe", justificatifs: []}, op));
+        const o2 = doublon ? enregistrer("operations", Object.assign({}, o, {id: undefined, date: "2027-03-29", libelle: "SANS RAPPORT", commercant: f2.id, justificatifs: []})) : null;
+        const j = enregistrer("justificatifs", Object.assign({type: "ticket", date: "2027-03-24", montant: 17.23, carte: "X333", commercant: f1.id, commercantNom: f1.nom, categorie: "Alimentation", sousCategorie: "Fruits et légumes", statut: "a_rapprocher", operations: []}, piece));
+        rapprocherTout();
+        const r = {o: obtenir("operations", o.id), j: obtenir("justificatifs", j.id)}; r.motif = r.j.statut === "rapproche" ? "" : motifAttente([r.j], candidats([r.j]));
+        r.fin = () => { supprimer("justificatifs", j.id); supprimer("operations", o.id); if (o2) supprimer("operations", o2.id); };
+        return r;
+      };
+      const a = essai({}, {});
+      v("classement deviné, même fournisseur : la pièce l'emporte d'office", [a.j.statut, a.j.auto, a.o.sousCategorie], ["rapproche", true, "Fruits et légumes"]);
+      delier(a.j);
+      v("« Défaire » rend le classement d'avant", [a.o.sousCategorie, a.o.statut, !!a.o.verrou, a.o.classementAvant === undefined, a.j.statut], ["Courses", "classe", false, true, "a_rapprocher"]);
+      rapprocherTout();
+      v("rapprochement défait : jamais refait d'office, motif dit", [a.j.statut, /déjà défait/.test(motifAttente([a.j], candidats([a.j])))], ["a_rapprocher", true]);
+      a.fin();
+      for (const [nom, op, piece, motif, doublon] of [
+        ["opération classée par l'utilisateur", {verrou: true}, {}, /déjà validé/], ["opération classée par une règle", {origine: "regle"}, {}, /règles/],
+        ["fournisseur différent", {commercant: f2.id}, {}, /fournisseur différent : .*Autre Essai Motif/], ["moyen de paiement non précisé", {}, {carte: ""}, /moyen de paiement/],
+        ["transfert", {categorie: "Transfert", sousCategorie: "Virement"}, {}, /transfert/], ["deux débits possibles", {}, {}, /plusieurs débits/, true]]){
+        const x = essai(op, piece, doublon);
+        v("accord demandé : " + nom, [x.j.statut, motif.test(x.motif), x.o.sousCategorie === (op.sousCategorie || "Courses")], ["a_rapprocher", true, true]);
+        x.fin();
+      }
+      for (const f of [f1, f2]) supprimer("commercants", f.id);
+    }
+    {
       // Anomalies : période couverte par le relevé de la carte, pas de rapprochement ; piste donnée
       const oc = enregistrer("operations", {compte: carte.id, date: "2027-03-28", montant: -1, libelle: "COUVERTURE ESSAI"});
       const oa = enregistrer("operations", {compte: cj.id, date: "2027-03-08", montant: -45.5, libelle: "AUTRE COMPTE ESSAI", dateDebit: "2027-03-08"});

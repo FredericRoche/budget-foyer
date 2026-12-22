@@ -135,6 +135,8 @@ function lier(js, op, auto){
   }
   if (j0.categorie && js.every(j => j.categorie === j0.categorie) && j0.categorie !== "À préciser"){
     const corrige = op.categorie !== j0.categorie || (j0.sousCategorie && op.sousCategorie !== j0.sousCategorie);
+    // D'office : le classement remplacé est gardé, « Défaire » le rend
+    if (auto && corrige) op.classementAvant = {piece: j0.id, categorie: op.categorie, sousCategorie: op.sousCategorie, nature: op.nature, lieu: op.lieu || "", statut: op.statut, verrou: !!op.verrou};
     // Catégorie changée : la nature suit la nouvelle catégorie (un virement « Revenu » devenu Transfert passe hors budget)
     Object.assign(op, {categorie: j0.categorie, sousCategorie: j0.sousCategorie || op.sousCategorie, nature: j0.nature || (op.categorie === j0.categorie && op.nature) || natureParDefaut(j0.categorie)});
     if (j0.lieu) op.lieu = j0.lieu;
@@ -150,6 +152,13 @@ function delier(j){
     op.justificatifs = (op.justificatifs || []).filter(x => x !== j.id);
     if (op.ventilation) op.ventilation = op.ventilation.filter(v => v.justificatif !== j.id);
     if (op.ventilation && op.ventilation.length < 2) delete op.ventilation;
+    // Classement remplacé d'office par la pièce : rendu, sauf si l'opération a été reclassée depuis
+    const av = op.classementAvant;
+    if (av && av.piece === j.id){
+      if (op.categorie === j.categorie && (!j.sousCategorie || op.sousCategorie === j.sousCategorie))
+        Object.assign(op, {categorie: av.categorie, sousCategorie: av.sousCategorie, nature: av.nature, lieu: av.lieu, statut: av.statut, verrou: av.verrou});
+      delete op.classementAvant;
+    }
     enregistrer("operations", op);
   }
   enregistrer("justificatifs", Object.assign(j, {operations: [], statut: "a_rapprocher", auto: false, rapprocheLe: null, refuse: true}));
@@ -162,13 +171,40 @@ function delier(j){
    - une fiche née de l'import du libellé bancaire, qui n'a encore rien appris (ni classement validé, ni
      verrou), cède la place au fournisseur de la pièce (le libellé devient son alias, comme sur confirmation). */
 const ficheProvisoire = id => { const d = id ? obtenir("commercants", id) : null; return !!d && !d.fixe && !Object.keys(d.stats || {}).length; };
-function rapprochementModifie(js, op){
-  if (js.length > 1) return true;
-  const j = js[0];
-  if (j.commercant && op.commercant && j.commercant !== op.commercant && !ficheProvisoire(op.commercant)) return true;
+/* La pièce validée prime sur un classement deviné (décision de Frédéric, 22/12/2026) : l'application traitait le
+   classement qu'elle déduit de l'historique du fournisseur comme s'il venait de lui, et un ticket exact attendait son
+   accord pour une simple sous-catégorie. Désormais, même fournisseur, moyen de paiement connu et débit unique :
+   la catégorie de la pièce est prise d'office. L'accord reste demandé si l'opération a été validée (verrou), classée par
+   une règle ou un avis d'impôt, ventilée, ou si c'est un transfert ou un revenu.
+   Renvoie le motif qui retient le rapprochement, en clair, ou "" si rien ne le retient. unique : un seul débit convient. */
+function motifAccord(js, op, unique){
+  if (js.length > 1) return "un seul paiement à répartir entre " + js.length + " pièces";
+  const j = js[0], nomC = id => obtenir("commercants", id)?.nom || "—", cat = x => [x.categorie, x.sousCategorie].filter(Boolean).join(" › ");
+  if (j.commercant && op.commercant && j.commercant !== op.commercant && !ficheProvisoire(op.commercant))
+    return "fournisseur différent : l'opération porte « " + nomC(op.commercant) + " », la pièce « " + nomC(j.commercant) + " »";
   const classeeOp = op.verrou || (op.categorie && op.categorie !== "À préciser" && !["propose", "a_preciser"].includes(op.statut));
-  if (classeeOp && j.categorie && j.categorie !== "À préciser" && (j.categorie !== op.categorie || (j.sousCategorie && j.sousCategorie !== op.sousCategorie))) return true;
-  return false;
+  if (!classeeOp || !j.categorie || j.categorie === "À préciser" || (j.categorie === op.categorie && (!j.sousCategorie || j.sousCategorie === op.sousCategorie))) return "";
+  const pourquoi = op.verrou ? "classement déjà validé"
+    : op.origine === "regle" ? "classée par une de vos règles"
+    : op.avisImpot ? "classée d'après un avis d'impôt"
+    : (op.ventilation || []).length ? "opération ventilée"
+    : ["Transfert", "Revenus"].includes(op.categorie) ? "transfert ou revenu"
+    : !j.commercant || j.commercant !== op.commercant ? "fournisseur à confirmer"
+    : !j.carte && !j.carte4 ? "moyen de paiement non précisé sur la pièce"
+    : !unique ? "plusieurs débits possibles" : "";
+  return pourquoi ? "catégorie différente : l'opération est en « " + cat(op) + " », la pièce en « " + cat(j) + " » (" + pourquoi + ")" : "";
+}
+const rapprochementModifie = (js, op, unique) => !!motifAccord(js, op, unique);
+/* Un candidat est sûr s'il est seul et assez proche, ou nettement en tête. */
+const candidatSur = c => (c.length === 1 && c[0].score >= 60) || (c.length > 1 && c[0].score >= 85 && c[1].score < c[0].score - 25);
+/* Ce qui retient le rapprochement d'office avec le premier candidat (affiché sous l'opération candidate). */
+function motifAttente(js, c){
+  if (!c.length) return "";
+  if (js.some(j => j.aValider)) return "saisie à valider d'abord";
+  if (js.some(j => j.refuse)) return "rapprochement déjà défait une fois : jamais refait d'office";
+  if (c[0].parDatePhoto) return "date de la pièce sans doute mal lue";
+  if (js.length > 1 ? !(c.length === 1 && c[0].score >= 60) : !candidatSur(c)) return c.length > 1 ? "plusieurs débits possibles" : "date ou nom trop éloignés pour être sûr";
+  return motifAccord(js, c[0].op, c.length === 1);
 }
 /* Propositions sûres (montant exact, candidat unique ou nettement en tête) qui attendent une confirmation
    parce qu'elles changeraient fournisseur ou catégorie, ou ventileraient : à valider en lot, après relecture. */
@@ -196,7 +232,8 @@ function changementsRapprochement(js, op){
   return r;
 }
 /* Passe automatique, après chaque import ou fusion de la boîte. Décision de Frédéric (04/11/2026) : l'application
-   ne change rien d'elle-même sur une déduction. Un cas sûr qui ne modifie pas l'opération est rapproché d'office ;
+   ne change rien d'elle-même sur une déduction. Un cas sûr qui ne modifie pas l'opération, ou qui ne fait que remplacer
+   un classement deviné par celui de la pièce validée (22/12/2026, motifAccord), est rapproché d'office ;
    sinon il est proposé en tête (« sur »), à confirmer. Renvoie le nombre de rapprochements faits d'office. */
 function rapprocherTout(){
   // Une saisie du téléphone n'est rapprochée qu'une fois validée sur le PC
@@ -208,15 +245,15 @@ function rapprocherTout(){
     if (js.length < 2) continue;
     const c = candidats(js);
     const sur = c.length === 1 && c[0].score >= 60 && !js.some(j => j.refuse);
-    if (sur && !rapprochementModifie(js, c[0].op)){ lier(js, c[0].op, true); auto++; continue; }
+    if (sur && !rapprochementModifie(js, c[0].op, true)){ lier(js, c[0].op, true); auto++; continue; }
     for (const j of js) enregistrer("justificatifs", Object.assign(j, {propositions: c.slice(0, 4).map((x, i) => ({op: x.op.id, score: x.score, groupe: js.map(y => y.id), sur: sur && i === 0}))}));
   }
   // 2. Justificatifs seuls
   for (const j of libres.filter(j => !j.groupe || (groupes.get(j.groupe) || []).length < 2)){
     if (j.statut === "rapproche") continue;
     const c = candidats([j]);
-    const sur = (c.length === 1 && c[0].score >= 60) || (c.length > 1 && c[0].score >= 85 && c[1].score < c[0].score - 25);
-    if (sur && !j.refuse && !rapprochementModifie([j], c[0].op)){ lier([j], c[0].op, true); auto++; continue; }
+    const sur = candidatSur(c);
+    if (sur && !j.refuse && !rapprochementModifie([j], c[0].op, c.length === 1)){ lier([j], c[0].op, true); auto++; continue; }
     enregistrer("justificatifs", Object.assign(j, {propositions: c.slice(0, 4).map((x, i) => ({op: x.op.id, score: x.score, sur: sur && !j.refuse && i === 0}))}));
   }
   // 3. Achats groupés devinés (jamais appliqués d'office)

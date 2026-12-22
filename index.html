@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-GZXBzXofe8QTbHfPgV+QTMw1tWlGeupozWVjyhOKMT0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-qRUtGSHlBlyuDwi0UwWZOoGf5AiU/dNrehbBGcWJFMA=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-22.2102";
+const VERSION_APP = "2026-12-22.2111";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -4054,6 +4054,8 @@ function lier(js, op, auto){
   }
   if (j0.categorie && js.every(j => j.categorie === j0.categorie) && j0.categorie !== "À préciser"){
     const corrige = op.categorie !== j0.categorie || (j0.sousCategorie && op.sousCategorie !== j0.sousCategorie);
+    // D'office : le classement remplacé est gardé, « Défaire » le rend
+    if (auto && corrige) op.classementAvant = {piece: j0.id, categorie: op.categorie, sousCategorie: op.sousCategorie, nature: op.nature, lieu: op.lieu || "", statut: op.statut, verrou: !!op.verrou};
     // Catégorie changée : la nature suit la nouvelle catégorie (un virement « Revenu » devenu Transfert passe hors budget)
     Object.assign(op, {categorie: j0.categorie, sousCategorie: j0.sousCategorie || op.sousCategorie, nature: j0.nature || (op.categorie === j0.categorie && op.nature) || natureParDefaut(j0.categorie)});
     if (j0.lieu) op.lieu = j0.lieu;
@@ -4069,6 +4071,13 @@ function delier(j){
     op.justificatifs = (op.justificatifs || []).filter(x => x !== j.id);
     if (op.ventilation) op.ventilation = op.ventilation.filter(v => v.justificatif !== j.id);
     if (op.ventilation && op.ventilation.length < 2) delete op.ventilation;
+    // Classement remplacé d'office par la pièce : rendu, sauf si l'opération a été reclassée depuis
+    const av = op.classementAvant;
+    if (av && av.piece === j.id){
+      if (op.categorie === j.categorie && (!j.sousCategorie || op.sousCategorie === j.sousCategorie))
+        Object.assign(op, {categorie: av.categorie, sousCategorie: av.sousCategorie, nature: av.nature, lieu: av.lieu, statut: av.statut, verrou: av.verrou});
+      delete op.classementAvant;
+    }
     enregistrer("operations", op);
   }
   enregistrer("justificatifs", Object.assign(j, {operations: [], statut: "a_rapprocher", auto: false, rapprocheLe: null, refuse: true}));
@@ -4081,13 +4090,40 @@ function delier(j){
    - une fiche née de l'import du libellé bancaire, qui n'a encore rien appris (ni classement validé, ni
      verrou), cède la place au fournisseur de la pièce (le libellé devient son alias, comme sur confirmation). */
 const ficheProvisoire = id => { const d = id ? obtenir("commercants", id) : null; return !!d && !d.fixe && !Object.keys(d.stats || {}).length; };
-function rapprochementModifie(js, op){
-  if (js.length > 1) return true;
-  const j = js[0];
-  if (j.commercant && op.commercant && j.commercant !== op.commercant && !ficheProvisoire(op.commercant)) return true;
+/* La pièce validée prime sur un classement deviné (décision de Frédéric, 22/12/2026) : l'application traitait le
+   classement qu'elle déduit de l'historique du fournisseur comme s'il venait de lui, et un ticket exact attendait son
+   accord pour une simple sous-catégorie. Désormais, même fournisseur, moyen de paiement connu et débit unique :
+   la catégorie de la pièce est prise d'office. L'accord reste demandé si l'opération a été validée (verrou), classée par
+   une règle ou un avis d'impôt, ventilée, ou si c'est un transfert ou un revenu.
+   Renvoie le motif qui retient le rapprochement, en clair, ou "" si rien ne le retient. unique : un seul débit convient. */
+function motifAccord(js, op, unique){
+  if (js.length > 1) return "un seul paiement à répartir entre " + js.length + " pièces";
+  const j = js[0], nomC = id => obtenir("commercants", id)?.nom || "—", cat = x => [x.categorie, x.sousCategorie].filter(Boolean).join(" › ");
+  if (j.commercant && op.commercant && j.commercant !== op.commercant && !ficheProvisoire(op.commercant))
+    return "fournisseur différent : l'opération porte « " + nomC(op.commercant) + " », la pièce « " + nomC(j.commercant) + " »";
   const classeeOp = op.verrou || (op.categorie && op.categorie !== "À préciser" && !["propose", "a_preciser"].includes(op.statut));
-  if (classeeOp && j.categorie && j.categorie !== "À préciser" && (j.categorie !== op.categorie || (j.sousCategorie && j.sousCategorie !== op.sousCategorie))) return true;
-  return false;
+  if (!classeeOp || !j.categorie || j.categorie === "À préciser" || (j.categorie === op.categorie && (!j.sousCategorie || j.sousCategorie === op.sousCategorie))) return "";
+  const pourquoi = op.verrou ? "classement déjà validé"
+    : op.origine === "regle" ? "classée par une de vos règles"
+    : op.avisImpot ? "classée d'après un avis d'impôt"
+    : (op.ventilation || []).length ? "opération ventilée"
+    : ["Transfert", "Revenus"].includes(op.categorie) ? "transfert ou revenu"
+    : !j.commercant || j.commercant !== op.commercant ? "fournisseur à confirmer"
+    : !j.carte && !j.carte4 ? "moyen de paiement non précisé sur la pièce"
+    : !unique ? "plusieurs débits possibles" : "";
+  return pourquoi ? "catégorie différente : l'opération est en « " + cat(op) + " », la pièce en « " + cat(j) + " » (" + pourquoi + ")" : "";
+}
+const rapprochementModifie = (js, op, unique) => !!motifAccord(js, op, unique);
+/* Un candidat est sûr s'il est seul et assez proche, ou nettement en tête. */
+const candidatSur = c => (c.length === 1 && c[0].score >= 60) || (c.length > 1 && c[0].score >= 85 && c[1].score < c[0].score - 25);
+/* Ce qui retient le rapprochement d'office avec le premier candidat (affiché sous l'opération candidate). */
+function motifAttente(js, c){
+  if (!c.length) return "";
+  if (js.some(j => j.aValider)) return "saisie à valider d'abord";
+  if (js.some(j => j.refuse)) return "rapprochement déjà défait une fois : jamais refait d'office";
+  if (c[0].parDatePhoto) return "date de la pièce sans doute mal lue";
+  if (js.length > 1 ? !(c.length === 1 && c[0].score >= 60) : !candidatSur(c)) return c.length > 1 ? "plusieurs débits possibles" : "date ou nom trop éloignés pour être sûr";
+  return motifAccord(js, c[0].op, c.length === 1);
 }
 /* Propositions sûres (montant exact, candidat unique ou nettement en tête) qui attendent une confirmation
    parce qu'elles changeraient fournisseur ou catégorie, ou ventileraient : à valider en lot, après relecture. */
@@ -4115,7 +4151,8 @@ function changementsRapprochement(js, op){
   return r;
 }
 /* Passe automatique, après chaque import ou fusion de la boîte. Décision de Frédéric (04/11/2026) : l'application
-   ne change rien d'elle-même sur une déduction. Un cas sûr qui ne modifie pas l'opération est rapproché d'office ;
+   ne change rien d'elle-même sur une déduction. Un cas sûr qui ne modifie pas l'opération, ou qui ne fait que remplacer
+   un classement deviné par celui de la pièce validée (22/12/2026, motifAccord), est rapproché d'office ;
    sinon il est proposé en tête (« sur »), à confirmer. Renvoie le nombre de rapprochements faits d'office. */
 function rapprocherTout(){
   // Une saisie du téléphone n'est rapprochée qu'une fois validée sur le PC
@@ -4127,15 +4164,15 @@ function rapprocherTout(){
     if (js.length < 2) continue;
     const c = candidats(js);
     const sur = c.length === 1 && c[0].score >= 60 && !js.some(j => j.refuse);
-    if (sur && !rapprochementModifie(js, c[0].op)){ lier(js, c[0].op, true); auto++; continue; }
+    if (sur && !rapprochementModifie(js, c[0].op, true)){ lier(js, c[0].op, true); auto++; continue; }
     for (const j of js) enregistrer("justificatifs", Object.assign(j, {propositions: c.slice(0, 4).map((x, i) => ({op: x.op.id, score: x.score, groupe: js.map(y => y.id), sur: sur && i === 0}))}));
   }
   // 2. Justificatifs seuls
   for (const j of libres.filter(j => !j.groupe || (groupes.get(j.groupe) || []).length < 2)){
     if (j.statut === "rapproche") continue;
     const c = candidats([j]);
-    const sur = (c.length === 1 && c[0].score >= 60) || (c.length > 1 && c[0].score >= 85 && c[1].score < c[0].score - 25);
-    if (sur && !j.refuse && !rapprochementModifie([j], c[0].op)){ lier([j], c[0].op, true); auto++; continue; }
+    const sur = candidatSur(c);
+    if (sur && !j.refuse && !rapprochementModifie([j], c[0].op, c.length === 1)){ lier([j], c[0].op, true); auto++; continue; }
     enregistrer("justificatifs", Object.assign(j, {propositions: c.slice(0, 4).map((x, i) => ({op: x.op.id, score: x.score, sur: sur && !j.refuse && i === 0}))}));
   }
   // 3. Achats groupés devinés (jamais appliqués d'office)
@@ -7955,7 +7992,8 @@ declarerEcran("traiter", {titre: "À traiter", rendre(c, etat){
   s4.appendChild(tableau([{titre: "Quand"}, {titre: "Justificatif"}, {titre: "Opération"}, {titre: "Montant", num: true}, {titre: ""}], autos, {classe: "serre", vide: "Aucun.", ligne: j => {
     const op = obtenir("operations", (j.operations || [])[0]);
     return h("tr", null, h("td", null, j.rapprocheLe ? dateCourte(j.rapprocheLe.slice(0, 10)) : ""), h("td", null, TYPES_JUSTIF[j.type] || "", " · ", j.commercantNom || j.raisonSociale || ""),
-      h("td", null, op ? libelleCompte(op.compte) + " · " + dateCourte(op.date) + " · " + op.libelle : "—"), h("td", {class: "num"}, euros(j.montant)),
+      h("td", null, op ? libelleCompte(op.compte) + " · " + dateCourte(op.date) + " · " + op.libelle : "—",
+        op && op.classementAvant && op.classementAvant.piece === j.id ? h("span", {class: "libbanque"}, "catégorie : " + [op.classementAvant.categorie, op.classementAvant.sousCategorie].filter(Boolean).join(" › ") + " → " + [op.categorie, op.sousCategorie].filter(Boolean).join(" › ")) : null), h("td", {class: "num"}, euros(j.montant)),
       h("td", null, h("button", {class: "mini discret", onclick: () => { delier(j); message("Rapprochement défait : le justificatif revient dans « Justificatifs »."); rafraichirEcran(); }}, "Défaire")));
   }}));
   c.appendChild(s4);
@@ -9404,12 +9442,13 @@ function ecranRapprochement(j, etat, attente){
         h("br"), h("span", {class: "petit"}, libelleCompte(op.compte) + " · " + dateCourte(op.date) + " · " + op.libelle), h("br"), h("span", {class: "petit discret"}, "même jour · même carte · un seul paiement")),
         h("div", {style: {textAlign: "right"}}, h("div", {class: "score"}, p.score + " %"), h("button", {class: "mini primaire", onclick: () => { if (enregistrerSaisie() === false) return; lier(js2, op, false); rafraichirEcran(); }}, "Rapprocher"))));
     }
+    const nf = estNoteFrais(jv), motif = motifAttente(vus, liste);
     liste.forEach((x, i) => {
       cand.appendChild(h("div", {class: "candidat" + (i === 0 && !propositionsGroupe.length ? " meilleur" : "")}, h("div", null, libelleCompte(x.op.compte) + " · " + dateCourte(x.op.date) + " · " + x.op.libelle, h("br"),
-        h("span", {class: "petit"}, euros(x.op.montant) + (x.parDatePhoto ?" · trouvé par la date de la photo (date lue " + dateFr(x.dateLue) + ", sans doute mal lue : corrigée au rapprochement)" : " · écart de date " + (x.ecart > 0 ? "+" : "") + x.ecart + " j") + (x.sim > 0.4 ? " · nom proche" : ""))),
+        h("span", {class: "petit"}, euros(x.op.montant) + (x.parDatePhoto ?" · trouvé par la date de la photo (date lue " + dateFr(x.dateLue) + ", sans doute mal lue : corrigée au rapprochement)" : " · écart de date " + (x.ecart > 0 ? "+" : "") + x.ecart + " j") + (x.sim > 0.4 ? " · nom proche" : "")),
+          i === 0 && !nf && !propositionsGroupe.length ? h("div", {class: "petit discret motif-attente"}, motif ? "En attente de votre accord : " + motif + "." : "Rien ne le retient : il sera fait d'office au prochain passage (« Relancer le rapprochement » ou prochain import).") : null),
         h("div", {style: {textAlign: "right"}}, h("div", {class: "score"}, x.score + " %"), h("button", {class: "mini" + (i === 0 ? " primaire" : ""), onclick: () => { if (enregistrerSaisie() === false) return; lier(groupe, x.op, false); rafraichirEcran(); }}, "Rapprocher"))));
     });
-    const nf = estNoteFrais(jv);
     if (!liste.length && !propositionsGroupe.length) cand.appendChild(h("p", {class: "vide"}, nf
       ? "Aucun virement reçu de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates : le remboursement n'est pas encore arrivé, ou le relevé n'est pas importé."
       : "Aucune opération de " + euros(somme(vus, x => x.montant)) + " dans la fenêtre de dates. Le relevé n'est peut-être pas encore importé."));
@@ -9421,7 +9460,7 @@ function ecranRapprochement(j, etat, attente){
         + (photo && alerteDateLue(jv.date, photo) && Math.abs(ecartJours(jv.date, photo)) > 3 ? " ; rien autour de la date lue : recherche autour de la photo du " + dateFr(photo) + " (−7 / +3 jours), proposé à confirmer" : "");
     cand.appendChild(h("p", {class: "note"}, nf
       ? "Note de frais : on attend un crédit (virement de remboursement) du montant exact, date −" + av + " / +" + ap + " jours. Les dépenses avancées restent rapprochées de leurs propres débits. Un seul candidat sûr : proposé en tête, à confirmer (le virement change de catégorie)."
-      : "Recherche : montant exact (seul ou en somme), carte cohérente, " + fenetreDite + ". Un seul candidat sûr : rapproché d'office s'il ne change ni fournisseur ni catégorie, sinon proposé en tête."));
+      : "Recherche : montant exact (seul ou en somme), carte cohérente, " + fenetreDite + ". Un seul candidat sûr : rapproché d'office s'il ne change ni le fournisseur ni un classement déjà validé, sinon proposé en tête."));
     cand.appendChild(h("div", {class: "outils", style: {marginTop: ".6rem"}},
       nf ? null : h("button", {class: "discret", onclick: () => { if (enregistrerSaisie() === false) return; for (const x of groupe) x.carte = "ESPECES"; groupe.forEach(x => { if (!(x.operations || []).length) creerOperationEspeces(x); }); rafraichirEcran(); }}, "Aucune : paiement en espèces"),
       h("button", {class: "discret", onclick: () => { if (enregistrerSaisie() === false) return; for (const x of groupe) enregistrer("justificatifs", Object.assign(x, {reporte: aujourdhui()})); const suivant = attente[idx + 1]; etat.choisi = suivant ? suivant.id : null; rafraichirEcran(); }}, "Reporter")));
@@ -13242,6 +13281,36 @@ async function autotest(){
       const oy = obtenir("operations", opY.id);
       v("catégorie devinée et fiche provisoire : rapproché d'office, complété par la pièce", [obtenir("justificatifs", jy.id).statut, oy.categorie, oy.commercant], ["rapproche", "Maison", fVrai.id]);
       supprimer("justificatifs", jy.id); supprimer("operations", opY.id); supprimer("commercants", fVrai.id); if (obtenir("commercants", fProv.id)) supprimer("commercants", fProv.id);
+    }
+    {
+      // La pièce validée prime sur un classement deviné (22/12/2026) ; l'accord reste demandé dans les autres cas, motif dit
+      const f1 = enregistrer("commercants", {nom: "Primeur Essai Motif", alias: [], fixe: true, stats: {}, natures: {}});
+      const f2 = enregistrer("commercants", {nom: "Autre Essai Motif", alias: [], fixe: true, stats: {}, natures: {}});
+      const essai = (op, piece, doublon) => {
+        const o = enregistrer("operations", Object.assign({compte: carte.id, date: "2027-03-24", montant: -17.23, libelle: "PRIMEUR ESSAI MOTIF", commercant: f1.id, categorie: "Alimentation", sousCategorie: "Courses", nature: "Courante", origine: "commercant", statut: "classe", justificatifs: []}, op));
+        const o2 = doublon ? enregistrer("operations", Object.assign({}, o, {id: undefined, date: "2027-03-29", libelle: "SANS RAPPORT", commercant: f2.id, justificatifs: []})) : null;
+        const j = enregistrer("justificatifs", Object.assign({type: "ticket", date: "2027-03-24", montant: 17.23, carte: "X333", commercant: f1.id, commercantNom: f1.nom, categorie: "Alimentation", sousCategorie: "Fruits et légumes", statut: "a_rapprocher", operations: []}, piece));
+        rapprocherTout();
+        const r = {o: obtenir("operations", o.id), j: obtenir("justificatifs", j.id)}; r.motif = r.j.statut === "rapproche" ? "" : motifAttente([r.j], candidats([r.j]));
+        r.fin = () => { supprimer("justificatifs", j.id); supprimer("operations", o.id); if (o2) supprimer("operations", o2.id); };
+        return r;
+      };
+      const a = essai({}, {});
+      v("classement deviné, même fournisseur : la pièce l'emporte d'office", [a.j.statut, a.j.auto, a.o.sousCategorie], ["rapproche", true, "Fruits et légumes"]);
+      delier(a.j);
+      v("« Défaire » rend le classement d'avant", [a.o.sousCategorie, a.o.statut, !!a.o.verrou, a.o.classementAvant === undefined, a.j.statut], ["Courses", "classe", false, true, "a_rapprocher"]);
+      rapprocherTout();
+      v("rapprochement défait : jamais refait d'office, motif dit", [a.j.statut, /déjà défait/.test(motifAttente([a.j], candidats([a.j])))], ["a_rapprocher", true]);
+      a.fin();
+      for (const [nom, op, piece, motif, doublon] of [
+        ["opération classée par l'utilisateur", {verrou: true}, {}, /déjà validé/], ["opération classée par une règle", {origine: "regle"}, {}, /règles/],
+        ["fournisseur différent", {commercant: f2.id}, {}, /fournisseur différent : .*Autre Essai Motif/], ["moyen de paiement non précisé", {}, {carte: ""}, /moyen de paiement/],
+        ["transfert", {categorie: "Transfert", sousCategorie: "Virement"}, {}, /transfert/], ["deux débits possibles", {}, {}, /plusieurs débits/, true]]){
+        const x = essai(op, piece, doublon);
+        v("accord demandé : " + nom, [x.j.statut, motif.test(x.motif), x.o.sousCategorie === (op.sousCategorie || "Courses")], ["a_rapprocher", true, true]);
+        x.fin();
+      }
+      for (const f of [f1, f2]) supprimer("commercants", f.id);
     }
     {
       // Anomalies : période couverte par le relevé de la carte, pas de rapprochement ; piste donnée

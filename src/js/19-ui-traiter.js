@@ -101,7 +101,8 @@ declarerEcran("traiter", {titre: "À traiter", rendre(c, etat){
   s4.appendChild(tableau([{titre: "Quand"}, {titre: "Justificatif"}, {titre: "Opération"}, {titre: "Montant", num: true}, {titre: ""}], autos, {classe: "serre", vide: "Aucun.", ligne: j => {
     const op = obtenir("operations", (j.operations || [])[0]);
     return h("tr", null, h("td", null, j.rapprocheLe ? dateCourte(j.rapprocheLe.slice(0, 10)) : ""), h("td", null, TYPES_JUSTIF[j.type] || "", " · ", j.commercantNom || j.raisonSociale || ""),
-      h("td", null, op ? libelleCompte(op.compte) + " · " + dateCourte(op.date) + " · " + op.libelle : "—"), h("td", {class: "num"}, euros(j.montant)),
+      h("td", null, op ? libelleCompte(op.compte) + " · " + dateCourte(op.date) + " · " + op.libelle : "—",
+        op && op.classementAvant && op.classementAvant.piece === j.id ? h("span", {class: "libbanque"}, "catégorie : " + [op.classementAvant.categorie, op.classementAvant.sousCategorie].filter(Boolean).join(" › ") + " → " + [op.categorie, op.sousCategorie].filter(Boolean).join(" › ")) : null), h("td", {class: "num"}, euros(j.montant)),
       h("td", null, h("button", {class: "mini discret", onclick: () => { delier(j); message("Rapprochement défait : le justificatif revient dans « Justificatifs »."); rafraichirEcran(); }}, "Défaire")));
   }}));
   c.appendChild(s4);

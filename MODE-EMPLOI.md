@@ -47,7 +47,7 @@ L'application dédoublonne (rien n'est importé deux fois), classe, rapproche le
 
 - **Opérations à classer** : validez les propositions cochées, ou corrigez la catégorie et le lieu. Une correction est retenue par la fiche du fournisseur et s'applique ensuite d'elle-même.
 - **Justificatifs à rapprocher** : choisissez l'opération candidate, ou « paiement en espèces ».
-- **Rapprochés automatiquement** : relisez-les ; « Défaire » annule.
+- **Rapprochés automatiquement** : relisez-les ; « Défaire » annule, et rend la catégorie d'avant. Une pièce validée l'emporte d'office sur un classement deviné par l'application (même fournisseur, même carte, montant exact, un seul débit) ; elle attend votre accord si vous aviez déjà classé l'opération. Le motif de l'attente est écrit sous l'opération candidate.
 - **Écarts de facture de cartes** : le plus souvent, un achat de fin de période à retrouver au prochain export.
 - **Échéances à confirmer** : hypothèses reprises du classeur ou d'un plan ; « Confirmer » une fois montant et date vérifiés, « Modifier » sinon. Elles comptent déjà dans les projections.
 
