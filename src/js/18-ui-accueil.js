@@ -28,11 +28,11 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   // retenues selon la même règle que le réalisé (hors « Hors budget » et revenus)
   // Une pièce dont le débit est déjà arrivé n'est plus en attente : l'ajouter compterait l'achat deux fois (22/12/2026)
   const dejaReleve = piecesDejaAuReleve();
-  const piecesAnnee = vivants("justificatifs").filter(j => pieceOuverte(j) && !dejaReleve.has(j.id) && j.carte !== "ESPECES" && !estNoteFrais(j) && (j.date || "") >= borneB(an + "-01-01") && j.date <= finMo && !estDepenseProjet(j, regP, true)
+  const piecesAnnee = vivants("justificatifs").filter(j => pieceOuverte(j) && !dejaReleve.has(j.id) && j.carte !== "ESPECES" && !estNoteFrais(j) && dateDepense(j) >= borneB(an + "-01-01") && dateDepense(j) <= finMo && !estDepenseProjet(j, regP, true)
     && (n => !NATURES_HORS_RESULTAT.includes(n) && n !== "Revenu")((budget?.lignes || []).find(x => x.categorie === j.categorie && (x.sousCategorie || "") === (j.sousCategorie || ""))?.nature || natureParDefaut(j.categorie)));
   // Ticket ventilé avant le relevé : ses parts « Hors budget » (avances pour un proche) ne sont pas des charges
   const partCourante = j => (j.montant || 0) - somme((j.ventilationPrevue || []).filter(p => horsResultat(p)), p => Math.abs(p.montant || 0));
-  const piecesEnAttente = piecesAnnee.filter(j => j.date.slice(0, 7) === an + "-" + pad2(mo));
+  const piecesEnAttente = piecesAnnee.filter(j => dateDepense(j).slice(0, 7) === an + "-" + pad2(mo));
   // Pilotage au jour le jour (22/12/2026) : « Dépensé » et « Reste à dépenser » comptent les achats dès leur saisie,
   // sans attendre l'import hebdomadaire ; la part qui attend le relevé est dite sous le chiffre.
   const taEnAttente = somme(piecesEnAttente, partCourante), td = tr + taEnAttente;
@@ -81,7 +81,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
     const finSolde = jm.length ? jm[jm.length - 1].solde : sim.soldeDepart;
     const bas = jm.reduce((m, j) => j.solde < m.solde ? j : m, {solde: sim.soldeDepart ?? 0, date: auj});
     const prochain = sim.evenements.find(e => e.montant < 0 && e.date <= ajouterJours(auj, 31));
-    const directs = somme(encoursSaisis(j => !dejaReleve.has(j.id)).lignes.filter(l => /^(Virements|Chèques)/.test(l.moyen)), l => l.montant);
+    const directs = somme(encoursSaisis(j => !dejaReleve.has(j.id) && !paiementAVenir(j)).lignes.filter(l => /^(Virements|Chèques)/.test(l.moyen)), l => l.montant);
     const imp = vivants("imports").sort((a, b) => a.date < b.date ? 1 : -1)[0];
     const lignesM = [
       ["Solde connu" + (imp ? " (relevé importé le " + dateCourte(imp.date.slice(0, 10)) + ")" : ""), sim.soldeDepart],

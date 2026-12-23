@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-kDkefLE7f/+ciD4snY6lOsgpkAv1P1n1N0v4t8mrlj4=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-KRowEWzsd/1UCUQJGIXzq85+gqkFGgUVYrNcGsfsYxI=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-22.2207";
+const VERSION_APP = "2026-12-23.2251";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -6579,6 +6579,13 @@ function facturesEnAttente(nom){ return facturesDuProjet(nom).filter(j => ["a_pa
 /* Date du débit attendu : celle du paiement saisi, sinon l'échéance ; au plus tôt le lendemain du départ d'une simulation. */
 function dateDebitFacture(j, depart){ const d = j.datePaiement || echeancePaiement(j); return d > depart ? d : ajouterJours(depart, 1); }
 
+/* Date à laquelle une pièce compte dans les dépenses tant que son débit n'est pas au relevé (23/12/2026) : celle du
+   virement ou du prélèvement saisi (« Payée le »), sinon la sienne. Un avis reçu en décembre et prélevé en janvier compte
+   en janvier, comme son débit ; un achat par carte n'a pas de « Payée le » et reste à sa date d'achat. */
+function dateDepense(j){ return j.datePaiement || j.date || ""; }
+/* Virement, prélèvement ou chèque dont la date est encore à venir : saisi, mais pas émis. */
+function paiementAVenir(j){ return !!j.datePaiement && j.datePaiement > aujourdhui(); }
+
 /* Dépenses de projets d'une période (montant positif), hors « Hors budget » et revenus. */
 function depensesProjets(debut, fin, regles){
   return -somme(partsPeriode(debut, fin, p => !horsResultat(p) && p.nature !== "Revenu" && estDepenseProjet(p, regles)), p => p.montant);
@@ -7767,11 +7774,11 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   // retenues selon la même règle que le réalisé (hors « Hors budget » et revenus)
   // Une pièce dont le débit est déjà arrivé n'est plus en attente : l'ajouter compterait l'achat deux fois (22/12/2026)
   const dejaReleve = piecesDejaAuReleve();
-  const piecesAnnee = vivants("justificatifs").filter(j => pieceOuverte(j) && !dejaReleve.has(j.id) && j.carte !== "ESPECES" && !estNoteFrais(j) && (j.date || "") >= borneB(an + "-01-01") && j.date <= finMo && !estDepenseProjet(j, regP, true)
+  const piecesAnnee = vivants("justificatifs").filter(j => pieceOuverte(j) && !dejaReleve.has(j.id) && j.carte !== "ESPECES" && !estNoteFrais(j) && dateDepense(j) >= borneB(an + "-01-01") && dateDepense(j) <= finMo && !estDepenseProjet(j, regP, true)
     && (n => !NATURES_HORS_RESULTAT.includes(n) && n !== "Revenu")((budget?.lignes || []).find(x => x.categorie === j.categorie && (x.sousCategorie || "") === (j.sousCategorie || ""))?.nature || natureParDefaut(j.categorie)));
   // Ticket ventilé avant le relevé : ses parts « Hors budget » (avances pour un proche) ne sont pas des charges
   const partCourante = j => (j.montant || 0) - somme((j.ventilationPrevue || []).filter(p => horsResultat(p)), p => Math.abs(p.montant || 0));
-  const piecesEnAttente = piecesAnnee.filter(j => j.date.slice(0, 7) === an + "-" + pad2(mo));
+  const piecesEnAttente = piecesAnnee.filter(j => dateDepense(j).slice(0, 7) === an + "-" + pad2(mo));
   // Pilotage au jour le jour (22/12/2026) : « Dépensé » et « Reste à dépenser » comptent les achats dès leur saisie,
   // sans attendre l'import hebdomadaire ; la part qui attend le relevé est dite sous le chiffre.
   const taEnAttente = somme(piecesEnAttente, partCourante), td = tr + taEnAttente;
@@ -7820,7 +7827,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
     const finSolde = jm.length ? jm[jm.length - 1].solde : sim.soldeDepart;
     const bas = jm.reduce((m, j) => j.solde < m.solde ? j : m, {solde: sim.soldeDepart ?? 0, date: auj});
     const prochain = sim.evenements.find(e => e.montant < 0 && e.date <= ajouterJours(auj, 31));
-    const directs = somme(encoursSaisis(j => !dejaReleve.has(j.id)).lignes.filter(l => /^(Virements|Chèques)/.test(l.moyen)), l => l.montant);
+    const directs = somme(encoursSaisis(j => !dejaReleve.has(j.id) && !paiementAVenir(j)).lignes.filter(l => /^(Virements|Chèques)/.test(l.moyen)), l => l.montant);
     const imp = vivants("imports").sort((a, b) => a.date < b.date ? 1 : -1)[0];
     const lignesM = [
       ["Solde connu" + (imp ? " (relevé importé le " + dateCourte(imp.date.slice(0, 10)) + ")" : ""), sim.soldeDepart],
@@ -9421,7 +9428,7 @@ function ecranRapprochement(j, etat, attente){
     type.addEventListener("change", () => { ligneSigne.hidden = type.value !== "engagement"; ligneAssocies.hidden = type.value !== "engagement"; });
     const payeeLe = champDate({value: x.datePaiement || ""});
     const direct = v => /^(CPT|CHQ):/.test(v || "");
-    const lignePayee = h("div", {class: "champ-ocr", hidden: !direct(x.carte) || estNoteFrais(x)}, h("label", null, "Payée le"), payeeLe, h("span", {class: "confiance"}, "vide = à payer ; sinon virement émis ou chèque remis ce jour-là"));
+    const lignePayee = h("div", {class: "champ-ocr", hidden: !direct(x.carte) || estNoteFrais(x)}, h("label", null, "Payée le"), payeeLe, h("span", {class: "confiance"}, "vide = à payer ; la dépense compte ce mois-là"));
     carte.addEventListener("change", () => { ligneCheque.hidden = !carte.value.startsWith("CHQ:"); lignePayee.hidden = !direct(carte.value) || estNoteFrais({type: type.value}); });
     const ligneOcr = (lib, ctl, conf) => h("div", {class: "champ-ocr"}, h("label", null, lib), ctl, h("span", {class: "confiance"}, conf || ""));
     // Note de frais : le moyen de paiement devient le compte sur lequel le remboursement est attendu
@@ -9638,7 +9645,7 @@ declarerEcran("boite", {titre: "Boîte de saisies", rendre(c){
         h("td", {class: "num"}, euros(somme(t, x => Math.abs(lireMontant(x.montant)) || 0))), h("td", null, s2.categorie ? s2.categorie + " › " + s2.sousCategorie : "—"),
         h("td", null, s2.carte === "ESPECES" ? "Espèces" : s2.carte || "—"), h("td", {class: "num"}, String(t.length)));
     }}));
-  c.appendChild(h("p", {class: "note"}, "Une saisie sans opération au relevé après " + LIVRE.parametres.delaiSansOperation + " jours remonte dans « À traiter » (paiement en espèces, relevé manquant)."));
+  c.appendChild(h("p", {class: "note"}, "Une facture sans moyen de paiement (« Payé avec ») est signalée dans les anomalies après " + (LIVRE.parametres.delaiSansOperation ?? 10) + " jours, un ticket tout de suite. Délai modifiable dans les Réglages."));
 }});
 
 /* ---------- Fiabilité de la lecture des tickets ----------
@@ -11559,7 +11566,7 @@ function reglagesParametres(c){
     fp: h("input", {type: "number", value: p.tolFactureApres}), d: h("input", {type: "number", value: p.delaiSansOperation}), amex: h("input", {type: "number", value: p.amexJourPrelevement}), nom: h("input", {type: "text", value: p.nomFoyer})};
   c.appendChild(h("section", {class: "carte"}, h("h2", null, "Rapprochement et trésorerie"), h("div", {class: "grille-champs"},
     champ("Nom du foyer", f.nom), champ("Ticket ou facturette : jours après (jamais avant)", f.tp), champ("Facture : jours avant", f.fa), champ("… jours après", f.fp),
-    champ("Saisie sans opération : alerte après (jours)", f.d), champ("Jour habituel du prélèvement Amex", f.amex)),
+    champ("Facture sans moyen de paiement : signaler après (jours)", f.d), champ("Jour habituel du prélèvement Amex", f.amex)),
     h("button", {class: "primaire mini", onclick: () => { modifierParametres({nomFoyer: f.nom.value.trim() || p.nomFoyer, tolTicketApres: +f.tp.value, tolFactureAvant: +f.fa.value,
       tolFactureApres: +f.fp.value, delaiSansOperation: +f.d.value, amexJourPrelevement: +f.amex.value}); message("Enregistré."); rafraichirEcran(); }}, "Enregistrer")));
 }
@@ -13386,6 +13393,19 @@ async function autotest(){
         const f = encoursSaisis(j => js.includes(j) && !d.has(j.id));
         v("en-cours : seules les vraies attentes", [f.n, Math.round(f.montant * 100) / 100], [2, 53.53]);
         for (const x of js) supprimer("justificatifs", x.id); for (const x of os) supprimer("operations", x.id); for (const x of [c1, c2]) supprimer("comptes", x.id);
+      }
+      {
+        // Facture prélevée le mois suivant (23/12/2026) : comptée au mois de « Payée le », sur le tableau de bord affiché
+        const cn = enregistrer("comptes", {nom: "Compte essai prélèvement", type: "courant", banque: "Essai", actif: true});
+        const auj = aujourdhui(), m0 = auj.slice(0, 7), m1 = ajouterMois(m0 + "-01", 1).slice(0, 7);
+        const lire = mois => { const z = h("div"); ECRANS.accueil.rendre(z, {mois}); const i = [...z.querySelectorAll(".indicateur")].find(x => /^Dépensé en/.test(x.textContent));
+          return [lireMontant(i.querySelector(".val").textContent), [...z.querySelectorAll("tr")].filter(r => /^Virements et chèques émis/.test(r.textContent)).map(r => lireMontant(r.lastChild.textContent))[0] || 0]; };
+        const avant = [lire(m0), lire(m1)];
+        const ecart = j => { const x = enregistrer("justificatifs", Object.assign({type: "facture", date: auj, montant: 4000, categorie: "Logement", sousCategorie: "Loyer", statut: "a_rapprocher", operations: []}, j));
+          const a = [lire(m0), lire(m1)]; supprimer("justificatifs", x.id); return [a[0][0] - avant[0][0], a[1][0] - avant[1][0], Math.abs(a[0][1] - avant[0][1])].map(Math.round); };
+        v("facture prélevée le mois suivant : comptée à ce mois-là, pas encore émise", ecart({carte: "CPT:" + cn.id, datePaiement: m1 + "-05"}), [0, 4000, 0]);
+        v("facture sans « Payée le », ou payée ce jour : comptée au mois en cours", [ecart({carte: "CPT:" + cn.id}), ecart({carte: "CPT:" + cn.id, datePaiement: auj})], [[4000, 0, 4000], [4000, 0, 4000]]);
+        supprimer("comptes", cn.id);
       }
       {
         // Encours par carte (22/12/2026) : achats non débités, plus les pièces en attente de cette carte, sans celles déjà débitées

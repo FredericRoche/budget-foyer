@@ -193,7 +193,7 @@ function ecranRapprochement(j, etat, attente){
     type.addEventListener("change", () => { ligneSigne.hidden = type.value !== "engagement"; ligneAssocies.hidden = type.value !== "engagement"; });
     const payeeLe = champDate({value: x.datePaiement || ""});
     const direct = v => /^(CPT|CHQ):/.test(v || "");
-    const lignePayee = h("div", {class: "champ-ocr", hidden: !direct(x.carte) || estNoteFrais(x)}, h("label", null, "Payée le"), payeeLe, h("span", {class: "confiance"}, "vide = à payer ; sinon virement émis ou chèque remis ce jour-là"));
+    const lignePayee = h("div", {class: "champ-ocr", hidden: !direct(x.carte) || estNoteFrais(x)}, h("label", null, "Payée le"), payeeLe, h("span", {class: "confiance"}, "vide = à payer ; la dépense compte ce mois-là"));
     carte.addEventListener("change", () => { ligneCheque.hidden = !carte.value.startsWith("CHQ:"); lignePayee.hidden = !direct(carte.value) || estNoteFrais({type: type.value}); });
     const ligneOcr = (lib, ctl, conf) => h("div", {class: "champ-ocr"}, h("label", null, lib), ctl, h("span", {class: "confiance"}, conf || ""));
     // Note de frais : le moyen de paiement devient le compte sur lequel le remboursement est attendu
@@ -410,7 +410,7 @@ declarerEcran("boite", {titre: "Boîte de saisies", rendre(c){
         h("td", {class: "num"}, euros(somme(t, x => Math.abs(lireMontant(x.montant)) || 0))), h("td", null, s2.categorie ? s2.categorie + " › " + s2.sousCategorie : "—"),
         h("td", null, s2.carte === "ESPECES" ? "Espèces" : s2.carte || "—"), h("td", {class: "num"}, String(t.length)));
     }}));
-  c.appendChild(h("p", {class: "note"}, "Une saisie sans opération au relevé après " + LIVRE.parametres.delaiSansOperation + " jours remonte dans « À traiter » (paiement en espèces, relevé manquant)."));
+  c.appendChild(h("p", {class: "note"}, "Une facture sans moyen de paiement (« Payé avec ») est signalée dans les anomalies après " + (LIVRE.parametres.delaiSansOperation ?? 10) + " jours, un ticket tout de suite. Délai modifiable dans les Réglages."));
 }});
 
 /* ---------- Fiabilité de la lecture des tickets ----------

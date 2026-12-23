@@ -952,6 +952,19 @@ async function autotest(){
         for (const x of js) supprimer("justificatifs", x.id); for (const x of os) supprimer("operations", x.id); for (const x of [c1, c2]) supprimer("comptes", x.id);
       }
       {
+        // Facture prélevée le mois suivant (23/12/2026) : comptée au mois de « Payée le », sur le tableau de bord affiché
+        const cn = enregistrer("comptes", {nom: "Compte essai prélèvement", type: "courant", banque: "Essai", actif: true});
+        const auj = aujourdhui(), m0 = auj.slice(0, 7), m1 = ajouterMois(m0 + "-01", 1).slice(0, 7);
+        const lire = mois => { const z = h("div"); ECRANS.accueil.rendre(z, {mois}); const i = [...z.querySelectorAll(".indicateur")].find(x => /^Dépensé en/.test(x.textContent));
+          return [lireMontant(i.querySelector(".val").textContent), [...z.querySelectorAll("tr")].filter(r => /^Virements et chèques émis/.test(r.textContent)).map(r => lireMontant(r.lastChild.textContent))[0] || 0]; };
+        const avant = [lire(m0), lire(m1)];
+        const ecart = j => { const x = enregistrer("justificatifs", Object.assign({type: "facture", date: auj, montant: 4000, categorie: "Logement", sousCategorie: "Loyer", statut: "a_rapprocher", operations: []}, j));
+          const a = [lire(m0), lire(m1)]; supprimer("justificatifs", x.id); return [a[0][0] - avant[0][0], a[1][0] - avant[1][0], Math.abs(a[0][1] - avant[0][1])].map(Math.round); };
+        v("facture prélevée le mois suivant : comptée à ce mois-là, pas encore émise", ecart({carte: "CPT:" + cn.id, datePaiement: m1 + "-05"}), [0, 4000, 0]);
+        v("facture sans « Payée le », ou payée ce jour : comptée au mois en cours", [ecart({carte: "CPT:" + cn.id}), ecart({carte: "CPT:" + cn.id, datePaiement: auj})], [[4000, 0, 4000], [4000, 0, 4000]]);
+        supprimer("comptes", cn.id);
+      }
+      {
         // Encours par carte (22/12/2026) : achats non débités, plus les pièces en attente de cette carte, sans celles déjà débitées
         const c1 = enregistrer("comptes", {nom: "Carte essai encours", type: "carte", banque: "Essai", carte: "X973", actif: true}), auj = aujourdhui();
         const os = [[-10, -30.25, null], [-3, -20.5, null], [-3, 5, null], [-40, -99, ajouterJours(auj, -12)]].map(([j, montant, dateDebit]) => enregistrer("operations", {compte: c1.id, date: ajouterJours(auj, j), dateDebit, montant, libelle: "ESSAI ENCOURS", categorie: "Divers", statut: "classe", justificatifs: []}));

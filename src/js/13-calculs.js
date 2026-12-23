@@ -106,6 +106,13 @@ function facturesEnAttente(nom){ return facturesDuProjet(nom).filter(j => ["a_pa
 /* Date du débit attendu : celle du paiement saisi, sinon l'échéance ; au plus tôt le lendemain du départ d'une simulation. */
 function dateDebitFacture(j, depart){ const d = j.datePaiement || echeancePaiement(j); return d > depart ? d : ajouterJours(depart, 1); }
 
+/* Date à laquelle une pièce compte dans les dépenses tant que son débit n'est pas au relevé (23/12/2026) : celle du
+   virement ou du prélèvement saisi (« Payée le »), sinon la sienne. Un avis reçu en décembre et prélevé en janvier compte
+   en janvier, comme son débit ; un achat par carte n'a pas de « Payée le » et reste à sa date d'achat. */
+function dateDepense(j){ return j.datePaiement || j.date || ""; }
+/* Virement, prélèvement ou chèque dont la date est encore à venir : saisi, mais pas émis. */
+function paiementAVenir(j){ return !!j.datePaiement && j.datePaiement > aujourdhui(); }
+
 /* Dépenses de projets d'une période (montant positif), hors « Hors budget » et revenus. */
 function depensesProjets(debut, fin, regles){
   return -somme(partsPeriode(debut, fin, p => !horsResultat(p) && p.nature !== "Revenu" && estDepenseProjet(p, regles)), p => p.montant);

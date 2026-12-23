@@ -43,6 +43,8 @@ L'application dédoublonne (rien n'est importé deux fois), classe, rapproche le
 
 **Débit différé** : un achat par carte compte au budget à sa **date d'achat**, et dans la trésorerie à la **date du débit**. La colonne « Débité le » et le filtre « Non encore débitées » le montrent.
 
+**Facture prélevée le mois suivant** (avis de loyer reçu en décembre, prélevé en janvier) : laissez à la pièce sa propre date et indiquez le jour du prélèvement dans « Payée le ». La dépense compte au mois du prélèvement.
+
 ## 4. Chaque semaine : « À traiter »
 
 - **Opérations à classer** : validez les propositions cochées, ou corrigez la catégorie et le lieu. Une correction est retenue par la fiche du fournisseur et s'applique ensuite d'elle-même.
