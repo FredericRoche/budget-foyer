@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-KRowEWzsd/1UCUQJGIXzq85+gqkFGgUVYrNcGsfsYxI=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sBOK+C/IM/uDpF3QRp62T5+w1cr0wsF8LxeEyjIxJ7o=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-23.2251";
+const VERSION_APP = "2026-12-25.1026";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -2918,6 +2918,7 @@ function appliquerClotureLcl(prep){
   clotures[compte.id + "|" + r.periode.fin] = {debut: r.periode.debut, fin: r.periode.fin, le: new Date().toISOString(), fichier: prep.lu.nom, ajoutees, supprimees, cartes,
     conforme: prep.controles.every(c => c.ok) || (ajoutees === prep.manquants.length && supprimees === prep.enTrop.length + prep.enTropCartes.length)};
   modifierParametres({clotures});
+  porterRetraits();
   return {ajoutees, supprimees, cartes};
 }
 /* ---------- Clôture du mois de la carte Amex sur son relevé PDF ----------
@@ -3075,6 +3076,8 @@ function appliquerValorisation(lu, compte){
 /* ---------- Après chaque import : transferts, débits différés, rapprochements ---------- */
 function apresImport(){
   apparierTransferts();
+  const portes = porterRetraits();   // 11c-caisse : retraits du distributeur au compte Espèces
+  if (portes) setTimeout(() => message(texteRetraitsPortes(portes)), 2500);
   affecterDebitsAmex();
   estimerDebitsCartes();
   rapprocherTout();
@@ -5002,6 +5005,99 @@ async function rangerNoteFrais(f){
   } catch (e){ f.rangement = {erreur: e.message}; console.error(e); }
 }
 
+/* ===== 11c-caisse.js ===== */
+/* ================= Caisse : retraits portés au compte Espèces, comptage (25/12/2026) =================
+   Constat : un retrait au distributeur était une dépense « Espèces › Retraits » du compte bancaire et n'entrait
+   jamais au compte Espèces, dont le solde ne voulait rien dire ; un achat en liquide saisi comptait en plus du retrait.
+   Un retrait devient un transfert, avec son entrée au compte Espèces ; seuls comptent en dépenses les achats en
+   liquide saisis et l'écart constaté en comptant la caisse, qui garde la ligne de budget « Espèces › Retraits ».
+   Les retraits antérieurs à DEBUT_CAISSE restent des dépenses. */
+const DEBUT_CAISSE = "2026-12-01";
+const CAT_RETRAIT = {categorie: "Espèces", sousCategorie: "Retraits"};
+const estCatRetrait = o => o.categorie === CAT_RETRAIT.categorie && o.sousCategorie === CAT_RETRAIT.sousCategorie;
+/* Retrait bancaire pas encore porté : classé « Espèces › Retraits » (règle, code MCC ou catégorie de la banque), ou
+   mis à la main en virement entre comptes avec un libellé de retrait. */
+function estRetraitAPorter(o){
+  if (o.montant >= 0 || o.date < DEBUT_CAISSE || o.lien || o.horsCaisse || (o.ventilation || []).length) return false;
+  if (!["courant", "carte"].includes(obtenir("comptes", o.compte)?.type)) return false;
+  return estCatRetrait(o) || (o.categorie === "Transfert" && o.sousCategorie === "Virement entre comptes" && /\bRETRAIT\b/.test(norm(o.libelle || "").toUpperCase()));
+}
+/* Retraits portés dont la ligne bancaire a disparu (doublon supprimé à la clôture) ou a été remise en dépense à la
+   main : l'entrée créée d'office s'en va, et le retrait n'est plus porté. Une entrée saisie à la main est gardée. */
+function defaireRetraitsPortes(){
+  let n = 0;
+  for (const e of vivants("operations").filter(o => o.retraitDe)){
+    const s = obtenir("operations", e.retraitDe);
+    if (s && s.lien === e.id && s.categorie === "Transfert") continue;
+    if (s && s.lien === e.id) enregistrer("operations", Object.assign(s, {lien: null, horsCaisse: true}));
+    if (e.origine === "retrait") supprimer("operations", e.id);
+    else enregistrer("operations", Object.assign(e, {lien: null, retraitDe: null}));
+    n++;
+  }
+  return n;
+}
+/* Porte chaque retrait au compte Espèces et renvoie leur nombre. Une entrée déjà saisie à la main (même montant, à
+   7 jours près) est reprise au lieu d'être doublée ; jamais un remboursement reçu en liquide, classé ailleurs.
+   L'identifiant de l'entrée vient de celui du retrait : deux appareils ne la créent pas deux fois. */
+function porterRetraits(){
+  defaireRetraitsPortes();
+  const retraits = vivants("operations").filter(estRetraitAPorter).sort((a, b) => a.date < b.date ? -1 : 1);
+  if (!retraits.length) return 0;
+  const caisse = compteEspeces();
+  for (const o of retraits){
+    const main = vivants("operations").filter(x => x.compte === caisse.id && !x.lien && !x.comptage && versCentimes(x.montant) === -versCentimes(o.montant) && Math.abs(ecartJours(o.date, x.date)) <= 7
+        && (x.categorie === "Transfert" || estCatRetrait(x) || ((!x.categorie || x.categorie === "À préciser") && /retrait/i.test(x.libelle || ""))))
+      .sort((a, b) => Math.abs(ecartJours(o.date, a.date)) - Math.abs(ecartJours(o.date, b.date)))[0];
+    const commun = {categorie: "Transfert", sousCategorie: "Virement entre comptes", nature: "Hors budget", statut: "classe", verrou: true};
+    const e = enregistrer("operations", Object.assign(main || {id: "ope-caisse-" + o.id, compte: caisse.id, date: o.date, dateDebit: o.date, montant: -o.montant,
+      libelle: "Retrait d'espèces", natureExacte: "", lieu: "", origine: "retrait", justificatifs: []}, commun, {lien: o.id, retraitDe: o.id}));
+    enregistrer("operations", Object.assign(o, commun, {lien: e.id}));
+  }
+  return retraits.length;
+}
+const texteRetraitsPortes = n => n + (n > 1 ? " retraits portés" : " retrait porté") + " au compte Espèces.";
+
+/* Comptage : l'écart entre le portefeuille et le solde théorique est passé en une opération. « avant » : argent déjà
+   là avant le suivi, hors budget ; sinon dépenses en liquide non saisies (ou un trop-compté, en sens inverse). */
+function enregistrerComptage(compte, date, compteReel, avant){
+  const theorique = soldeCompte(compte, date) || 0;
+  const ecart = (versCentimes(compteReel) - versCentimes(theorique)) / 100;
+  let op = null;
+  if (ecart) op = enregistrer("operations", Object.assign({compte: compte.id, date, dateDebit: date, montant: ecart, libelle: "Comptage de la caisse",
+    natureExacte: avant ? "Argent déjà en caisse" : ecart < 0 ? "Dépenses en liquide non saisies" : "Écart de caisse", lieu: LIVRE.parametres.lieux.includes("Autres") ? "Autres" : "",
+    nature: avant ? "Hors budget" : "Courante", origine: "manuel", statut: "classe", verrou: true, comptage: true, justificatifs: []}, CAT_RETRAIT));
+  modifierParametres({comptageCaisse: {date, montant: compteReel}});
+  return op;
+}
+async function compterCaisse(){
+  const portes = porterRetraits();
+  const caisse = compteEspeces(), date = aujourdhui(), theorique = soldeCompte(caisse, date) || 0, dernier = LIVRE.parametres.comptageCaisse;
+  const saisi = h("input", {type: "text", inputmode: "decimal", placeholder: "ex. 35,50"});
+  const motif = selection([["depenses", "Dépenses en liquide non saisies"], ["avant", "Argent déjà là (hors budget)"]], "depenses", {onchange: () => { choisi = true; }});
+  const effet = h("p", {class: "note"}); const champMotif = champ("L'écart correspond à", motif);
+  let choisi = false;
+  const maj = () => {
+    const m = lireMontant(saisi.value), ok = saisi.value.trim() !== "" && !isNaN(m) && m >= 0;
+    const ecart = ok ? (versCentimes(m) - versCentimes(theorique)) / 100 : 0;
+    champMotif.hidden = !ecart;
+    // Premier comptage, plus d'argent que prévu : il était là avant le suivi
+    if (!choisi) motif.value = !dernier && ecart > 0 ? "avant" : "depenses";
+    effet.textContent = !ok ? "" : ecart ? "Écart : " + eurosSigne(ecart) + ", passé en une opération « Espèces › Retraits »." : "Le compte est juste : rien à passer.";
+  };
+  saisi.addEventListener("input", maj); maj();
+  const ok = await dialogue({titre: "Compter ma caisse", corps: h("div", null, portes ? h("p", {class: "note"}, texteRetraitsPortes(portes)) : null,
+      h("p", null, "Solde théorique au " + dateFr(date) + " : ", h("strong", null, euros(theorique))),
+      h("div", {class: "grille-champs"}, champ("Argent compté", saisi), champMotif), effet,
+      h("p", {class: "note"}, (dernier ? "Dernier comptage : " + euros(dernier.montant) + " le " + dateFr(dernier.date) + ". " : "") + "Saisissez d'abord les achats en liquide que vous voulez garder en détail.")),
+    actions: [{libelle: "Annuler", classe: "discret", valeur: false}, {libelle: "Enregistrer", classe: "primaire", action: () => {
+      const m = lireMontant(saisi.value);
+      if (saisi.value.trim() === "" || isNaN(m) || m < 0){ message("Montant illisible.", true); return false; }
+      const op = enregistrerComptage(caisse, date, m, motif.value === "avant");
+      message(op ? "Écart de " + eurosSigne(op.montant) + " enregistré ; la caisse est à " + euros(m) + "." : "Le compte est juste : " + euros(m) + "."); return true;
+    }}]});
+  if (ok || portes) rafraichirEcran();
+}
+
 /* ===== 12-ocr.js ===== */
 /* ================= Lecture des tickets (OCR local, Tesseract.js) =================
    Tout se passe dans le navigateur : moteur, modèle français et image restent
@@ -6717,6 +6813,7 @@ function derniereValorisation(compteId, date){
 }
 function sourceSolde(compte, date){
   if (compte.type === "carte") return "achats non débités";
+  if (compte.type === "especes") return "solde théorique";
   if (["courant", "especes"].includes(compte.type)){
     const s = vivants("soldes").filter(x => x.compte === compte.id && x.date <= date).sort((a, b) => a.date < b.date ? 1 : -1)[0];
     return s ? "relevé du " + dateFr(s.date) + (s.date < date ? " + opérations" : "") : "aucun relevé";
@@ -8176,6 +8273,7 @@ declarerEcran("operations", {titre: "Opérations", rendre(c, etat){
       etat.facture ? h("button", {class: "discret", onclick: () => { etat.facture = null; rafraichirEcran(); }}, "Toutes les factures") : null,
       etat.categorie ? h("button", {class: "discret", title: "Les fiches fournisseur de ce poste, pour les reclasser une à une", onclick: () => aller("commercants", {poste: etat.categorie, recherche: "", choisi: null})}, "Fiches de ce poste…") : null,
       h("button", {class: "discret", onclick: () => nouvelleOperation()}, "Ajouter…"),
+      h("button", {class: "discret", title: "Comparer le solde du compte Espèces à l'argent que vous avez", onclick: () => compterCaisse()}, "Compter ma caisse"),
       h("button", {class: "discret", onclick: () => exporterOperations(ops)}, "Exporter en Excel")]));
   const choisie = etat.choisie ? obtenir("operations", etat.choisie) : null;
   const grille = h("div", {class: choisie ? "avec-panneau" : ""});
@@ -8253,6 +8351,7 @@ function panneauOperation(o, etat){
         o.commercant = fiche.id;
       }
       if (o.categorie !== "À préciser") validerClassement(o, corrige); else enregistrer("operations", o);
+      defaireRetraitsPortes();   // retrait remis en dépense : son entrée au compte Espèces s'en va
       message("Opération enregistrée" + (corrige && fiche ? " ; classement retenu pour « " + fiche.nom + " »" : "") + ".");
       rafraichirEcran();
     }}, "Enregistrer"),
@@ -11011,12 +11110,13 @@ declarerEcran("patrimoine", {titre: "Bilan et résultat", rendre(c, etat){
 }});
 
 async function saisirValorisation(compte){
+  if (compte?.type === "especes") return compterCaisse();
   const comptes = vivants("comptes").filter(c => !["courant", "carte", "especes"].includes(c.type));
   const sel = selection(comptes.map(c => [c.id, c.nom]), compte?.id || comptes[0]?.id);
   const date = champDate({value: aujourdhui()});
   const valeur = h("input", {type: "text", placeholder: "ex. 612 400"});
   const corps = h("div");
-  if (compte && ["courant", "carte", "especes"].includes(compte.type)){ corps.appendChild(h("p", null, "Le solde de « " + compte.nom + " » vient des relevés importés.")); await dialogue({titre: compte.nom, corps}); return; }
+  if (compte && ["courant", "carte"].includes(compte.type)){ corps.appendChild(h("p", null, "Le solde de « " + compte.nom + " » vient des relevés importés.")); await dialogue({titre: compte.nom, corps}); return; }
   corps.append(comptes.length ? null : h("p", {class: "neg"}, "Créez d'abord le compte (Réglages › Comptes)."), h("div", {class: "grille-champs"}, champ("Compte", sel), champ("Date", date), champ("Valeur", valeur)),
     h("p", {class: "note"}, "Plus simple : déposez le relevé PDF dans « Importer », la valeur et la date y sont lues."));
   // Historique des valeurs du compte : la plus récente fait foi ; une saisie à la main peut être retirée
@@ -14305,6 +14405,28 @@ async function autotest(){
           0xFF,0xC0,0x00,0x11,0x08,0x01,0x2C,0x01,0x90, 0x03,0x01,0x22,0x00,0x02,0x11,0x01,0x03,0x11,0x01];
         const jp = new Uint8Array(o);
         v("photo : orientation EXIF et dimensions brutes lues", [orientationExif(jp), JSON.stringify(dimensionsJpeg(jp)), orientationExif(new Uint8Array([0x89, 0x50, 0x4E, 0x47]))], [6, '{"h":300,"w":400}', 1]);
+      }
+      {
+        // Caisse (25/12/2026) : retraits portés au compte Espèces, comptage
+        const autres = vivants("operations").filter(o => obtenir("comptes", o.compte)?.type === "especes").map(o => o.id);
+        const garde = LIVRE.parametres.comptageCaisse, base = autres.map(id => obtenir("operations", id)); autres.forEach(id => { LIVRE.operations[id] = {id, supprime: true}; });
+        const cc = enregistrer("comptes", {nom: "Compte essai caisse", type: "courant", banque: "Essai", actif: true}), ce = compteEspeces();
+        const op = (compte, date, montant, x) => enregistrer("operations", Object.assign({compte: compte.id, date, dateDebit: date, montant, libelle: "ESSAI", statut: "classe", nature: "Courante", justificatifs: []}, x));
+        const ret = {libelle: "CB RETRAIT DU 09/12", categorie: "Espèces", sousCategorie: "Retraits"};
+        const avant = op(cc, "2026-11-30", -80, ret), r1 = op(cc, "2026-12-10", -40, ret), r2 = op(cc, "2026-12-20", -20, ret);
+        const remb = op(ce, "2026-12-10", 40, {categorie: "Avances remboursables", sousCategorie: "Proche", nature: "Hors budget", origine: "manuel"});
+        const main = op(ce, "2026-12-22", 20, {libelle: "Retrait", categorie: "Transfert", sousCategorie: "Virement entre comptes", nature: "Hors budget", origine: "manuel"});
+        v("caisse : retraits portés, ni avant le 01/12/2026 ni deux fois", [porterRetraits(), porterRetraits(), !!avant.lien], [2, 0, false]);
+        v("caisse : entrée saisie à la main reprise, remboursement laissé", [r2.lien === main.id, !!remb.lien, r1.lien === "ope-caisse-" + r1.id], [true, false, true]);
+        v("caisse : solde théorique, retrait hors résultat", [soldeCompte(ce, "2026-12-31"), horsResultat(r1), horsResultat(obtenir("operations", r1.lien))], [100, true, true]);
+        r1.categorie = "Espèces"; r1.sousCategorie = "Retraits"; r1.nature = "Courante"; defaireRetraitsPortes();
+        v("caisse : retrait remis en dépense à la main, non reporté ensuite", [soldeCompte(ce, "2026-12-31"), porterRetraits(), horsResultat(r1)], [60, 0, false]);
+        supprimer("operations", r2.id); defaireRetraitsPortes();
+        v("caisse : retrait supprimé, entrée saisie à la main gardée", [!!obtenir("operations", main.id), main.lien], [true, null]);
+        const c1 = enregistrerComptage(ce, "2026-12-31", 75.3, true), c2 = enregistrerComptage(ce, "2027-01-31", 70, false);
+        v("caisse : comptages", [c1.montant, horsResultat(c1), c2.montant, horsResultat(c2), soldeCompte(ce, "2027-01-31"), enregistrerComptage(ce, "2027-01-31", 70, false)], [15.3, true, -5.3, false, 70, null]);
+        for (const x of [avant, r1, remb, main, c1, c2]) supprimer("operations", x.id);
+        supprimer("comptes", cc.id); base.forEach(o => { LIVRE.operations[o.id] = o; }); modifierParametres({comptageCaisse: garde});
       }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);

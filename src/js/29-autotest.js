@@ -1863,6 +1863,28 @@ async function autotest(){
         const jp = new Uint8Array(o);
         v("photo : orientation EXIF et dimensions brutes lues", [orientationExif(jp), JSON.stringify(dimensionsJpeg(jp)), orientationExif(new Uint8Array([0x89, 0x50, 0x4E, 0x47]))], [6, '{"h":300,"w":400}', 1]);
       }
+      {
+        // Caisse (25/12/2026) : retraits portés au compte Espèces, comptage
+        const autres = vivants("operations").filter(o => obtenir("comptes", o.compte)?.type === "especes").map(o => o.id);
+        const garde = LIVRE.parametres.comptageCaisse, base = autres.map(id => obtenir("operations", id)); autres.forEach(id => { LIVRE.operations[id] = {id, supprime: true}; });
+        const cc = enregistrer("comptes", {nom: "Compte essai caisse", type: "courant", banque: "Essai", actif: true}), ce = compteEspeces();
+        const op = (compte, date, montant, x) => enregistrer("operations", Object.assign({compte: compte.id, date, dateDebit: date, montant, libelle: "ESSAI", statut: "classe", nature: "Courante", justificatifs: []}, x));
+        const ret = {libelle: "CB RETRAIT DU 09/12", categorie: "Espèces", sousCategorie: "Retraits"};
+        const avant = op(cc, "2026-11-30", -80, ret), r1 = op(cc, "2026-12-10", -40, ret), r2 = op(cc, "2026-12-20", -20, ret);
+        const remb = op(ce, "2026-12-10", 40, {categorie: "Avances remboursables", sousCategorie: "Proche", nature: "Hors budget", origine: "manuel"});
+        const main = op(ce, "2026-12-22", 20, {libelle: "Retrait", categorie: "Transfert", sousCategorie: "Virement entre comptes", nature: "Hors budget", origine: "manuel"});
+        v("caisse : retraits portés, ni avant le 01/12/2026 ni deux fois", [porterRetraits(), porterRetraits(), !!avant.lien], [2, 0, false]);
+        v("caisse : entrée saisie à la main reprise, remboursement laissé", [r2.lien === main.id, !!remb.lien, r1.lien === "ope-caisse-" + r1.id], [true, false, true]);
+        v("caisse : solde théorique, retrait hors résultat", [soldeCompte(ce, "2026-12-31"), horsResultat(r1), horsResultat(obtenir("operations", r1.lien))], [100, true, true]);
+        r1.categorie = "Espèces"; r1.sousCategorie = "Retraits"; r1.nature = "Courante"; defaireRetraitsPortes();
+        v("caisse : retrait remis en dépense à la main, non reporté ensuite", [soldeCompte(ce, "2026-12-31"), porterRetraits(), horsResultat(r1)], [60, 0, false]);
+        supprimer("operations", r2.id); defaireRetraitsPortes();
+        v("caisse : retrait supprimé, entrée saisie à la main gardée", [!!obtenir("operations", main.id), main.lien], [true, null]);
+        const c1 = enregistrerComptage(ce, "2026-12-31", 75.3, true), c2 = enregistrerComptage(ce, "2027-01-31", 70, false);
+        v("caisse : comptages", [c1.montant, horsResultat(c1), c2.montant, horsResultat(c2), soldeCompte(ce, "2027-01-31"), enregistrerComptage(ce, "2027-01-31", 70, false)], [15.3, true, -5.3, false, 70, null]);
+        for (const x of [avant, r1, remb, main, c1, c2]) supprimer("operations", x.id);
+        supprimer("comptes", cc.id); base.forEach(o => { LIVRE.operations[o.id] = o; }); modifierParametres({comptageCaisse: garde});
+      }
       v("rangement : année du fichier", [anneeFichier({periode: {fin: "2026-10-19"}}), anneeFichier({date: "2025-06-30"}), anneeFichier({arrete: "2027-01-28"})], ["2026", "2025", "2027"]);
       v("rangement : nom libre sans écraser", [nomLibre("a.csv", new Set()), nomLibre("a.csv", new Set(["a.csv", "a (2).csv"]))], ["a.csv", "a (3).csv"]);
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,

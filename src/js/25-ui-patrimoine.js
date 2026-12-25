@@ -72,12 +72,13 @@ declarerEcran("patrimoine", {titre: "Bilan et résultat", rendre(c, etat){
 }});
 
 async function saisirValorisation(compte){
+  if (compte?.type === "especes") return compterCaisse();
   const comptes = vivants("comptes").filter(c => !["courant", "carte", "especes"].includes(c.type));
   const sel = selection(comptes.map(c => [c.id, c.nom]), compte?.id || comptes[0]?.id);
   const date = champDate({value: aujourdhui()});
   const valeur = h("input", {type: "text", placeholder: "ex. 612 400"});
   const corps = h("div");
-  if (compte && ["courant", "carte", "especes"].includes(compte.type)){ corps.appendChild(h("p", null, "Le solde de « " + compte.nom + " » vient des relevés importés.")); await dialogue({titre: compte.nom, corps}); return; }
+  if (compte && ["courant", "carte"].includes(compte.type)){ corps.appendChild(h("p", null, "Le solde de « " + compte.nom + " » vient des relevés importés.")); await dialogue({titre: compte.nom, corps}); return; }
   corps.append(comptes.length ? null : h("p", {class: "neg"}, "Créez d'abord le compte (Réglages › Comptes)."), h("div", {class: "grille-champs"}, champ("Compte", sel), champ("Date", date), champ("Valeur", valeur)),
     h("p", {class: "note"}, "Plus simple : déposez le relevé PDF dans « Importer », la valeur et la date y sont lues."));
   // Historique des valeurs du compte : la plus récente fait foi ; une saisie à la main peut être retirée

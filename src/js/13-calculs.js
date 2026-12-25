@@ -244,6 +244,7 @@ function derniereValorisation(compteId, date){
 }
 function sourceSolde(compte, date){
   if (compte.type === "carte") return "achats non débités";
+  if (compte.type === "especes") return "solde théorique";
   if (["courant", "especes"].includes(compte.type)){
     const s = vivants("soldes").filter(x => x.compte === compte.id && x.date <= date).sort((a, b) => a.date < b.date ? 1 : -1)[0];
     return s ? "relevé du " + dateFr(s.date) + (s.date < date ? " + opérations" : "") : "aucun relevé";

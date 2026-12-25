@@ -37,6 +37,7 @@ declarerEcran("operations", {titre: "Opérations", rendre(c, etat){
       etat.facture ? h("button", {class: "discret", onclick: () => { etat.facture = null; rafraichirEcran(); }}, "Toutes les factures") : null,
       etat.categorie ? h("button", {class: "discret", title: "Les fiches fournisseur de ce poste, pour les reclasser une à une", onclick: () => aller("commercants", {poste: etat.categorie, recherche: "", choisi: null})}, "Fiches de ce poste…") : null,
       h("button", {class: "discret", onclick: () => nouvelleOperation()}, "Ajouter…"),
+      h("button", {class: "discret", title: "Comparer le solde du compte Espèces à l'argent que vous avez", onclick: () => compterCaisse()}, "Compter ma caisse"),
       h("button", {class: "discret", onclick: () => exporterOperations(ops)}, "Exporter en Excel")]));
   const choisie = etat.choisie ? obtenir("operations", etat.choisie) : null;
   const grille = h("div", {class: choisie ? "avec-panneau" : ""});
@@ -114,6 +115,7 @@ function panneauOperation(o, etat){
         o.commercant = fiche.id;
       }
       if (o.categorie !== "À préciser") validerClassement(o, corrige); else enregistrer("operations", o);
+      defaireRetraitsPortes();   // retrait remis en dépense : son entrée au compte Espèces s'en va
       message("Opération enregistrée" + (corrige && fiche ? " ; classement retenu pour « " + fiche.nom + " »" : "") + ".");
       rafraichirEcran();
     }}, "Enregistrer"),

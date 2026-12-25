@@ -322,6 +322,7 @@ function appliquerClotureLcl(prep){
   clotures[compte.id + "|" + r.periode.fin] = {debut: r.periode.debut, fin: r.periode.fin, le: new Date().toISOString(), fichier: prep.lu.nom, ajoutees, supprimees, cartes,
     conforme: prep.controles.every(c => c.ok) || (ajoutees === prep.manquants.length && supprimees === prep.enTrop.length + prep.enTropCartes.length)};
   modifierParametres({clotures});
+  porterRetraits();
   return {ajoutees, supprimees, cartes};
 }
 /* ---------- Clôture du mois de la carte Amex sur son relevé PDF ----------
@@ -479,6 +480,8 @@ function appliquerValorisation(lu, compte){
 /* ---------- Après chaque import : transferts, débits différés, rapprochements ---------- */
 function apresImport(){
   apparierTransferts();
+  const portes = porterRetraits();   // 11c-caisse : retraits du distributeur au compte Espèces
+  if (portes) setTimeout(() => message(texteRetraitsPortes(portes)), 2500);
   affecterDebitsAmex();
   estimerDebitsCartes();
   rapprocherTout();
