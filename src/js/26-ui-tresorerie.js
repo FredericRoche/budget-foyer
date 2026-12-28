@@ -5,10 +5,8 @@ declarerEcran("tresorerie", {titre: "Trésorerie", rendre(c, etat){
   const per = periodeProjection();
   const complet = simulerTresorerie({supplements, fin: per.fin}), sim = fenetreSimulation(complet, per.debut);
   const ana = analyseTresorerie(sim);
-  const bas = h("input", {type: "text", value: nombre(p.seuilBas, 0), style: {width: "6.5rem"}, onchange: e => { const v = lireMontant(e.target.value); if (!isNaN(v)){ modifierParametres({seuilBas: v}); rafraichirEcran(); } }});
-  const haut = h("input", {type: "text", value: nombre(p.seuilHaut, 0), style: {width: "7.5rem"}, onchange: e => { const v = lireMontant(e.target.value); if (!isNaN(v)){ modifierParametres({seuilHaut: v}); rafraichirEcran(); } }});
   c.appendChild(entete("Trésorerie prévisionnelle", sim ? "Marche courante · " + sim.compte.nom + " · " + per.libelle + " : " + dateFr(per.debut) + " → " + dateFr(per.fin) + " · simulation au jour le jour" : "Aucun compte de trésorerie",
-    [selecteurPeriode(), h("label", {style: {margin: 0}}, "Seuil bas"), bas, h("label", {style: {margin: 0}}, "Seuil haut"), haut, h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance")]));
+    [selecteurPeriode(), h("span", {class: "discret"}, "Seuils : ", lienHypotheses(euros(p.seuilBas, 0) + " à " + euros(p.seuilHaut, 0))), h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance")]));
   if (!sim){ c.appendChild(h("p", {class: "vide"}, "Choisissez le compte de trésorerie dans Réglages › Comptes.")); return; }
   const anFin = +per.fin.slice(0, 4);
   for (let an = +sim.depart.slice(0, 4); an <= anFin; an++) if (!budgetActif(an) && dernierBudgetAvant(an))
@@ -197,11 +195,14 @@ async function editerEcheance(e){
   const listeProj = h("datalist", {id: "ech-projets"}, ...projets.map(n => h("option", {value: n})));
   const capi = h("input", {type: "checkbox", checked: !!x.capital || x.categorie === "Patrimoine", id: "ech-capital"});
   const env = h("input", {type: "checkbox", checked: !!x.enveloppe, id: "ech-enveloppe"});
+  // Source de l'hypothèse (d'où vient le montant) : jusqu'ici, seul un plan importé pouvait l'écrire
+  const note = h("textarea", {rows: 3, style: {width: "100%"}}); note.value = x.note || "";
   const resteCourant = h("input", {type: "checkbox", checked: !!x.resteCourant, id: "ech-reste-courant"});
   const ok = await dialogue({titre: e ? "Modifier l'échéance" : "Nouvelle échéance", large: true, corps: h("div", null, h("div", {class: "grille-champs"},
     champ("Libellé", lib), champ("Montant (négatif = sortie)", mt), champ("Récurrence", rec), champ("Date (ou première date)", d1), champ("Jusqu'au (facultatif)", d2),
     champ("Catégorie", cat), champ("Nature", nat), champ("Remplace en trésorerie la ligne de budget", lb, "Évite de compter deux fois le loyer, par exemple."),
     champ("Projet (hors marche courante)", h("span", null, proj, listeProj), "Travaux, voiture… : suivis à part, avec leur financement.")),
+    champ("Source ou commentaire", note, "D'où vient ce montant : notification, devis, estimation… Affiché dans Hypothèses."),
     h("div", {class: "case"}, capi, h("label", {for: "ech-capital"}, "Flux de capital (cession de titres, placement…) : hors marche courante, suivi dans Projets ; un projet l'est toujours")),
     h("div", {class: "case"}, resteCourant, h("label", {for: "ech-reste-courant"}, "Flux de capital payé par le compte courant (ex. avance d'impôt par le PAS) : compté dans sa trésorerie, mais ni dans l'épargne ni dans le résultat courant")),
     h("div", {class: "case"}, env, h("label", {for: "ech-enveloppe"}, "Enveloppe du projet : les paiements du projet s'imputent sur ce montant, le reste à payer diminue d'autant")),
@@ -213,7 +214,7 @@ async function editerEcheance(e){
         const v = valeurCategorie(cat);
         if (!dateSaisieOk(d1, "Date") || !dateSaisieOk(d2, "Jusqu'au", true)) return false;
         enregistrer("echeances", Object.assign(x, {libelle: lib.value.trim(), montant: m, recurrence: rec.value, debut: d1.value, fin: d2.value || null, ligneBudget: lb.value || null,
-          active: active.checked, aConfirmer: aConf.checked, nature: nat.value, projet: proj.value.trim() || null, capital: capi.checked, resteCourant: capi.checked && resteCourant.checked, enveloppe: env.checked && !!proj.value.trim()}, v.categorie === "À préciser" ? {} : v));
+          active: active.checked, aConfirmer: aConf.checked, note: note.value.trim(), nature: nat.value, projet: proj.value.trim() || null, capital: capi.checked, resteCourant: capi.checked && resteCourant.checked, enveloppe: env.checked && !!proj.value.trim()}, v.categorie === "À préciser" ? {} : v));
         return true;
       }}].filter(Boolean)});
   if (ok) rafraichirEcran();

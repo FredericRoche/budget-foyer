@@ -315,7 +315,7 @@ function imprimerBudget(budget, an, d1, d2, lieu, periode){
   z.appendChild(h("table", {class: "imp-budget imp-resultat"}, h("tbody", null, lignesResultat(d, nbMois).lignes.map(x =>
     h("tr", {class: x.total ? "imp-total" : ""}, h("td", null, x.lib), h("td", {class: "num" + (x.v < 0 ? " neg" : "")}, eurosSigne(Math.round(x.v))))))));
   z.appendChild(h("p", {class: "imp-note"}, "Charges : lignes du budget, réalisé à la date d'achat, hors transferts et opérations « Hors budget ». Échéance : mois couverts par la ligne quand elle n'est pas répartie par douzièmes, et jour de prélèvement fixé. "
-    + "Revenus : échéances positives de la période (pensions, paie, restitutions), hors cessions de titres et virements depuis l'épargne ; produits de l'épargne estimés aux taux de chaque compte (Réglages) sur les valorisations du jour, "
+    + "Revenus : échéances positives de la période (pensions, paie, restitutions), hors cessions de titres et virements depuis l'épargne ; produits de l'épargne estimés aux taux de chaque compte (Hypothèses) sur les valorisations du jour, "
     + "produits comptés à l'exercice (acquis pendant la période) : intérêts des livrets, virés au compte courant le 15 janvier suivant ; rendement des assurances-vie, laissé sur les contrats mais tenu pour disponible ; produits financiers du placement des cessions (produit des cessions placé au taux des nouveaux placements, net des sommes prélevées sur l'épargne)."));
   const annexe = h("section", {class: "imp-annexe"}, h("h2", null, "Budget mois par mois, par catégorie" + (lieu ? " · " + lieu : "")));
   const tm = h("tbody");

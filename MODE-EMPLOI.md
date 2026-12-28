@@ -97,6 +97,7 @@ Le téléphone ne peut ni lire les comptes ni relire ses dépôts. Sur le PC, l'
 - **Trésorerie** : la marche courante seule (revenus, budget, impôts), projetée jour par jour sur 12 mois, avec seuils bas et haut, virement conseillé avant un découvert, échéances.
 - **Épargne** : livrets, assurances-vie et PER, en valeur brute sans fiscalité latente (leurs revenus y restent), plus les cessions de titres, moins le financement des projets et les approvisionnements du compte courant ; courbe sur 12 mois et alerte si elle passe sous zéro.
 - **Projets** : travaux, voiture… hors marche courante ; coût, payé, reste, échéancier en appels de fonds et paiements rattachés (champ « Projet » d'une opération). Une échéance devient un projet dès qu'elle porte un nom de projet.
+- **Hypothèses** : la fiche de données des projections, seul endroit où régler le rendement des placements et les seuils de trésorerie ; elle rassemble aussi les pensions, impôts, cessions et projets à venir, avec leur source et leur statut. Une valeur modifiée ici l'est partout.
 
 ## 7. Sécurité et sauvegardes
 

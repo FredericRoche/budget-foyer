@@ -155,7 +155,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
         h("div", {class: "tableau"}, h("table", {class: "serre"}, h("tbody", null,
           lignesResultat(d, 12).lignes.map(x => res(x.lib, x.v, x.total ? "total" : "")))))),
       h("p", {class: "note"}, "Encaissé à ce jour : " + euros(d.revenusRealises, 0) + " de revenus pour " + euros(realiseCourant, 0) + " de charges courantes"
-        + (projetsAn > 0.5 ? " (hors " + euros(projetsAn, 0) + " de dépenses de projets, suivies dans Projets)" : "") + ". Produits de l'épargne estimés aux taux des comptes (Réglages). Détail et impression : écran Budget, « Version imprimable »."));
+        + (projetsAn > 0.5 ? " (hors " + euros(projetsAn, 0) + " de dépenses de projets, suivies dans Projets)" : "") + ". Produits de l'épargne estimés aux taux des comptes (Hypothèses). Détail et impression : écran Budget, « Version imprimable »."));
     c.appendChild(carteRev);
   }
 

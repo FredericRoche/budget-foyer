@@ -139,7 +139,7 @@ function vueDetailEpargne(ep, quoi){
     s.appendChild(h("div", {class: "tableau"}, h("table", {class: "serre"}, h("thead", null, h("tr", null, h("th", null, "Compte"), h("th", null, "Valorisation du"),
       h("th", {class: "num"}, "Valeur"), h("th", {class: "num"}, "Précédente"), h("th", {class: "num"}, "Variation"), h("th", {class: "num"}, "Part"), h("th", {class: "num"}, "Rendement"), h("th", null, ""))), tb)));
     s.appendChild(h("p", {class: "note"}, "Valeurs brutes, à la dernière valorisation connue (relevé importé ou saisie dans Bilan) : chaque import de relevé met ce tableau à jour. "
-      + "« À actualiser » au-delà de quatre mois. Rendement : taux annuel estimé, brut (* taux par défaut du type de compte, à préciser dans Réglages). Les comptes-titres et les comptes marqués non mobilisables (Réglages) n'y figurent pas."));
+      + "« À actualiser » au-delà de quatre mois. Rendement : taux annuel estimé, brut (* taux par défaut du type de compte, à préciser dans Hypothèses). Les comptes-titres et les comptes marqués non mobilisables (Réglages) n'y figurent pas."));
   } else if (quoi === "cessions"){
     const ev = ep.evenements.filter(e => e.genre === "capital");
     s.appendChild(h("h2", null, "Cessions de titres et autres mouvements de capital (" + periodeProjection().court + ")"));
@@ -167,10 +167,8 @@ function vueDetailEpargne(ep, quoi){
     s.appendChild(h("h3", null, "Mois par mois"));
     s.appendChild(tableau([{titre: "Mois"}, {titre: "Entrées", num: true}, {titre: "Sorties", num: true}, {titre: "Épargne en fin de mois", num: true}], mois, {classe: "serre", ligne: m => h("tr", null,
       h("td", null, MOIS_LONG[+m.mois.slice(5) - 1] + " " + m.mois.slice(0, 4)), h("td", {class: "num"}, m.entrees ? euros(m.entrees, 0) : ""), h("td", {class: "num"}, m.sorties ? euros(m.sorties, 0) : ""), h("td", {class: "num" + (m.fin < 0 ? " neg" : "")}, euros(m.fin, 0)))}));
-    const tn = h("input", {type: "text", inputmode: "decimal", value: nombre(tauxNouveauxPlacements(), 2), style: {width: "4.5rem"}, onchange: e => {
-      const v = lireMontant(e.target.value); if (isNaN(v) || v < 0 || v > 20){ message("Taux illisible.", true); return; } modifierParametres({tauxNouveauxPlacements: v}); rafraichirEcran(); }});
-    s.appendChild(h("p", {class: "note"}, "Rendement estimé, brut et crédité en fin de mois : chaque compte à son taux (colonne « Rendement » du détail des comptes, modifiable dans Réglages), "
-      + "et les sommes nouvelles (cessions, moins les financements) au taux des nouveaux placements : ", tn, " % par an. Les relevés importés remplacent ensuite l'estimation par la valeur réelle."));
+    s.appendChild(h("p", {class: "note"}, "Rendement estimé, brut et crédité en fin de mois : chaque compte à son taux (colonne « Rendement » du détail des comptes, modifiable dans Hypothèses), "
+      + "et les sommes nouvelles (cessions, moins les financements) au taux des nouveaux placements : ", lienHypotheses(nombre(tauxNouveauxPlacements(), 2) + " % par an"), ". Les relevés importés remplacent ensuite l'estimation par la valeur réelle."));
   }
   return s;
 }

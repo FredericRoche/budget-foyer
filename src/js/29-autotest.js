@@ -1892,6 +1892,30 @@ async function autotest(){
       for (const x of [lv, ps, rt, cx, sansDossier]) enregistrer("comptes", Object.assign(x, {actif: false}));
     }
     {
+      /* --- Hypothèses : l'écran lit et écrit les données d'origine, sans changer un calcul (28/12/2026) --- */
+      const photo = () => { const e = simulerEpargne({depart: "2027-03-31", jours: 200}), t = simulerTresorerie({depart: "2027-03-31", jours: 200}); return JSON.stringify([e.jours, t && t.jours]); };
+      const avant = photo(), ids = [];
+      const ech = x => { const e = enregistrer("echeances", Object.assign({libelle: "Hypothèse essai", recurrence: "unique", debut: "2099-05-02", active: true}, x)); ids.push(e.id); return e; };
+      const es = [ech({montant: 100, categorie: "Revenus"}), ech({montant: -50, categorie: "Impôts", capital: true}), ech({montant: 900, categorie: "Patrimoine"}), ech({montant: -70, categorie: "Travaux", projet: "Essai"}),
+        ech({montant: -10, categorie: "Logement"}), ech({montant: 20, categorie: "Transfert"})];
+      v("hypothèses : rubrique de chaque échéance", es.map(rubriqueHypothese), ["revenus", "impots", "cessions", "projets", "charges", "charges"]);
+      const h1 = Object.values(hypothesesEcheances()).flat();
+      v("hypothèses : chaque échéance à venir une fois et une seule", [h1.length, new Set(h1.map(e => e.id)).size, es.every(e => h1.includes(e))], [vivants("echeances").filter(e => echeanceAVenir(e)).length, h1.length, true]);
+      v("hypothèses : échéances passées, finies ou inactives écartées", [echeanceAVenir({debut: "2027-01-01"}, "2027-01-01"), echeanceAVenir({recurrence: "mensuelle", debut: "2026-01-01"}, "2027-01-01"),
+        echeanceAVenir({recurrence: "mensuelle", debut: "2026-01-01", fin: "2026-12-31"}, "2027-01-01"), echeanceAVenir({debut: "2028-01-01", active: false}, "2027-01-01"), echeanceAVenir({recurrence: "mensuelle", debut: "2026-11-09", fin: "2026-12-31"}, "2026-12-08"), echeanceAVenir({recurrence: "mensuelle", debut: "2026-11-09", fin: "2026-12-31"}, "2026-12-28")],
+        [false, true, false, false, true, false]);
+      const z = h("div"); ECRANS.hypotheses.rendre(z, {});
+      vrai("hypothèses : l'écran montre les échéances saisies", (z.textContent.match(/Hypothèse essai/g) || []).length === 6);
+      for (const id of ids) supprimer("echeances", id);
+      v("hypothèses : afficher l'écran ne change aucune projection", photo() === avant, true);
+      const cp = enregistrer("comptes", {nom: "Livret essai hypothèses", type: "livret", actif: true}), tn = LIVRE.parametres.tauxNouveauxPlacements;
+      const etat = () => { const x = hypothesesPlacements().find(y => y.compte.id === cp.id); return [x.taux, x.parDefaut]; };
+      v("hypothèses : taux d'un compte saisi, illisible, zéro, puis vidé", [etat(), fixerTauxCompte(cp, "3,25 %"), etat(), fixerTauxCompte(cp, "abc"), fixerTauxCompte(cp, "80"), etat(), fixerTauxCompte(cp, "0"), etat(), fixerTauxCompte(cp, ""), etat()],
+        [[1.5, true], true, [3.25, false], false, false, [3.25, false], true, [0, false], true, [1.5, true]]);
+      v("hypothèses : taux des sommes nouvelles", [fixerTauxNouveaux("3"), tauxNouveauxPlacements(), fixerTauxNouveaux("-1"), tauxNouveauxPlacements(), fixerTauxNouveaux(""), tauxNouveauxPlacements()], [true, 3, false, 3, true, 2]);
+      modifierParametres({tauxNouveauxPlacements: tn}); supprimer("comptes", cp.id);
+    }
+    {
       /* --- Fournisseurs : doublons probables --- */
       const fs = [{id: "a", nom: "Enseigne Essai"}, {id: "b", nom: "Enseigne Essai rue Longue"}, {id: "c", nom: "Jean Martin"}, {id: "d", nom: "M Martin Jean"},
         {id: "e", nom: "Boulangerie du Coin"}, {id: "f", nom: "Boulangerie Durand"}, {id: "g", nom: "Primeur Essai", lieu: "Lieu A"}, {id: "h", nom: "Primeur Essai", lieu: "Lieu B"},

@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sBOK+C/IM/uDpF3QRp62T5+w1cr0wsF8LxeEyjIxJ7o=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Dwkhfp7qVi8qHTQZKKB/pD2cSQO5yGvF2zgC67E/ptU=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-25.1026";
+const VERSION_APP = "2026-12-28.1917";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -7591,7 +7591,7 @@ function construireNavigation(){
     lien("controles", "Contrôles", nombreAlertesControles() || null, true),
     h("div", {class: "rubrique"}, "Restitution"), lien("budget", "Budget et réalisé"), lien("sites", "Coût par site"), lien("prix", "Prix des articles"), lien("patrimoine", "Bilan et résultat"),
     lien("tresorerie", "Trésorerie", ana?.premierBas ? "!" : null, true),
-    lien("epargne", "Épargne"), lien("projets", "Projets"),
+    lien("epargne", "Épargne"), lien("projets", "Projets"), lien("hypotheses", "Hypothèses"),
     h("div", {class: "rubrique"}, "Reporting"), lien("reporting", "Documents"), lien("realise", "Réalisé de l'année"),
     h("div", {class: "rubrique"}, "Appareil"), lien("reglages", "Réglages"),
     h("div", {class: "pied-nav", id: "etat-synchro"}));
@@ -7998,7 +7998,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
         h("div", {class: "tableau"}, h("table", {class: "serre"}, h("tbody", null,
           lignesResultat(d, 12).lignes.map(x => res(x.lib, x.v, x.total ? "total" : "")))))),
       h("p", {class: "note"}, "Encaissé à ce jour : " + euros(d.revenusRealises, 0) + " de revenus pour " + euros(realiseCourant, 0) + " de charges courantes"
-        + (projetsAn > 0.5 ? " (hors " + euros(projetsAn, 0) + " de dépenses de projets, suivies dans Projets)" : "") + ". Produits de l'épargne estimés aux taux des comptes (Réglages). Détail et impression : écran Budget, « Version imprimable »."));
+        + (projetsAn > 0.5 ? " (hors " + euros(projetsAn, 0) + " de dépenses de projets, suivies dans Projets)" : "") + ". Produits de l'épargne estimés aux taux des comptes (Hypothèses). Détail et impression : écran Budget, « Version imprimable »."));
     c.appendChild(carteRev);
   }
 
@@ -10643,7 +10643,7 @@ function imprimerBudget(budget, an, d1, d2, lieu, periode){
   z.appendChild(h("table", {class: "imp-budget imp-resultat"}, h("tbody", null, lignesResultat(d, nbMois).lignes.map(x =>
     h("tr", {class: x.total ? "imp-total" : ""}, h("td", null, x.lib), h("td", {class: "num" + (x.v < 0 ? " neg" : "")}, eurosSigne(Math.round(x.v))))))));
   z.appendChild(h("p", {class: "imp-note"}, "Charges : lignes du budget, réalisé à la date d'achat, hors transferts et opérations « Hors budget ». Échéance : mois couverts par la ligne quand elle n'est pas répartie par douzièmes, et jour de prélèvement fixé. "
-    + "Revenus : échéances positives de la période (pensions, paie, restitutions), hors cessions de titres et virements depuis l'épargne ; produits de l'épargne estimés aux taux de chaque compte (Réglages) sur les valorisations du jour, "
+    + "Revenus : échéances positives de la période (pensions, paie, restitutions), hors cessions de titres et virements depuis l'épargne ; produits de l'épargne estimés aux taux de chaque compte (Hypothèses) sur les valorisations du jour, "
     + "produits comptés à l'exercice (acquis pendant la période) : intérêts des livrets, virés au compte courant le 15 janvier suivant ; rendement des assurances-vie, laissé sur les contrats mais tenu pour disponible ; produits financiers du placement des cessions (produit des cessions placé au taux des nouveaux placements, net des sommes prélevées sur l'épargne)."));
   const annexe = h("section", {class: "imp-annexe"}, h("h2", null, "Budget mois par mois, par catégorie" + (lieu ? " · " + lieu : "")));
   const tm = h("tbody");
@@ -11147,10 +11147,8 @@ declarerEcran("tresorerie", {titre: "Trésorerie", rendre(c, etat){
   const per = periodeProjection();
   const complet = simulerTresorerie({supplements, fin: per.fin}), sim = fenetreSimulation(complet, per.debut);
   const ana = analyseTresorerie(sim);
-  const bas = h("input", {type: "text", value: nombre(p.seuilBas, 0), style: {width: "6.5rem"}, onchange: e => { const v = lireMontant(e.target.value); if (!isNaN(v)){ modifierParametres({seuilBas: v}); rafraichirEcran(); } }});
-  const haut = h("input", {type: "text", value: nombre(p.seuilHaut, 0), style: {width: "7.5rem"}, onchange: e => { const v = lireMontant(e.target.value); if (!isNaN(v)){ modifierParametres({seuilHaut: v}); rafraichirEcran(); } }});
   c.appendChild(entete("Trésorerie prévisionnelle", sim ? "Marche courante · " + sim.compte.nom + " · " + per.libelle + " : " + dateFr(per.debut) + " → " + dateFr(per.fin) + " · simulation au jour le jour" : "Aucun compte de trésorerie",
-    [selecteurPeriode(), h("label", {style: {margin: 0}}, "Seuil bas"), bas, h("label", {style: {margin: 0}}, "Seuil haut"), haut, h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance")]));
+    [selecteurPeriode(), h("span", {class: "discret"}, "Seuils : ", lienHypotheses(euros(p.seuilBas, 0) + " à " + euros(p.seuilHaut, 0))), h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance")]));
   if (!sim){ c.appendChild(h("p", {class: "vide"}, "Choisissez le compte de trésorerie dans Réglages › Comptes.")); return; }
   const anFin = +per.fin.slice(0, 4);
   for (let an = +sim.depart.slice(0, 4); an <= anFin; an++) if (!budgetActif(an) && dernierBudgetAvant(an))
@@ -11339,11 +11337,14 @@ async function editerEcheance(e){
   const listeProj = h("datalist", {id: "ech-projets"}, ...projets.map(n => h("option", {value: n})));
   const capi = h("input", {type: "checkbox", checked: !!x.capital || x.categorie === "Patrimoine", id: "ech-capital"});
   const env = h("input", {type: "checkbox", checked: !!x.enveloppe, id: "ech-enveloppe"});
+  // Source de l'hypothèse (d'où vient le montant) : jusqu'ici, seul un plan importé pouvait l'écrire
+  const note = h("textarea", {rows: 3, style: {width: "100%"}}); note.value = x.note || "";
   const resteCourant = h("input", {type: "checkbox", checked: !!x.resteCourant, id: "ech-reste-courant"});
   const ok = await dialogue({titre: e ? "Modifier l'échéance" : "Nouvelle échéance", large: true, corps: h("div", null, h("div", {class: "grille-champs"},
     champ("Libellé", lib), champ("Montant (négatif = sortie)", mt), champ("Récurrence", rec), champ("Date (ou première date)", d1), champ("Jusqu'au (facultatif)", d2),
     champ("Catégorie", cat), champ("Nature", nat), champ("Remplace en trésorerie la ligne de budget", lb, "Évite de compter deux fois le loyer, par exemple."),
     champ("Projet (hors marche courante)", h("span", null, proj, listeProj), "Travaux, voiture… : suivis à part, avec leur financement.")),
+    champ("Source ou commentaire", note, "D'où vient ce montant : notification, devis, estimation… Affiché dans Hypothèses."),
     h("div", {class: "case"}, capi, h("label", {for: "ech-capital"}, "Flux de capital (cession de titres, placement…) : hors marche courante, suivi dans Projets ; un projet l'est toujours")),
     h("div", {class: "case"}, resteCourant, h("label", {for: "ech-reste-courant"}, "Flux de capital payé par le compte courant (ex. avance d'impôt par le PAS) : compté dans sa trésorerie, mais ni dans l'épargne ni dans le résultat courant")),
     h("div", {class: "case"}, env, h("label", {for: "ech-enveloppe"}, "Enveloppe du projet : les paiements du projet s'imputent sur ce montant, le reste à payer diminue d'autant")),
@@ -11355,11 +11356,123 @@ async function editerEcheance(e){
         const v = valeurCategorie(cat);
         if (!dateSaisieOk(d1, "Date") || !dateSaisieOk(d2, "Jusqu'au", true)) return false;
         enregistrer("echeances", Object.assign(x, {libelle: lib.value.trim(), montant: m, recurrence: rec.value, debut: d1.value, fin: d2.value || null, ligneBudget: lb.value || null,
-          active: active.checked, aConfirmer: aConf.checked, nature: nat.value, projet: proj.value.trim() || null, capital: capi.checked, resteCourant: capi.checked && resteCourant.checked, enveloppe: env.checked && !!proj.value.trim()}, v.categorie === "À préciser" ? {} : v));
+          active: active.checked, aConfirmer: aConf.checked, note: note.value.trim(), nature: nat.value, projet: proj.value.trim() || null, capital: capi.checked, resteCourant: capi.checked && resteCourant.checked, enveloppe: env.checked && !!proj.value.trim()}, v.categorie === "À préciser" ? {} : v));
         return true;
       }}].filter(Boolean)});
   if (ok) rafraichirEcran();
 }
+
+/* ===== 26b-ui-hypotheses.js ===== */
+/* ================= Hypothèses : la fiche de données des projections (28/12/2026) =================
+   Demande de l'auteur : comme la feuille d'hypothèses d'un modèle Excel, un seul endroit où lire, contrôler et
+   modifier ce sur quoi reposent la trésorerie, l'épargne et le résultat prévisionnel. Première étape : l'écran
+   rassemble l'existant sans changer un calcul. Rien n'y est recopié : chaque ligne lit et écrit la donnée
+   d'origine (paramètre, compte ou échéance), si bien qu'il ne peut pas y avoir deux valeurs. */
+
+/* Une échéance compte encore dans les projections si elle est active et qu'il lui reste au moins un versement :
+   la date de fin ne suffit pas (pension du 9 finissant le 31 : après le 9 du dernier mois, plus rien ne vient). */
+function echeanceAVenir(e, date = aujourdhui()){
+  if (e.active === false) return false;
+  if ((e.debut || "") > date) return !e.fin || e.fin >= e.debut;
+  if (!e.recurrence || e.recurrence === "unique") return false;
+  return !e.fin || occurrences(e, ajouterJours(date, 1), e.fin).length > 0;
+}
+/* Rubrique d'une échéance : chacune tombe dans une seule, la première qui convient. */
+const RUBRIQUES_HYPOTHESES = [["projets", "Projets"], ["impots", "Impôts"], ["cessions", "Cessions et autres mouvements de capital"], ["revenus", "Pensions et autres revenus"], ["charges", "Autres échéances"]];
+function rubriqueHypothese(e){
+  if (e.projet) return "projets";
+  if (e.categorie === "Impôts") return "impots";
+  if (estCapital(e)) return "cessions";
+  return e.montant > 0 && e.categorie !== "Transfert" ? "revenus" : "charges";
+}
+/* Comptes dont le taux entre dans une projection : les placements mobilisables, avec leur solde connu. */
+function hypothesesPlacements(date = aujourdhui()){
+  return vivants("comptes").filter(estMobilisable).map(c => {
+    const solde = soldeCompte(c, date) || 0, taux = tauxRendement(c);
+    return {compte: c, solde, taux, parDefaut: typeof c.rendement !== "number", produit: Math.round(solde * taux) / 100};
+  }).sort((a, b) => b.solde - a.solde);
+}
+function hypothesesEcheances(date = aujourdhui()){
+  const r = Object.fromEntries(RUBRIQUES_HYPOTHESES.map(([k]) => [k, []]));
+  for (const e of vivants("echeances")) if (echeanceAVenir(e, date)) r[rubriqueHypothese(e)].push(e);
+  for (const k of Object.keys(r)) r[k].sort((a, b) => (a.debut || "") < (b.debut || "") ? -1 : 1);
+  return r;
+}
+/* Taux saisi en pour cent : nombre, null si vide (retour au défaut), undefined si illisible ou hors bornes. */
+function lireTaux(texte, min, max){
+  const t = String(texte).replace("%", "").trim();
+  if (!t) return null;
+  const v = lireMontant(t);
+  return isNaN(v) || v < min || v > max ? undefined : v;
+}
+function fixerTauxCompte(c, texte){
+  const v = lireTaux(texte, -50, 50);
+  if (v === undefined) return false;
+  if (v === null) delete c.rendement; else c.rendement = v;
+  enregistrer("comptes", c); return true;
+}
+function fixerTauxNouveaux(texte){
+  const v = lireTaux(texte, 0, 20);
+  if (v === undefined) return false;
+  modifierParametres({tauxNouveauxPlacements: v}); return true;
+}
+/* Renvoi depuis un autre écran : la valeur y reste visible, elle se modifie ici. */
+const lienHypotheses = texte => h("button", {class: "lien", title: "Modifier dans Hypothèses", onclick: () => aller("hypotheses")}, texte);
+
+declarerEcran("hypotheses", {titre: "Hypothèses", rendre(c){
+  const p = LIVRE.parametres;
+  const saisie = (valeur, largeur, aide, fixer) => h("input", {type: "text", inputmode: "decimal", value: valeur, "aria-label": aide, title: aide, style: {width: largeur, textAlign: "right"}, onchange: ev => {
+    if (!fixer(ev.target.value)) message("Valeur illisible : rien n'a été modifié.", true); else message("Enregistré.");
+    rafraichirEcran(); }});
+  const origine = defaut => defaut ? h("span", {class: "discret"}, "valeur par défaut") : "saisie";
+  const carte = (titre, ...contenu) => c.appendChild(h("section", {class: "carte", style: {marginBottom: "1rem"}}, h("h2", null, titre), ...contenu));
+  const parRubrique = hypothesesEcheances(), enSuspens = Object.values(parRubrique).flat().filter(echeanceAConfirmer).length;
+  c.appendChild(entete("Hypothèses", "Tout ce sur quoi reposent la trésorerie, l'épargne et le résultat prévisionnels · une valeur modifiée ici l'est partout" + (enSuspens ? " · " + enSuspens + " échéance(s) à confirmer" : ""),
+    [h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance")]));
+
+  /* Placements */
+  const pl = hypothesesPlacements();
+  const defautNouveaux = typeof p.tauxNouveauxPlacements !== "number";
+  carte("Rendement des placements",
+    tableau([{titre: "Placement"}, {titre: "Solde connu", num: true}, {titre: "Taux annuel brut", num: true}, {titre: "Produit sur un an", num: true}, {titre: "Origine du taux"}],
+      [{nouveaux: true}, ...pl], {classe: "serre", ligne: x => x.nouveaux
+        ? h("tr", null, h("td", null, h("strong", null, "Sommes nouvelles"), h("div", {class: "petit discret"}, "cessions, moins ce que l'épargne finance")), h("td", {class: "num discret"}, "—"),
+          h("td", {class: "num"}, saisie(nombre(tauxNouveauxPlacements(), 2), "4.5rem", "Taux des sommes nouvelles, en % par an", fixerTauxNouveaux), " %"), h("td", {class: "num discret"}, "au jour le jour"), h("td", null, origine(defautNouveaux)))
+        : h("tr", null, h("td", null, x.compte.nom, h("div", {class: "petit discret"}, [TYPES_COMPTE[x.compte.type], x.compte.titulaire].filter(Boolean).join(" · "))), h("td", {class: "num"}, euros(x.solde, 0)),
+          h("td", {class: "num"}, saisie(nombre(x.taux, 2), "4.5rem", "Taux de " + x.compte.nom + ", en % par an", t => fixerTauxCompte(x.compte, t)), " %"), h("td", {class: "num"}, euros(x.produit, 0)), h("td", null, origine(x.parDefaut)))}),
+    h("p", {class: "note"}, "Taux bruts, avant frais et impôts. Une case vidée revient au taux par défaut. Les placements marqués non mobilisables (Réglages › Comptes) n'entrent dans aucune projection et n'apparaissent pas ici."));
+
+  /* Trésorerie */
+  const seuil = cle => t => { const v = lireMontant(t); if (isNaN(v)) return false; modifierParametres({[cle]: v}); return true; };
+  const suivi = obtenir("comptes", p.compteTresorerie) || comptesDeType("courant")[0];
+  const lignesT = [
+    ["Seuil bas du compte courant", h("span", null, saisie(nombre(p.seuilBas, 0), "7.5rem", "Seuil bas", seuil("seuilBas")), " €"), "En dessous : alerte de découvert et approvisionnement par l'épargne."],
+    ["Seuil haut du compte courant", h("span", null, saisie(nombre(p.seuilHaut, 0), "7.5rem", "Seuil haut", seuil("seuilHaut")), " €"), "Au-dessus pendant 30 jours de suite : excédent à placer."],
+    ["Compte suivi", suivi ? suivi.nom : "aucun", "Se choisit dans Réglages › Comptes."],
+    ["Prélèvement de la carte Amex", "le " + jourPrelevementAmex(suivi?.id) + " du mois", p.amexJourPrelevement ? "Valeur enregistrée." : "Déduit des derniers prélèvements relevés."],
+    ["Virement des intérêts des livrets", "le " + JOUR_VIREMENT_LIVRETS + " janvier", "Intérêts de l'année écoulée, versés au compte courant. Fixé dans l'application."]];
+  carte("Trésorerie", tableau([{titre: "Hypothèse"}, {titre: "Valeur", num: true}, {titre: "Effet ou origine"}], lignesT, {classe: "serre", ligne: x => h("tr", null, h("td", null, x[0]), h("td", {class: "num"}, x[1]), h("td", {class: "discret"}, x[2]))}));
+
+  /* Échéances, par rubrique : montant, dates, statut et source (la note) */
+  for (const [cle, titre] of RUBRIQUES_HYPOTHESES){
+    const liste = parRubrique[cle];
+    if (!liste.length) continue;
+    carte(titre + " (" + liste.length + ")", tableau([{titre: "Hypothèse", cle: e => e.libelle}, {titre: "Montant", num: true, cle: e => e.montant}, {titre: "Récurrence"}, {titre: "À partir du", cle: e => e.debut || ""}, {titre: "Jusqu'au"}, {titre: "Statut"}, {titre: ""}],
+      liste, {classe: "serre", ligne: e => h("tr", {class: e.aConfirmer ? "choisie" : ""},
+        h("td", null, e.libelle, e.projet ? h("span", {class: "libbanque"}, "projet " + e.projet + (e.enveloppe ? ", enveloppe globale" : "")) : null, e.note ? h("div", {class: "petit discret"}, e.note) : h("div", {class: "petit neg"}, "source non indiquée")),
+        montantCellule(e.montant), h("td", null, e.recurrence || "unique"), h("td", null, dateFr(e.debut)), h("td", null, e.fin ? dateFr(e.fin) : "—"),
+        h("td", null, e.aConfirmer ? h("span", {class: "neg"}, "à confirmer") : "confirmée"), h("td", null, h("button", {class: "mini discret", onclick: () => editerEcheance(e)}, "Modifier")))}));
+  }
+
+  /* Charges courantes : le budget actif de chaque année, qui se modifie ligne à ligne dans son écran */
+  const an = +aujourdhui().slice(0, 4), budgets = anneesBudget().filter(a => a >= an).map(budgetActif).filter(Boolean);
+  if (budgets.length) carte("Charges courantes", tableau([{titre: "Budget"}, {titre: "Année"}, {titre: "Lignes", num: true}, {titre: "Total annuel", num: true}, {titre: ""}], budgets, {classe: "serre", ligne: b =>
+    h("tr", null, h("td", null, b.nom), h("td", null, String(b.annee)), h("td", {class: "num"}, String((b.lignes || []).length)), h("td", {class: "num"}, euros(somme(b.lignes || [], l => l.annuel || 0), 0)),
+      h("td", null, h("button", {class: "mini discret", onclick: () => aller("budget")}, "Voir le budget")))}));
+  const inactives = vivants("echeances").filter(e => e.active === false).length;
+  c.appendChild(h("p", {class: "note"}, "Les échéances passées" + (inactives ? " et les " + inactives + " échéance(s) inactive(s)" : "") + " ne comptent plus dans les projections : elles restent visibles dans ",
+    h("button", {class: "lien", onclick: () => aller("tresorerie")}, "Trésorerie"), ". Le texte sous chaque ligne en donne la source ; il se modifie avec le reste de l'échéance."));
+}});
 
 /* ===== 27-ui-reglages.js ===== */
 /* ================= Réglages ================= */
@@ -11407,15 +11520,11 @@ async function editerCompte(x){
   const debit = selection([["", "—"], ...comptesDeType("courant").map(y => [y.id, y.nom])], cpt.compteDebit || "");
   const actif = h("input", {type: "checkbox", checked: cpt.actif !== false, id: "cpt-actif"});
   const mobil = h("input", {type: "checkbox", checked: estMobilisable(Object.assign({}, cpt, {actif: true})), id: "cpt-mobil"});
-  const rend = h("input", {type: "text", inputmode: "decimal", value: typeof cpt.rendement === "number" ? nombre(cpt.rendement, 2) : "", placeholder: "défaut " + nombre(RENDEMENT_DEFAUT[cpt.type] || 0, 2)});
   const ok = await dialogue({titre: x ? "Modifier le compte" : "Nouveau compte", large: true, corps: h("div", null, h("div", {class: "grille-champs"}, champ("Nom", nom), champ("Type", type), champ("Établissement", banque),
-    champ("Titulaire", titulaire), champ("Numéro (fin)", numero), champ("Carte", carte), champ("Carte débitée sur", debit), champ("Rendement annuel estimé (%)", rend)), h("div", {class: "case"}, actif, h("label", {for: "cpt-actif"}, "Actif")),
-    h("div", {class: "case"}, mobil, h("label", {for: "cpt-mobil"}, "Épargne mobilisable (comptée dans l'écran Épargne)"))),
+    champ("Titulaire", titulaire), champ("Numéro (fin)", numero), champ("Carte", carte), champ("Carte débitée sur", debit)), h("div", {class: "case"}, actif, h("label", {for: "cpt-actif"}, "Actif")),
+    h("div", {class: "case"}, mobil, h("label", {for: "cpt-mobil"}, "Épargne mobilisable (comptée dans l'écran Épargne ; son rendement se règle dans Hypothèses)"))),
     actions: [{libelle: "Annuler", classe: "discret", valeur: false}, {libelle: "Enregistrer", classe: "primaire", action: () => {
       if (!nom.value.trim()){ message("Nom requis.", true); return false; }
-      const tr = rend.value.trim() ? lireMontant(rend.value) : null;
-      if (tr !== null && (isNaN(tr) || tr < -50 || tr > 50)){ message("Rendement illisible.", true); return false; }
-      if (tr === null) delete cpt.rendement; else cpt.rendement = tr;
       enregistrer("comptes", Object.assign(cpt, {nom: nom.value.trim(), type: type.value, banque: banque.value.trim(), titulaire: titulaire.value.trim(), numero: numero.value.trim(),
         carte: carte.value.trim().toUpperCase(), compteDebit: debit.value, actif: actif.checked}));
       // Mobilisable : retenu seulement s'il diffère du réglage par défaut du type
@@ -11828,7 +11937,7 @@ function vueDetailEpargne(ep, quoi){
     s.appendChild(h("div", {class: "tableau"}, h("table", {class: "serre"}, h("thead", null, h("tr", null, h("th", null, "Compte"), h("th", null, "Valorisation du"),
       h("th", {class: "num"}, "Valeur"), h("th", {class: "num"}, "Précédente"), h("th", {class: "num"}, "Variation"), h("th", {class: "num"}, "Part"), h("th", {class: "num"}, "Rendement"), h("th", null, ""))), tb)));
     s.appendChild(h("p", {class: "note"}, "Valeurs brutes, à la dernière valorisation connue (relevé importé ou saisie dans Bilan) : chaque import de relevé met ce tableau à jour. "
-      + "« À actualiser » au-delà de quatre mois. Rendement : taux annuel estimé, brut (* taux par défaut du type de compte, à préciser dans Réglages). Les comptes-titres et les comptes marqués non mobilisables (Réglages) n'y figurent pas."));
+      + "« À actualiser » au-delà de quatre mois. Rendement : taux annuel estimé, brut (* taux par défaut du type de compte, à préciser dans Hypothèses). Les comptes-titres et les comptes marqués non mobilisables (Réglages) n'y figurent pas."));
   } else if (quoi === "cessions"){
     const ev = ep.evenements.filter(e => e.genre === "capital");
     s.appendChild(h("h2", null, "Cessions de titres et autres mouvements de capital (" + periodeProjection().court + ")"));
@@ -11856,10 +11965,8 @@ function vueDetailEpargne(ep, quoi){
     s.appendChild(h("h3", null, "Mois par mois"));
     s.appendChild(tableau([{titre: "Mois"}, {titre: "Entrées", num: true}, {titre: "Sorties", num: true}, {titre: "Épargne en fin de mois", num: true}], mois, {classe: "serre", ligne: m => h("tr", null,
       h("td", null, MOIS_LONG[+m.mois.slice(5) - 1] + " " + m.mois.slice(0, 4)), h("td", {class: "num"}, m.entrees ? euros(m.entrees, 0) : ""), h("td", {class: "num"}, m.sorties ? euros(m.sorties, 0) : ""), h("td", {class: "num" + (m.fin < 0 ? " neg" : "")}, euros(m.fin, 0)))}));
-    const tn = h("input", {type: "text", inputmode: "decimal", value: nombre(tauxNouveauxPlacements(), 2), style: {width: "4.5rem"}, onchange: e => {
-      const v = lireMontant(e.target.value); if (isNaN(v) || v < 0 || v > 20){ message("Taux illisible.", true); return; } modifierParametres({tauxNouveauxPlacements: v}); rafraichirEcran(); }});
-    s.appendChild(h("p", {class: "note"}, "Rendement estimé, brut et crédité en fin de mois : chaque compte à son taux (colonne « Rendement » du détail des comptes, modifiable dans Réglages), "
-      + "et les sommes nouvelles (cessions, moins les financements) au taux des nouveaux placements : ", tn, " % par an. Les relevés importés remplacent ensuite l'estimation par la valeur réelle."));
+    s.appendChild(h("p", {class: "note"}, "Rendement estimé, brut et crédité en fin de mois : chaque compte à son taux (colonne « Rendement » du détail des comptes, modifiable dans Hypothèses), "
+      + "et les sommes nouvelles (cessions, moins les financements) au taux des nouveaux placements : ", lienHypotheses(nombre(tauxNouveauxPlacements(), 2) + " % par an"), ". Les relevés importés remplacent ensuite l'estimation par la valeur réelle."));
   }
   return s;
 }
@@ -14433,6 +14540,30 @@ async function autotest(){
       v("avis d'impôt reconnu", [reconnaitrePdf("x.pdf", "AVIS_TF_RG\nCENTRE DES FINANCES PUBLIQUES\nAVIS DE TAXES FONCIERES 2026", null).titre,
         reconnaitrePdf("y.pdf", "AVIS_IR_RG\nAvis d'impôt 2026 sur les revenus de 2025", null).sousGenre], ["Taxe foncière 2026", "avis_impot"]);
       for (const x of [lv, ps, rt, cx, sansDossier]) enregistrer("comptes", Object.assign(x, {actif: false}));
+    }
+    {
+      /* --- Hypothèses : l'écran lit et écrit les données d'origine, sans changer un calcul (28/12/2026) --- */
+      const photo = () => { const e = simulerEpargne({depart: "2027-03-31", jours: 200}), t = simulerTresorerie({depart: "2027-03-31", jours: 200}); return JSON.stringify([e.jours, t && t.jours]); };
+      const avant = photo(), ids = [];
+      const ech = x => { const e = enregistrer("echeances", Object.assign({libelle: "Hypothèse essai", recurrence: "unique", debut: "2099-05-02", active: true}, x)); ids.push(e.id); return e; };
+      const es = [ech({montant: 100, categorie: "Revenus"}), ech({montant: -50, categorie: "Impôts", capital: true}), ech({montant: 900, categorie: "Patrimoine"}), ech({montant: -70, categorie: "Travaux", projet: "Essai"}),
+        ech({montant: -10, categorie: "Logement"}), ech({montant: 20, categorie: "Transfert"})];
+      v("hypothèses : rubrique de chaque échéance", es.map(rubriqueHypothese), ["revenus", "impots", "cessions", "projets", "charges", "charges"]);
+      const h1 = Object.values(hypothesesEcheances()).flat();
+      v("hypothèses : chaque échéance à venir une fois et une seule", [h1.length, new Set(h1.map(e => e.id)).size, es.every(e => h1.includes(e))], [vivants("echeances").filter(e => echeanceAVenir(e)).length, h1.length, true]);
+      v("hypothèses : échéances passées, finies ou inactives écartées", [echeanceAVenir({debut: "2027-01-01"}, "2027-01-01"), echeanceAVenir({recurrence: "mensuelle", debut: "2026-01-01"}, "2027-01-01"),
+        echeanceAVenir({recurrence: "mensuelle", debut: "2026-01-01", fin: "2026-12-31"}, "2027-01-01"), echeanceAVenir({debut: "2028-01-01", active: false}, "2027-01-01"), echeanceAVenir({recurrence: "mensuelle", debut: "2026-11-09", fin: "2026-12-31"}, "2026-12-08"), echeanceAVenir({recurrence: "mensuelle", debut: "2026-11-09", fin: "2026-12-31"}, "2026-12-28")],
+        [false, true, false, false, true, false]);
+      const z = h("div"); ECRANS.hypotheses.rendre(z, {});
+      vrai("hypothèses : l'écran montre les échéances saisies", (z.textContent.match(/Hypothèse essai/g) || []).length === 6);
+      for (const id of ids) supprimer("echeances", id);
+      v("hypothèses : afficher l'écran ne change aucune projection", photo() === avant, true);
+      const cp = enregistrer("comptes", {nom: "Livret essai hypothèses", type: "livret", actif: true}), tn = LIVRE.parametres.tauxNouveauxPlacements;
+      const etat = () => { const x = hypothesesPlacements().find(y => y.compte.id === cp.id); return [x.taux, x.parDefaut]; };
+      v("hypothèses : taux d'un compte saisi, illisible, zéro, puis vidé", [etat(), fixerTauxCompte(cp, "3,25 %"), etat(), fixerTauxCompte(cp, "abc"), fixerTauxCompte(cp, "80"), etat(), fixerTauxCompte(cp, "0"), etat(), fixerTauxCompte(cp, ""), etat()],
+        [[1.5, true], true, [3.25, false], false, false, [3.25, false], true, [0, false], true, [1.5, true]]);
+      v("hypothèses : taux des sommes nouvelles", [fixerTauxNouveaux("3"), tauxNouveauxPlacements(), fixerTauxNouveaux("-1"), tauxNouveauxPlacements(), fixerTauxNouveaux(""), tauxNouveauxPlacements()], [true, 3, false, 3, true, 2]);
+      modifierParametres({tauxNouveauxPlacements: tn}); supprimer("comptes", cp.id);
     }
     {
       /* --- Fournisseurs : doublons probables --- */

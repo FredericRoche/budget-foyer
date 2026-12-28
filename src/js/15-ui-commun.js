@@ -266,7 +266,7 @@ function construireNavigation(){
     lien("controles", "Contrôles", nombreAlertesControles() || null, true),
     h("div", {class: "rubrique"}, "Restitution"), lien("budget", "Budget et réalisé"), lien("sites", "Coût par site"), lien("prix", "Prix des articles"), lien("patrimoine", "Bilan et résultat"),
     lien("tresorerie", "Trésorerie", ana?.premierBas ? "!" : null, true),
-    lien("epargne", "Épargne"), lien("projets", "Projets"),
+    lien("epargne", "Épargne"), lien("projets", "Projets"), lien("hypotheses", "Hypothèses"),
     h("div", {class: "rubrique"}, "Reporting"), lien("reporting", "Documents"), lien("realise", "Réalisé de l'année"),
     h("div", {class: "rubrique"}, "Appareil"), lien("reglages", "Réglages"),
     h("div", {class: "pied-nav", id: "etat-synchro"}));
