@@ -639,13 +639,20 @@ function appliquerPlan(contenu){
     enregistrer("budgets", Object.assign(existant || {}, b)); r.budgets++;
   }
   const courant = obtenir("comptes", LIVRE.parametres.compteTresorerie) || comptesDeType("courant")[0];
+  // Hypothèses communes d'abord : les formules des échéances s'y réfèrent
+  for (const x of contenu.hypotheses || []){ enregistrer("hypotheses", Object.assign(obtenir("hypotheses", idHypothese(x.cle)) || {id: idHypothese(x.cle)}, x)); r.hypotheses = (r.hypotheses || 0) + 1; }
+  if (typeof contenu.tauxReserveImpots === "number") modifierParametres({tauxReserveImpots: contenu.tauxReserveImpots});
   for (let e of contenu.echeances || []){
     // « remplace » : libellé et date d'une échéance existante à reprendre (date ou libellé modifiés).
     const cle = e.remplace || e; e = Object.assign({}, e); delete e.remplace;
     const existant = vivants("echeances").find(x => x.libelle === cle.libelle && x.debut === cle.debut);
     if (e.categorie) ajouterCategorieSilencieuse(e.categorie, e.sousCategorie);
+    // Un plan qui donne un montant sans formule remplace la formule : sinon, le prochain recalcul effacerait ce montant
+    if (existant?.calcul && e.montant != null && !e.calcul){ delete existant.calcul; r.formulesRetirees = [...(r.formulesRetirees || []), existant.libelle]; }
     enregistrer("echeances", Object.assign(existant || {}, {compte: courant?.id || ""}, e)); r.echeances++;
   }
+  if (contenu.lier?.length) r.lien = lierEcheances(contenu.lier);
+  if (contenu.hypotheses?.length || contenu.echeances?.some(e => e.calcul)) recalculerEcheances();
   // Budgets remplacés ou créés : les échéances liées à une ligne disparue suivent la ligne équivalente.
   for (const an of new Set((contenu.budgets || []).map(b => b.annee))){
     const x = reporterLiensBudget(an, lignesAvant);

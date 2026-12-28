@@ -1916,6 +1916,41 @@ async function autotest(){
       modifierParametres({tauxNouveauxPlacements: tn}); supprimer("comptes", cp.id);
     }
     {
+      /* --- Hypothèses communes : formules, aperçu, dépendances, réserve d'impôt (28/12/2026) --- */
+      v("taux décimal : trois décimales, espace, signe %, illisible", [lireTaux("3,125 %", 0, 20), lireTaux("36.285", 0, 100), lireTaux(" ", 0, 20), lireTaux("1,2,3", 0, 20), lireTaux("25", 0, 20)], [3.125, 36.285, null, undefined, undefined]);
+      v("pension : impôt à la source sur le net imposable (300 € bruts, 29,5 %)", detailPension({brut: 300, regime: "base"}, 29.5), {brut: 300, net: 272.7, imposable: 282.3, impot: 83.28, verse: 189.42});
+      v("pension : net et imposable notifiés prioritaires", detailPension({brut: 1000, regime: "complementaire", net: 900, imposable: 930}, 10).verse, 807);
+      fixerHypothese("prixEssai", {libelle: "Prix essai", valeur: 60, unite: "€"}); fixerHypothese("tauxEssai", {libelle: "Taux essai", valeur: 29.5, unite: "%"});
+      const ids = [], ech = x => { const e = enregistrer("echeances", Object.assign({libelle: "Formule essai", recurrence: "unique", debut: "2099-05-02", active: true}, x)); ids.push(e.id); return e; };
+      const ce = ech({montant: 1, categorie: "Patrimoine", calcul: {type: "cession", titres: 100, prix: "prixEssai"}}), ti = ech({montant: 1, categorie: "Patrimoine", calcul: {type: "cession", titres: 100, diviseur: 3, prix: "prixEssai"}});
+      const pe = ech({montant: 1, categorie: "Revenus", recurrence: "mensuelle", calcul: {type: "pension", brut: 300, regime: "base", taux: "tauxEssai"}});
+      const im = ech({montant: -500, categorie: "Impôts", capital: true, depend: {prixEssai: 60}}), or = ech({montant: 77, categorie: "Revenus", calcul: {type: "cession", titres: 5, prix: "absente"}});
+      v("formules : montants recalculés, hypothèse absente sans effet", [recalculerEcheances(), ce.montant, ti.montant, pe.montant, or.montant, recalculerEcheances()], [3, 6000, 2000, 189.42, 77, 0]);
+      const ef = effetHypothese("prixEssai", 50);
+      v("aperçu : effet annoncé, rien d'enregistré", [ef.recalculees.map(x => [x.avant, x.apres]), ef.aRefaire.map(e => e.id === im.id), ce.montant, lireHypothese("prixEssai")], [[[6000, 5000], [2000, 1666.67]], [true], 6000, 60]);
+      v("application : montants liés refaits, impôt laissé et signalé", [fixerHypothese("prixEssai", {valeur: 50}), ce.montant, im.montant, dependancesPerimees(im).length, dependancesPerimees(noterDependancesAJour(im)).length], [2, 5000, -500, 1, 0]);
+      const z = h("div"); ECRANS.hypotheses.rendre(z, {});
+      vrai("écran : valeur commune et formule affichées", z.textContent.includes("Prix essai") && z.textContent.includes("100 titres × 50,00 €"));
+      const rp = appliquerPlan({hypotheses: [{cle: "prixEssai", libelle: "Prix essai", valeur: 55, unite: "€"}], lier: [{libelle: "Formule essai", debut: "2099-05-02", depend: {prixEssai: 55}}, {libelle: "Inconnue", debut: "2099-05-02"}]});
+      v("plan : valeur commune, liaison, échéance introuvable signalée", [rp.hypotheses, rp.lien.reliees, rp.lien.introuvables, ce.montant, vivants("echeances").some(e => e.libelle === "Inconnue")], [1, 1, ["Inconnue"], 5500, false]);
+      const rm = appliquerPlan({echeances: [{libelle: "Formule essai", debut: "2099-05-02", montant: 42}]});
+      v("plan : un montant sans formule remplace la formule", [rm.formulesRetirees, ce.montant, !!ce.calcul, recalculerEcheances()], [["Formule essai"], 42, false, 0]);
+      for (const id of ids) supprimer("echeances", id);
+      // Réserve : 100 000 € reçus le 01/04, 30 000 € d'impôt payés le 01/05, 90 jours ; aucun autre flux de capital
+      const autres = vivants("echeances").filter(e => e.active !== false); autres.forEach(e => { e.active = false; });
+      const p0 = [LIVRE.parametres.tauxNouveauxPlacements, LIVRE.parametres.tauxReserveImpots];
+      const a = enregistrer("echeances", {libelle: "Cession réserve", montant: 100000, recurrence: "unique", debut: "2099-04-01", categorie: "Patrimoine", active: true}), b = enregistrer("echeances", {libelle: "Impôt réserve", montant: -30000, recurrence: "unique", debut: "2099-05-01", categorie: "Impôts", capital: true, active: true});
+      const produit = (n, r, jours = 90) => { modifierParametres({tauxNouveauxPlacements: n, tauxReserveImpots: r}); const s = simulerEpargne({depart: "2099-03-31", jours}); return somme(s.evenements.filter(e => e.genre === "rendement"), e => e.nouveau || 0); };
+      const seul = produit(4, null), egal = produit(4, 4), deux = produit(4, 2);
+      v("réserve : taux non réglé ou égal, calcul inchangé", Math.abs(seul - egal) < 0.005, true);
+      v("réserve : 30 000 € à 2 points de moins pendant 30 jours", Math.abs((seul - deux) - 30000 * 0.02 * 30 / 365) < 0.05, true);
+      b.montant = -500000;
+      v("réserve : plafonnée aux sommes nouvelles présentes", [Math.round(produit(4, 0, 30) * 100), produit(4, 4, 30) > 0], [0, true]);
+      supprimer("echeances", a.id); supprimer("echeances", b.id); autres.forEach(e => { e.active = true; });
+      modifierParametres({tauxNouveauxPlacements: p0[0], tauxReserveImpots: p0[1]});
+      for (const k of ["prixEssai", "tauxEssai"]) supprimer("hypotheses", idHypothese(k));
+    }
+    {
       /* --- Fournisseurs : doublons probables --- */
       const fs = [{id: "a", nom: "Enseigne Essai"}, {id: "b", nom: "Enseigne Essai rue Longue"}, {id: "c", nom: "Jean Martin"}, {id: "d", nom: "M Martin Jean"},
         {id: "e", nom: "Boulangerie du Coin"}, {id: "f", nom: "Boulangerie Durand"}, {id: "g", nom: "Primeur Essai", lieu: "Lieu A"}, {id: "h", nom: "Primeur Essai", lieu: "Lieu B"},

@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Dwkhfp7qVi8qHTQZKKB/pD2cSQO5yGvF2zgC67E/ptU=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-EXESXXL8oybI9nsnmbSO4N0QPuD5CD0fvwqW7DdhGdc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-28.1917";
+const VERSION_APP = "2026-12-28.1929";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -813,7 +813,7 @@ function ecrireClasseur(feuilles){
    entre appareils garde, enregistrement par enregistrement, le plus récent.
    Une suppression laisse une pierre tombale (supprime: true). */
 
-const COLLECTIONS = ["comptes", "operations", "commercants", "regles", "budgets", "echeances",
+const COLLECTIONS = ["comptes", "operations", "commercants", "regles", "budgets", "echeances", "hypotheses",
   "valorisations", "justificatifs", "factures", "soldes", "imports", "documents", "controles"];
 
 const TYPES_COMPTE = {
@@ -3235,13 +3235,20 @@ function appliquerPlan(contenu){
     enregistrer("budgets", Object.assign(existant || {}, b)); r.budgets++;
   }
   const courant = obtenir("comptes", LIVRE.parametres.compteTresorerie) || comptesDeType("courant")[0];
+  // Hypothèses communes d'abord : les formules des échéances s'y réfèrent
+  for (const x of contenu.hypotheses || []){ enregistrer("hypotheses", Object.assign(obtenir("hypotheses", idHypothese(x.cle)) || {id: idHypothese(x.cle)}, x)); r.hypotheses = (r.hypotheses || 0) + 1; }
+  if (typeof contenu.tauxReserveImpots === "number") modifierParametres({tauxReserveImpots: contenu.tauxReserveImpots});
   for (let e of contenu.echeances || []){
     // « remplace » : libellé et date d'une échéance existante à reprendre (date ou libellé modifiés).
     const cle = e.remplace || e; e = Object.assign({}, e); delete e.remplace;
     const existant = vivants("echeances").find(x => x.libelle === cle.libelle && x.debut === cle.debut);
     if (e.categorie) ajouterCategorieSilencieuse(e.categorie, e.sousCategorie);
+    // Un plan qui donne un montant sans formule remplace la formule : sinon, le prochain recalcul effacerait ce montant
+    if (existant?.calcul && e.montant != null && !e.calcul){ delete existant.calcul; r.formulesRetirees = [...(r.formulesRetirees || []), existant.libelle]; }
     enregistrer("echeances", Object.assign(existant || {}, {compte: courant?.id || ""}, e)); r.echeances++;
   }
+  if (contenu.lier?.length) r.lien = lierEcheances(contenu.lier);
+  if (contenu.hypotheses?.length || contenu.echeances?.some(e => e.calcul)) recalculerEcheances();
   // Budgets remplacés ou créés : les échéances liées à une ligne disparue suivent la ligne équivalente.
   for (const an of new Set((contenu.budgets || []).map(b => b.annee))){
     const x = reporterLiensBudget(an, lignesAvant);
@@ -7269,11 +7276,16 @@ function simulerEpargne(options){
   // Rendement estimé, crédité en fin de mois (au prorata pour le premier mois) : comptes au départ à leur taux, sommes nouvelles au taux des nouveaux placements
   // (intérêts au jour le jour, crédités en fin de mois)
   const baseJour = somme(comptes, x => x.solde * x.taux / 100 / 365), tauxNouveau = tauxNouveauxPlacements() / 100 / 365;
+  // Part des sommes nouvelles qui attend l'impôt : à son propre taux (14b-hypotheses)
+  const aReserver = impotsAReserver(o.depart, fin), tauxReserve = tauxReserveImpots() / 100 / 365;
+  let reserve = somme(aReserver, x => x.montant), iReserve = 0;
   const jours = []; let solde = soldeDepart, rendement = 0, couru = 0, couruNouveau = 0;
   for (let d = ajouterJours(o.depart, 1); d <= fin; d = ajouterJours(d, 1)){
     let f = flux.get(d) || 0; solde += f;
     if (o.rendement){
-      const n = (solde - soldeDepart - rendement) * tauxNouveau;
+      while (iReserve < aReserver.length && aReserver[iReserve].date <= d) reserve -= aReserver[iReserve++].montant;
+      const nouvelles = solde - soldeDepart - rendement, enAttente = Math.max(0, Math.min(reserve, nouvelles));
+      const n = tauxReserve === tauxNouveau ? nouvelles * tauxNouveau : (nouvelles - enAttente) * tauxNouveau + enAttente * tauxReserve;
       couru += baseJour + n; couruNouveau += n;
       if (d === finDeMois(d) || d === fin){
         const r = Math.round(couru * 100) / 100, rn = Math.round(couruNouveau * 100) / 100; couru = 0; couruNouveau = 0;
@@ -7320,6 +7332,113 @@ function analyseTresorerie(sim){
     m.bas = Math.min(m.bas, j.solde); m.haut = Math.max(m.haut, j.solde); m.fin = j.solde;
   }
   return {min, premierBas, virement, avant, excedent, auDessus: hauts.length, mois: [...parMois.values()]};
+}
+
+/* ===== 14b-hypotheses.js ===== */
+/* ================= Hypothèses communes et montants calculés (28/12/2026) =================
+   Deuxième étape de la fiche de données : un montant peut dépendre d'une hypothèse commune (prix d'une action,
+   taux de prélèvement à la source…). L'échéance garde son montant enregistré, que tous les écrans lisent comme
+   avant ; sa formule (« calcul ») sert à le refaire quand l'hypothèse change. Ainsi, aucune projection ne dépend
+   d'un calcul fait à la volée, et une échéance sans formule se comporte exactement comme avant.
+   - hypotheses : {cle, libelle, valeur, unite ("€" ou "%"), source, date, aConfirmer} ; l'identifiant vient de la
+     clé, pour que deux postes qui créent la même hypothèse n'en fassent pas deux ;
+   - echeance.calcul : {type: "cession", titres, diviseur?, prix: cle} ou
+     {type: "pension", brut, regime: "base" | "complementaire", taux: cle, net?, imposable?} (net et imposable :
+     montants notifiés par la caisse, qui l'emportent sur l'estimation) ;
+   - echeance.depend : {cle: valeur retenue lors du calcul} pour un montant calculé ailleurs (impôt établi dans un
+     classeur) : l'application ne le refait pas, elle signale qu'il est à recalculer. */
+const idHypothese = cle => "hyp-" + cle;
+const lireHypothese = cle => { const x = obtenir("hypotheses", idHypothese(cle)); return x && typeof x.valeur === "number" ? x.valeur : null; };
+const arrondiCent = v => Math.round((v + Number.EPSILON) * 100) / 100;
+/* Prélèvements sociaux sur les pensions, en part du brut, au taux plein : CSG 8,3 % (dont 5,9 déductibles), CRDS 0,5,
+   CASA 0,3 ; un point de cotisation maladie, déductible, sur les régimes complémentaires de salariés. L'impôt à la
+   source se calcule sur le net imposable (net + CSG non déductible + CRDS + CASA), pas sur le net versé. */
+const PRELEVEMENTS_PENSION = {base: {total: 0.091, nonDeductible: 0.032}, complementaire: {total: 0.101, nonDeductible: 0.032}};
+const REGIMES_PENSION = {base: "régime de base (9,1 % de prélèvements sociaux)", complementaire: "complémentaire Agirc-Arrco (10,1 %)"};
+function detailPension(c, taux){
+  const p = PRELEVEMENTS_PENSION[c.regime] || PRELEVEMENTS_PENSION.base;
+  const net = typeof c.net === "number" ? c.net : arrondiCent(c.brut * (1 - p.total));
+  const imposable = typeof c.imposable === "number" ? c.imposable : arrondiCent(net + c.brut * p.nonDeductible);
+  const impot = arrondiCent(imposable * taux / 100);
+  return {brut: c.brut, net, imposable, impot, verse: arrondiCent(net - impot)};
+}
+/* Montant d'après la formule ; null si une hypothèse manque (le montant enregistré est alors laissé). */
+function montantCalcule(c, lire = lireHypothese){
+  if (!c) return null;
+  const v = lire(c.type === "cession" ? c.prix : c.taux);
+  if (typeof v !== "number" || !isFinite(v)) return null;
+  if (c.type === "cession") return arrondiCent(c.titres * v / (c.diviseur || 1));
+  if (c.type === "pension") return detailPension(c, v).verse;
+  return null;
+}
+function texteCalcul(c){
+  const h1 = obtenir("hypotheses", idHypothese(c.type === "cession" ? c.prix : c.taux));
+  if (!h1) return "Formule sans son hypothèse (« " + (c.prix || c.taux) + " ») : montant laissé tel quel.";
+  if (c.type === "cession") return nombre(c.titres, c.titres % 1 ? 1 : 0) + " titres" + (c.diviseur > 1 ? " ÷ " + c.diviseur : "") + " × " + nombre(h1.valeur, 2) + " € (" + h1.libelle + ")";
+  const d = detailPension(c, h1.valeur);
+  return euros(d.brut) + " bruts → " + euros(d.net) + " nets avant impôt" + (typeof c.net === "number" ? " (notifié)" : "") + " − " + euros(d.impot) + " d'impôt à la source (" + nombre(h1.valeur, 2) + " % de " + euros(d.imposable) + " imposables)";
+}
+const hypothesesUtilisees = e => [...(e.calcul ? [e.calcul.prix || e.calcul.taux] : []), ...Object.keys(e.depend || {})];
+/* Dépendances dont la valeur a changé depuis le calcul fait ailleurs. */
+function dependancesPerimees(e, lire = lireHypothese){
+  return Object.entries(e.depend || {}).map(([cle, avant]) => ({cle, avant, apres: lire(cle)})).filter(x => typeof x.apres === "number" && Math.abs(x.apres - x.avant) > 1e-9);
+}
+/* Effet d'un changement, sans rien enregistrer : montants recalculés, et montants à refaire ailleurs. */
+function effetHypothese(cle, valeur){
+  const lire = k => k === cle ? valeur : lireHypothese(k);
+  const liees = vivants("echeances").filter(e => e.active !== false && hypothesesUtilisees(e).includes(cle));
+  return {
+    recalculees: liees.filter(e => e.calcul).map(e => ({echeance: e, avant: e.montant, apres: montantCalcule(e.calcul, lire)})).filter(x => x.apres !== null && Math.abs(x.apres - x.avant) > 0.004),
+    aRefaire: liees.filter(e => dependancesPerimees(e, lire).some(d => d.cle === cle))
+  };
+}
+/* Refait tous les montants à formule. Rend le nombre d'échéances modifiées. */
+function recalculerEcheances(){
+  let n = 0;
+  for (const e of vivants("echeances")){
+    const m = montantCalcule(e.calcul);
+    if (m !== null && Math.abs(m - e.montant) > 0.004){ enregistrer("echeances", Object.assign(e, {montant: m})); n++; }
+  }
+  return n;
+}
+function fixerHypothese(cle, champs){
+  const x = obtenir("hypotheses", idHypothese(cle)) || {id: idHypothese(cle), cle, libelle: cle, unite: "€"};
+  enregistrer("hypotheses", Object.assign(x, champs));
+  return recalculerEcheances();
+}
+/* Le montant vient d'être refait ailleurs : les valeurs actuelles des hypothèses deviennent la référence. */
+function noterDependancesAJour(e){
+  for (const cle of Object.keys(e.depend || {})){ const v = lireHypothese(cle); if (v !== null) e.depend[cle] = v; }
+  return e;
+}
+/* Relie des échéances existantes à leurs hypothèses (section « lier » d'un plan) : n'en crée aucune, et signale
+   celles qu'il ne trouve pas. */
+function lierEcheances(liste){
+  const r = {reliees: 0, introuvables: [], ecart: 0};
+  for (const x of liste || []){
+    const e = vivants("echeances").find(y => y.libelle === x.libelle && y.debut === x.debut);
+    if (!e){ r.introuvables.push(x.libelle); continue; }
+    if (x.calcul) e.calcul = x.calcul;
+    if (x.depend) e.depend = x.depend;
+    const m = montantCalcule(e.calcul);
+    if (m !== null){ r.ecart += m - e.montant; e.montant = m; }
+    enregistrer("echeances", e); r.reliees++;
+  }
+  r.ecart = arrondiCent(r.ecart);
+  return r;
+}
+
+/* ---------- Réserve d'impôt ----------
+   Une partie du prix des cessions n'est qu'en attente : l'impôt dû dessus. Elle se place à court terme, à son propre
+   taux. Réserve d'un jour donné : impôts de capital restant à payer par l'épargne, sans dépasser les sommes nouvelles
+   présentes ce jour-là (avant la cession, rien n'est réservé). Taux non réglé : celui des sommes nouvelles, et le
+   calcul est alors celui d'avant. */
+const tauxReserveImpots = () => (typeof LIVRE.parametres.tauxReserveImpots === "number" ? LIVRE.parametres.tauxReserveImpots : tauxNouveauxPlacements());
+function impotsAReserver(depart, fin){
+  const r = [];
+  for (const e of vivants("echeances")) if (e.active !== false && e.categorie === "Impôts" && !e.projet && estCapital(e) && !payeParCourant(e) && e.montant < 0)
+    for (const d of occurrences(e, ajouterJours(depart, 1), e.fin || ajouterMois(fin, 24))) r.push({date: d, montant: -e.montant});
+  return r.sort((a, b) => a.date < b.date ? -1 : 1);
 }
 
 /* ===== 15-ui-commun.js ===== */
@@ -8787,7 +8906,8 @@ async function enregistrerFichier(f, enLot){
       if (!ok) return;
       const r = appliquerReprise(f.prep); message(r.operations + " opérations reprises.");
     }
-    else if (lu.genre === "plan"){ const r = appliquerPlan(lu.contenu); message(r.budgets + " budget(s), " + r.echeances + " échéance(s), " + r.regles + " règle(s)" + (r.comptes ? ", " + r.comptes + " compte(s)" : "") + " importés" + (r.reclassees != null ? " ; " + r.reclassees + " opération(s) reclassée(s)" : "") + (r.budgetsSupprimes ? " ; " + r.budgetsSupprimes + " budget(s) supprimé(s)" : "") + (r.budgetsNonSupprimes ? " ; non supprimé : " + r.budgetsNonSupprimes.join(", ") : "") + (r.budgetsIntrouvables ? " ; budget à supprimer introuvable : " + r.budgetsIntrouvables.join(", ") : "") + (r.liensReportes ? " ; " + r.liensReportes + " échéance(s) rattachée(s) à la ligne équivalente du nouveau budget" : "") + (r.liensNonReportes ? " ; lien de budget à revoir (Trésorerie, échéances) : " + r.liensNonReportes.join(", ") : "") + ".", !!(r.liensNonReportes || r.budgetsNonSupprimes || r.budgetsIntrouvables));
+    else if (lu.genre === "plan"){ const r = appliquerPlan(lu.contenu); message(r.budgets + " budget(s), " + r.echeances + " échéance(s), " + r.regles + " règle(s)" + (r.comptes ? ", " + r.comptes + " compte(s)" : "") + " importés" + (r.reclassees != null ? " ; " + r.reclassees + " opération(s) reclassée(s)" : "") + (r.budgetsSupprimes ? " ; " + r.budgetsSupprimes + " budget(s) supprimé(s)" : "") + (r.budgetsNonSupprimes ? " ; non supprimé : " + r.budgetsNonSupprimes.join(", ") : "") + (r.budgetsIntrouvables ? " ; budget à supprimer introuvable : " + r.budgetsIntrouvables.join(", ") : "") + (r.liensReportes ? " ; " + r.liensReportes + " échéance(s) rattachée(s) à la ligne équivalente du nouveau budget" : "") + (r.liensNonReportes ? " ; lien de budget à revoir (Trésorerie, échéances) : " + r.liensNonReportes.join(", ") : "") + (r.hypotheses ? " ; " + r.hypotheses + " valeur(s) commune(s)" : "")
+      + (r.lien ? " ; " + r.lien.reliees + " échéance(s) reliée(s) à leurs hypothèses" + (r.lien.introuvables.length ? ", introuvable(s) : " + r.lien.introuvables.join(", ") : "") : "") + (r.formulesRetirees ? " ; formule remplacée par le montant du plan : " + r.formulesRetirees.join(", ") : "") + ".", !!(r.liensNonReportes || r.budgetsNonSupprimes || r.budgetsIntrouvables || r.lien?.introuvables.length));
       for (const op of vivants("operations").filter(o => o.statut !== "classe")) enregistrer("operations", classerAutomatiquement(op)); }
     else if (lu.genre === "regles"){ const n = appliquerRegles(lu.contenu); message(n + " règle(s) importée(s).");
       for (const op of vivants("operations").filter(o => o.statut !== "classe")) enregistrer("operations", classerAutomatiquement(op)); }
@@ -11323,6 +11443,7 @@ async function editerEcheance(e){
   const x = e || {libelle: "", montant: 0, recurrence: "unique", debut: aujourdhui(), compte: LIVRE.parametres.compteTresorerie};
   const lib = h("input", {type: "text", value: x.libelle});
   const mt = h("input", {type: "text", value: x.montant ? nombre(x.montant) : "", placeholder: "négatif = sortie"});
+  if (x.calcul){ mt.disabled = true; mt.title = "Montant calculé"; }
   const rec = selection([["unique", "unique"], ["mensuelle", "mensuelle"], ["trimestrielle", "trimestrielle"], ["semestrielle", "semestrielle"], ["annuelle", "annuelle"]], x.recurrence || "unique");
   const d1 = champDate({value: x.debut || aujourdhui()}); const d2 = champDate({value: x.fin || ""});
   const cat = selectionCategorie(x.categorie || "", x.sousCategorie || "");
@@ -11341,7 +11462,7 @@ async function editerEcheance(e){
   const note = h("textarea", {rows: 3, style: {width: "100%"}}); note.value = x.note || "";
   const resteCourant = h("input", {type: "checkbox", checked: !!x.resteCourant, id: "ech-reste-courant"});
   const ok = await dialogue({titre: e ? "Modifier l'échéance" : "Nouvelle échéance", large: true, corps: h("div", null, h("div", {class: "grille-champs"},
-    champ("Libellé", lib), champ("Montant (négatif = sortie)", mt), champ("Récurrence", rec), champ("Date (ou première date)", d1), champ("Jusqu'au (facultatif)", d2),
+    champ("Libellé", lib), champ("Montant (négatif = sortie)", mt, x.calcul ? "Calculé d'après une valeur commune : bouton « Formule » de l'écran Hypothèses." : null), champ("Récurrence", rec), champ("Date (ou première date)", d1), champ("Jusqu'au (facultatif)", d2),
     champ("Catégorie", cat), champ("Nature", nat), champ("Remplace en trésorerie la ligne de budget", lb, "Évite de compter deux fois le loyer, par exemple."),
     champ("Projet (hors marche courante)", h("span", null, proj, listeProj), "Travaux, voiture… : suivis à part, avec leur financement.")),
     champ("Source ou commentaire", note, "D'où vient ce montant : notification, devis, estimation… Affiché dans Hypothèses."),
@@ -11355,6 +11476,7 @@ async function editerEcheance(e){
         const m = lireMontant(mt.value); if (isNaN(m) || !lib.value.trim()){ message("Libellé et montant requis.", true); return false; }
         const v = valeurCategorie(cat);
         if (!dateSaisieOk(d1, "Date") || !dateSaisieOk(d2, "Jusqu'au", true)) return false;
+        if (Math.abs(m - (x.montant || 0)) > 0.004) noterDependancesAJour(x);   // montant refait à la main : calé sur les valeurs actuelles
         enregistrer("echeances", Object.assign(x, {libelle: lib.value.trim(), montant: m, recurrence: rec.value, debut: d1.value, fin: d2.value || null, ligneBudget: lb.value || null,
           active: active.checked, aConfirmer: aConf.checked, note: note.value.trim(), nature: nat.value, projet: proj.value.trim() || null, capital: capi.checked, resteCourant: capi.checked && resteCourant.checked, enveloppe: env.checked && !!proj.value.trim()}, v.categorie === "À préciser" ? {} : v));
         return true;
@@ -11365,8 +11487,8 @@ async function editerEcheance(e){
 /* ===== 26b-ui-hypotheses.js ===== */
 /* ================= Hypothèses : la fiche de données des projections (28/12/2026) =================
    Demande de l'auteur : comme la feuille d'hypothèses d'un modèle Excel, un seul endroit où lire, contrôler et
-   modifier ce sur quoi reposent la trésorerie, l'épargne et le résultat prévisionnel. Première étape : l'écran
-   rassemble l'existant sans changer un calcul. Rien n'y est recopié : chaque ligne lit et écrit la donnée
+   modifier ce sur quoi reposent la trésorerie, l'épargne et le résultat prévisionnel. Les valeurs communes (prix,
+   taux d'impôt) refont les montants des échéances qui en dépendent (14b-hypotheses), après aperçu. Pour le reste, rien n'y est recopié : chaque ligne lit et écrit la donnée
    d'origine (paramètre, compte ou échéance), si bien qu'il ne peut pas y avoir deux valeurs. */
 
 /* Une échéance compte encore dans les projections si elle est active et qu'il lui reste au moins un versement :
@@ -11398,11 +11520,15 @@ function hypothesesEcheances(date = aujourdhui()){
   for (const k of Object.keys(r)) r[k].sort((a, b) => (a.debut || "") < (b.debut || "") ? -1 : 1);
   return r;
 }
-/* Taux saisi en pour cent : nombre, null si vide (retour au défaut), undefined si illisible ou hors bornes. */
+/* Taux saisi en pour cent : nombre, null si vide (retour au défaut), undefined si illisible ou hors bornes.
+   Lu comme un nombre décimal, pas comme un montant : lireMontant prend « 3,125 » pour 3 125. */
+function lireDecimal(texte){
+  const t = String(texte ?? "").replace(/[\s\u00a0\u202f%€]/g, "").replace(/\u2212/g, "-").replace(",", ".");
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN;
+}
 function lireTaux(texte, min, max){
-  const t = String(texte).replace("%", "").trim();
-  if (!t) return null;
-  const v = lireMontant(t);
+  if (!String(texte).replace("%", "").trim()) return null;
+  const v = lireDecimal(texte);
   return isNaN(v) || v < min || v > max ? undefined : v;
 }
 function fixerTauxCompte(c, texte){
@@ -11416,6 +11542,81 @@ function fixerTauxNouveaux(texte){
   if (v === undefined) return false;
   modifierParametres({tauxNouveauxPlacements: v}); return true;
 }
+function fixerTauxReserve(texte){
+  const v = lireTaux(texte, 0, 20);
+  if (v === undefined) return false;
+  modifierParametres({tauxReserveImpots: v}); return true;
+}
+const UNITES_HYPOTHESE = {"€": "€", "%": "%"};
+const valeurHypothese = x => nombre(x.valeur, 2) + " " + x.unite;
+
+/* Changer une valeur commune : l'effet est montré avant d'être appliqué. Rend true si la valeur a été changée. */
+async function changerHypothese(x, texte){
+  const v = lireDecimal(texte);
+  if (isNaN(v) || v < 0 || (x.unite === "%" && v > 100)){ message("Valeur illisible : rien n'a été modifié.", true); return false; }
+  if (Math.abs(v - x.valeur) < 1e-9) return false;
+  const effet = effetHypothese(x.cle, v);
+  const source = h("input", {type: "text", value: "", placeholder: x.source || "notification, courriel, décision…"});
+  const ok = await dialogue({titre: x.libelle + " : de " + valeurHypothese(x) + " à " + nombre(v, 2) + " " + x.unite, large: true, corps: h("div", null,
+    effet.recalculees.length ? tableau([{titre: "Montants recalculés"}, {titre: "Récurrence"}, {titre: "Avant", num: true}, {titre: "Après", num: true}, {titre: "Écart", num: true}], effet.recalculees, {classe: "serre", ligne: r =>
+      h("tr", null, h("td", null, r.echeance.libelle), h("td", null, r.echeance.recurrence || "unique"), h("td", {class: "num"}, euros(r.avant)), h("td", {class: "num"}, euros(r.apres)), montantCellule(arrondiCent(r.apres - r.avant)))})
+      : h("p", null, "Aucun montant n'est recalculé."),
+    effet.aRefaire.length ? h("div", {class: "bandeau alerte", style: {marginTop: ".8rem"}}, "Calculés hors de l'application, ils ne changeront pas et seront marqués « à recalculer » : " + effet.aRefaire.map(e => e.libelle).join(" ; ") + ".") : null,
+    champ("Source de la nouvelle valeur", source, "Laissée vide, l'ancienne source est conservée avec la mention de l'ancienne valeur.")),
+    actions: [{libelle: "Annuler", classe: "discret", valeur: false}, {libelle: "Appliquer", classe: "primaire", valeur: true}]});
+  if (!ok) return false;
+  const n = fixerHypothese(x.cle, {valeur: v, date: aujourdhui(), source: source.value.trim() || (x.source ? x.source + " " : "") + "(valeur précédente : " + valeurHypothese(x) + ")"});
+  message("Enregistré : " + n + " échéance(s) recalculée(s).");
+  return true;
+}
+async function editerHypothese(x){
+  const lib = h("input", {type: "text", value: x?.libelle || ""}), val = h("input", {type: "text", inputmode: "decimal", value: x ? nombre(x.valeur, 2) : ""});
+  const unite = selection(Object.entries(UNITES_HYPOTHESE), x?.unite || "€"), source = h("textarea", {rows: 3, style: {width: "100%"}}); source.value = x?.source || "";
+  const conf = h("input", {type: "checkbox", checked: !!x?.aConfirmer, id: "hyp-conf"});
+  const usages = x ? vivants("echeances").filter(e => hypothesesUtilisees(e).includes(x.cle)) : [];
+  const ok = await dialogue({titre: x ? "Modifier l'hypothèse" : "Nouvelle valeur commune", corps: h("div", null, champ("Libellé", lib),
+    x ? h("p", {class: "note"}, "La valeur (" + valeurHypothese(x) + ") se change dans le tableau, avec l'aperçu de son effet." + (usages.length ? " Utilisée par " + usages.length + " échéance(s)." : "")) : h("div", {class: "grille-champs"}, champ("Valeur", val), champ("Unité", unite)),
+    champ("Source", source), h("div", {class: "case"}, conf, h("label", {for: "hyp-conf"}, "À confirmer"))),
+    actions: [x && !usages.length ? {libelle: "Supprimer", classe: "danger", action: () => { supprimer("hypotheses", x.id); return true; }} : null, {libelle: "Annuler", classe: "discret", valeur: false},
+      {libelle: "Enregistrer", classe: "primaire", action: () => {
+        const v = x ? x.valeur : lireDecimal(val.value);
+        if (!lib.value.trim() || isNaN(v) || v < 0){ message("Libellé et valeur requis.", true); return false; }
+        fixerHypothese(x ? x.cle : "h" + idAleatoire(8), Object.assign({libelle: lib.value.trim(), source: source.value.trim(), aConfirmer: conf.checked}, x ? {} : {valeur: v, unite: unite.value, date: aujourdhui()}));
+        return true;
+      }}].filter(Boolean)});
+  if (ok) rafraichirEcran();
+}
+/* Formule d'une échéance : aucune, cession (titres × prix) ou pension (brut, prélèvements, impôt à la source). */
+async function editerFormule(e){
+  const c = e.calcul || {}, communes = u => vivants("hypotheses").filter(x => x.unite === u).map(x => [x.cle, x.libelle + " (" + valeurHypothese(x) + ")"]);
+  const type = selection([["", "aucune : montant saisi"], ["cession", "cession : titres × prix"], ["pension", "pension : brut → versé"]], c.type || "");
+  const dec = v => h("input", {type: "text", inputmode: "decimal", value: typeof v === "number" ? String(v).replace(".", ",") : ""});
+  const titres = dec(c.titres), diviseur = dec(c.diviseur || 1), prix = selection(communes("€"), c.prix || "");
+  const brut = dec(c.brut), net = dec(c.net), imposable = dec(c.imposable), taux = selection(communes("%"), c.taux || ""), regime = selection(Object.entries(REGIMES_PENSION), c.regime || "base");
+  const zc = h("div", {class: "grille-champs"}, champ("Nombre de titres", titres), champ("Divisé en", diviseur, "3 pour un paiement par tiers."), champ("Prix", prix));
+  const zp = h("div", {class: "grille-champs"}, champ("Brut mensuel", brut), champ("Régime", regime), champ("Taux d'impôt à la source", taux),
+    champ("Net avant impôt notifié (facultatif)", net, "Vide : estimé d'après le brut."), champ("Net imposable notifié (facultatif)", imposable));
+  const apercu = h("p", {class: "note"});
+  const lire = () => {
+    if (type.value === "cession"){ const n = lireDecimal(titres.value), d = lireDecimal(diviseur.value || "1"); return n > 0 && d > 0 && prix.value ? Object.assign({type: "cession", titres: n, prix: prix.value}, d !== 1 ? {diviseur: d} : {}) : undefined; }
+    if (type.value === "pension"){
+      const b = lireDecimal(brut.value), f = {}; if (!(b > 0) || !taux.value) return undefined;
+      for (const [k, z] of [["net", net], ["imposable", imposable]]) if (z.value.trim()){ const v = lireDecimal(z.value); if (!(v > 0)) return undefined; f[k] = v; }
+      return Object.assign({type: "pension", brut: b, regime: regime.value, taux: taux.value}, f);
+    }
+    return null;
+  };
+  const maj = () => { zc.hidden = type.value !== "cession"; zp.hidden = type.value !== "pension"; const f = lire();
+    apercu.textContent = f ? texteCalcul(f) + " = " + euros(montantCalcule(f)) + " (actuellement " + euros(e.montant) + ")" : f === null ? "Le montant de " + euros(e.montant) + " reste tel quel et se modifie dans l'échéance." : "Complétez les champs."; };
+  const corps = h("div", null, h("p", {class: "note", style: {marginTop: 0}}, e.libelle), champ("Formule", type), zc, zp, apercu);
+  corps.addEventListener("input", maj); corps.addEventListener("change", maj); maj();
+  const ok = await dialogue({titre: "Formule du montant", large: true, corps, actions: [{libelle: "Annuler", classe: "discret", valeur: false}, {libelle: "Enregistrer", classe: "primaire", action: () => {
+    const f = lire(); if (f === undefined){ message("Champs incomplets ou illisibles.", true); return false; }
+    if (f){ e.calcul = f; e.montant = montantCalcule(f); } else delete e.calcul;
+    enregistrer("echeances", e); return true; }}]});
+  if (ok) rafraichirEcran();
+}
+
 /* Renvoi depuis un autre écran : la valeur y reste visible, elle se modifie ici. */
 const lienHypotheses = texte => h("button", {class: "lien", title: "Modifier dans Hypothèses", onclick: () => aller("hypotheses")}, texte);
 
@@ -11430,12 +11631,30 @@ declarerEcran("hypotheses", {titre: "Hypothèses", rendre(c){
   c.appendChild(entete("Hypothèses", "Tout ce sur quoi reposent la trésorerie, l'épargne et le résultat prévisionnels · une valeur modifiée ici l'est partout" + (enSuspens ? " · " + enSuspens + " échéance(s) à confirmer" : ""),
     [h("button", {class: "discret", onclick: () => editerEcheance(null)}, "Nouvelle échéance")]));
 
+  /* Valeurs communes : une seule saisie pour toutes les échéances qui en dépendent */
+  const communes = vivants("hypotheses").sort((a, b) => a.libelle.localeCompare(b.libelle, "fr"));
+  const perimees = vivants("echeances").filter(e => echeanceAVenir(e) && dependancesPerimees(e).length);
+  if (perimees.length) c.appendChild(h("div", {class: "bandeau alerte"}, perimees.length + " montant(s) à recalculer hors de l'application, une hypothèse ayant changé : " + perimees.map(e => e.libelle).join(" ; ") + "."));
+  carte("Valeurs communes", tableau([{titre: "Hypothèse"}, {titre: "Valeur", num: true}, {titre: "Utilisée par"}, {titre: "Au"}, {titre: "Statut"}, {titre: ""}], communes,
+    {classe: "serre", vide: "Aucune valeur commune : ajoutez un prix de cession ou un taux d'impôt, puis reliez-y des échéances par « Formule ».", ligne: x => {
+      const n = vivants("echeances").filter(e => e.active !== false && hypothesesUtilisees(e).includes(x.cle)).length;
+      return h("tr", {class: x.aConfirmer ? "choisie" : ""}, h("td", null, x.libelle, h("div", {class: x.source ? "petit discret" : "petit neg"}, x.source || "source non indiquée")),
+        h("td", {class: "num"}, h("input", {type: "text", inputmode: "decimal", value: nombre(x.valeur, 2), "aria-label": x.libelle, title: x.libelle, style: {width: "6rem", textAlign: "right"}, onchange: async ev => { await changerHypothese(x, ev.target.value); rafraichirEcran(); }}), " " + x.unite),
+        h("td", null, n + " échéance(s)"), h("td", null, x.date ? dateFr(x.date) : "—"), h("td", null, x.aConfirmer ? h("span", {class: "neg"}, "à confirmer") : "confirmée"),
+        h("td", null, h("button", {class: "mini discret", onclick: () => editerHypothese(x)}, "Modifier"))); }}),
+    h("div", {class: "outils", style: {marginTop: ".5rem"}}, h("button", {class: "mini discret", onclick: () => editerHypothese(null)}, "Nouvelle valeur commune")));
+
   /* Placements */
   const pl = hypothesesPlacements();
   const defautNouveaux = typeof p.tauxNouveauxPlacements !== "number";
   carte("Rendement des placements",
     tableau([{titre: "Placement"}, {titre: "Solde connu", num: true}, {titre: "Taux annuel brut", num: true}, {titre: "Produit sur un an", num: true}, {titre: "Origine du taux"}],
-      [{nouveaux: true}, ...pl], {classe: "serre", ligne: x => x.nouveaux
+      [{nouveaux: true}, {reserve: true}, ...pl], {classe: "serre", ligne: x => x.reserve
+        ? h("tr", null, h("td", null, h("strong", null, "Réserve d'impôt"), h("div", {class: "petit discret"}, "part des sommes nouvelles qui attend l'impôt des cessions")),
+          h("td", {class: "num discret"}, euros(somme(impotsAReserver(aujourdhui(), ajouterMois(aujourdhui(), 24)), y => y.montant), 0) + " à payer"),
+          h("td", {class: "num"}, saisie(nombre(tauxReserveImpots(), 2), "4.5rem", "Taux de la réserve d'impôt, en % par an", fixerTauxReserve), " %"), h("td", {class: "num discret"}, "au jour le jour"),
+          h("td", null, typeof p.tauxReserveImpots !== "number" ? h("span", {class: "discret"}, "comme les sommes nouvelles") : "saisie"))
+        : x.nouveaux
         ? h("tr", null, h("td", null, h("strong", null, "Sommes nouvelles"), h("div", {class: "petit discret"}, "cessions, moins ce que l'épargne finance")), h("td", {class: "num discret"}, "—"),
           h("td", {class: "num"}, saisie(nombre(tauxNouveauxPlacements(), 2), "4.5rem", "Taux des sommes nouvelles, en % par an", fixerTauxNouveaux), " %"), h("td", {class: "num discret"}, "au jour le jour"), h("td", null, origine(defautNouveaux)))
         : h("tr", null, h("td", null, x.compte.nom, h("div", {class: "petit discret"}, [TYPES_COMPTE[x.compte.type], x.compte.titulaire].filter(Boolean).join(" · "))), h("td", {class: "num"}, euros(x.solde, 0)),
@@ -11459,9 +11678,13 @@ declarerEcran("hypotheses", {titre: "Hypothèses", rendre(c){
     if (!liste.length) continue;
     carte(titre + " (" + liste.length + ")", tableau([{titre: "Hypothèse", cle: e => e.libelle}, {titre: "Montant", num: true, cle: e => e.montant}, {titre: "Récurrence"}, {titre: "À partir du", cle: e => e.debut || ""}, {titre: "Jusqu'au"}, {titre: "Statut"}, {titre: ""}],
       liste, {classe: "serre", ligne: e => h("tr", {class: e.aConfirmer ? "choisie" : ""},
-        h("td", null, e.libelle, e.projet ? h("span", {class: "libbanque"}, "projet " + e.projet + (e.enveloppe ? ", enveloppe globale" : "")) : null, e.note ? h("div", {class: "petit discret"}, e.note) : h("div", {class: "petit neg"}, "source non indiquée")),
+        h("td", null, e.libelle, e.projet ? h("span", {class: "libbanque"}, "projet " + e.projet + (e.enveloppe ? ", enveloppe globale" : "")) : null, e.calcul ? h("div", {class: "petit"}, texteCalcul(e.calcul)) : null,
+          ...dependancesPerimees(e).map(d => h("div", {class: "petit neg"}, "à recalculer : " + (obtenir("hypotheses", idHypothese(d.cle))?.libelle || d.cle) + ", " + nombre(d.avant, 2) + " lors du calcul, " + nombre(d.apres, 2) + " aujourd'hui")),
+          e.note ? h("div", {class: "petit discret"}, e.note) : h("div", {class: "petit neg"}, "source non indiquée")),
         montantCellule(e.montant), h("td", null, e.recurrence || "unique"), h("td", null, dateFr(e.debut)), h("td", null, e.fin ? dateFr(e.fin) : "—"),
-        h("td", null, e.aConfirmer ? h("span", {class: "neg"}, "à confirmer") : "confirmée"), h("td", null, h("button", {class: "mini discret", onclick: () => editerEcheance(e)}, "Modifier")))}));
+        h("td", null, e.aConfirmer ? h("span", {class: "neg"}, "à confirmer") : "confirmée"), h("td", null, h("button", {class: "mini discret", onclick: () => editerEcheance(e)}, "Modifier"), " ",
+          e.projet || cle === "impots" ? null : h("button", {class: "mini discret", title: "Relier ce montant à une valeur commune", onclick: () => editerFormule(e)}, "Formule"),
+          dependancesPerimees(e).length ? h("button", {class: "mini discret", title: "Le montant tient déjà compte des valeurs actuelles", onclick: () => { enregistrer("echeances", noterDependancesAJour(e)); rafraichirEcran(); }}, "Montant à jour") : null))}));
   }
 
   /* Charges courantes : le budget actif de chaque année, qui se modifie ligne à ligne dans son écran */
@@ -14564,6 +14787,41 @@ async function autotest(){
         [[1.5, true], true, [3.25, false], false, false, [3.25, false], true, [0, false], true, [1.5, true]]);
       v("hypothèses : taux des sommes nouvelles", [fixerTauxNouveaux("3"), tauxNouveauxPlacements(), fixerTauxNouveaux("-1"), tauxNouveauxPlacements(), fixerTauxNouveaux(""), tauxNouveauxPlacements()], [true, 3, false, 3, true, 2]);
       modifierParametres({tauxNouveauxPlacements: tn}); supprimer("comptes", cp.id);
+    }
+    {
+      /* --- Hypothèses communes : formules, aperçu, dépendances, réserve d'impôt (28/12/2026) --- */
+      v("taux décimal : trois décimales, espace, signe %, illisible", [lireTaux("3,125 %", 0, 20), lireTaux("36.285", 0, 100), lireTaux(" ", 0, 20), lireTaux("1,2,3", 0, 20), lireTaux("25", 0, 20)], [3.125, 36.285, null, undefined, undefined]);
+      v("pension : impôt à la source sur le net imposable (300 € bruts, 29,5 %)", detailPension({brut: 300, regime: "base"}, 29.5), {brut: 300, net: 272.7, imposable: 282.3, impot: 83.28, verse: 189.42});
+      v("pension : net et imposable notifiés prioritaires", detailPension({brut: 1000, regime: "complementaire", net: 900, imposable: 930}, 10).verse, 807);
+      fixerHypothese("prixEssai", {libelle: "Prix essai", valeur: 60, unite: "€"}); fixerHypothese("tauxEssai", {libelle: "Taux essai", valeur: 29.5, unite: "%"});
+      const ids = [], ech = x => { const e = enregistrer("echeances", Object.assign({libelle: "Formule essai", recurrence: "unique", debut: "2099-05-02", active: true}, x)); ids.push(e.id); return e; };
+      const ce = ech({montant: 1, categorie: "Patrimoine", calcul: {type: "cession", titres: 100, prix: "prixEssai"}}), ti = ech({montant: 1, categorie: "Patrimoine", calcul: {type: "cession", titres: 100, diviseur: 3, prix: "prixEssai"}});
+      const pe = ech({montant: 1, categorie: "Revenus", recurrence: "mensuelle", calcul: {type: "pension", brut: 300, regime: "base", taux: "tauxEssai"}});
+      const im = ech({montant: -500, categorie: "Impôts", capital: true, depend: {prixEssai: 60}}), or = ech({montant: 77, categorie: "Revenus", calcul: {type: "cession", titres: 5, prix: "absente"}});
+      v("formules : montants recalculés, hypothèse absente sans effet", [recalculerEcheances(), ce.montant, ti.montant, pe.montant, or.montant, recalculerEcheances()], [3, 6000, 2000, 189.42, 77, 0]);
+      const ef = effetHypothese("prixEssai", 50);
+      v("aperçu : effet annoncé, rien d'enregistré", [ef.recalculees.map(x => [x.avant, x.apres]), ef.aRefaire.map(e => e.id === im.id), ce.montant, lireHypothese("prixEssai")], [[[6000, 5000], [2000, 1666.67]], [true], 6000, 60]);
+      v("application : montants liés refaits, impôt laissé et signalé", [fixerHypothese("prixEssai", {valeur: 50}), ce.montant, im.montant, dependancesPerimees(im).length, dependancesPerimees(noterDependancesAJour(im)).length], [2, 5000, -500, 1, 0]);
+      const z = h("div"); ECRANS.hypotheses.rendre(z, {});
+      vrai("écran : valeur commune et formule affichées", z.textContent.includes("Prix essai") && z.textContent.includes("100 titres × 50,00 €"));
+      const rp = appliquerPlan({hypotheses: [{cle: "prixEssai", libelle: "Prix essai", valeur: 55, unite: "€"}], lier: [{libelle: "Formule essai", debut: "2099-05-02", depend: {prixEssai: 55}}, {libelle: "Inconnue", debut: "2099-05-02"}]});
+      v("plan : valeur commune, liaison, échéance introuvable signalée", [rp.hypotheses, rp.lien.reliees, rp.lien.introuvables, ce.montant, vivants("echeances").some(e => e.libelle === "Inconnue")], [1, 1, ["Inconnue"], 5500, false]);
+      const rm = appliquerPlan({echeances: [{libelle: "Formule essai", debut: "2099-05-02", montant: 42}]});
+      v("plan : un montant sans formule remplace la formule", [rm.formulesRetirees, ce.montant, !!ce.calcul, recalculerEcheances()], [["Formule essai"], 42, false, 0]);
+      for (const id of ids) supprimer("echeances", id);
+      // Réserve : 100 000 € reçus le 01/04, 30 000 € d'impôt payés le 01/05, 90 jours ; aucun autre flux de capital
+      const autres = vivants("echeances").filter(e => e.active !== false); autres.forEach(e => { e.active = false; });
+      const p0 = [LIVRE.parametres.tauxNouveauxPlacements, LIVRE.parametres.tauxReserveImpots];
+      const a = enregistrer("echeances", {libelle: "Cession réserve", montant: 100000, recurrence: "unique", debut: "2099-04-01", categorie: "Patrimoine", active: true}), b = enregistrer("echeances", {libelle: "Impôt réserve", montant: -30000, recurrence: "unique", debut: "2099-05-01", categorie: "Impôts", capital: true, active: true});
+      const produit = (n, r, jours = 90) => { modifierParametres({tauxNouveauxPlacements: n, tauxReserveImpots: r}); const s = simulerEpargne({depart: "2099-03-31", jours}); return somme(s.evenements.filter(e => e.genre === "rendement"), e => e.nouveau || 0); };
+      const seul = produit(4, null), egal = produit(4, 4), deux = produit(4, 2);
+      v("réserve : taux non réglé ou égal, calcul inchangé", Math.abs(seul - egal) < 0.005, true);
+      v("réserve : 30 000 € à 2 points de moins pendant 30 jours", Math.abs((seul - deux) - 30000 * 0.02 * 30 / 365) < 0.05, true);
+      b.montant = -500000;
+      v("réserve : plafonnée aux sommes nouvelles présentes", [Math.round(produit(4, 0, 30) * 100), produit(4, 4, 30) > 0], [0, true]);
+      supprimer("echeances", a.id); supprimer("echeances", b.id); autres.forEach(e => { e.active = true; });
+      modifierParametres({tauxNouveauxPlacements: p0[0], tauxReserveImpots: p0[1]});
+      for (const k of ["prixEssai", "tauxEssai"]) supprimer("hypotheses", idHypothese(k));
     }
     {
       /* --- Fournisseurs : doublons probables --- */

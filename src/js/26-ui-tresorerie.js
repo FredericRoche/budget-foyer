@@ -181,6 +181,7 @@ async function editerEcheance(e){
   const x = e || {libelle: "", montant: 0, recurrence: "unique", debut: aujourdhui(), compte: LIVRE.parametres.compteTresorerie};
   const lib = h("input", {type: "text", value: x.libelle});
   const mt = h("input", {type: "text", value: x.montant ? nombre(x.montant) : "", placeholder: "négatif = sortie"});
+  if (x.calcul){ mt.disabled = true; mt.title = "Montant calculé"; }
   const rec = selection([["unique", "unique"], ["mensuelle", "mensuelle"], ["trimestrielle", "trimestrielle"], ["semestrielle", "semestrielle"], ["annuelle", "annuelle"]], x.recurrence || "unique");
   const d1 = champDate({value: x.debut || aujourdhui()}); const d2 = champDate({value: x.fin || ""});
   const cat = selectionCategorie(x.categorie || "", x.sousCategorie || "");
@@ -199,7 +200,7 @@ async function editerEcheance(e){
   const note = h("textarea", {rows: 3, style: {width: "100%"}}); note.value = x.note || "";
   const resteCourant = h("input", {type: "checkbox", checked: !!x.resteCourant, id: "ech-reste-courant"});
   const ok = await dialogue({titre: e ? "Modifier l'échéance" : "Nouvelle échéance", large: true, corps: h("div", null, h("div", {class: "grille-champs"},
-    champ("Libellé", lib), champ("Montant (négatif = sortie)", mt), champ("Récurrence", rec), champ("Date (ou première date)", d1), champ("Jusqu'au (facultatif)", d2),
+    champ("Libellé", lib), champ("Montant (négatif = sortie)", mt, x.calcul ? "Calculé d'après une valeur commune : bouton « Formule » de l'écran Hypothèses." : null), champ("Récurrence", rec), champ("Date (ou première date)", d1), champ("Jusqu'au (facultatif)", d2),
     champ("Catégorie", cat), champ("Nature", nat), champ("Remplace en trésorerie la ligne de budget", lb, "Évite de compter deux fois le loyer, par exemple."),
     champ("Projet (hors marche courante)", h("span", null, proj, listeProj), "Travaux, voiture… : suivis à part, avec leur financement.")),
     champ("Source ou commentaire", note, "D'où vient ce montant : notification, devis, estimation… Affiché dans Hypothèses."),
@@ -213,6 +214,7 @@ async function editerEcheance(e){
         const m = lireMontant(mt.value); if (isNaN(m) || !lib.value.trim()){ message("Libellé et montant requis.", true); return false; }
         const v = valeurCategorie(cat);
         if (!dateSaisieOk(d1, "Date") || !dateSaisieOk(d2, "Jusqu'au", true)) return false;
+        if (Math.abs(m - (x.montant || 0)) > 0.004) noterDependancesAJour(x);   // montant refait à la main : calé sur les valeurs actuelles
         enregistrer("echeances", Object.assign(x, {libelle: lib.value.trim(), montant: m, recurrence: rec.value, debut: d1.value, fin: d2.value || null, ligneBudget: lb.value || null,
           active: active.checked, aConfirmer: aConf.checked, note: note.value.trim(), nature: nat.value, projet: proj.value.trim() || null, capital: capi.checked, resteCourant: capi.checked && resteCourant.checked, enveloppe: env.checked && !!proj.value.trim()}, v.categorie === "À préciser" ? {} : v));
         return true;
