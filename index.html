@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-EXESXXL8oybI9nsnmbSO4N0QPuD5CD0fvwqW7DdhGdc=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-IMhQajiD7sD2kUXKXu9T1idQ3TV6729JFdfOC+f96K0=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-28.1929";
+const VERSION_APP = "2026-12-28.1932";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -7342,7 +7342,9 @@ function analyseTresorerie(sim){
    d'un calcul fait à la volée, et une échéance sans formule se comporte exactement comme avant.
    - hypotheses : {cle, libelle, valeur, unite ("€" ou "%"), source, date, aConfirmer} ; l'identifiant vient de la
      clé, pour que deux postes qui créent la même hypothèse n'en fassent pas deux ;
-   - echeance.calcul : {type: "cession", titres, diviseur?, prix: cle} ou
+   - echeance.calcul : {type: "cession", titres, diviseur?, prix: cle, dejaCompte?} ; dejaCompte : prix unitaire auquel
+     les titres figurent déjà dans l'épargne (cession faite à l'intérieur d'un PEA) : seul l'écart est alors un flux,
+     sinon la vente compterait une seconde fois des titres déjà valorisés ; ou
      {type: "pension", brut, regime: "base" | "complementaire", taux: cle, net?, imposable?} (net et imposable :
      montants notifiés par la caisse, qui l'emportent sur l'estimation) ;
    - echeance.depend : {cle: valeur retenue lors du calcul} pour un montant calculé ailleurs (impôt établi dans un
@@ -7367,14 +7369,15 @@ function montantCalcule(c, lire = lireHypothese){
   if (!c) return null;
   const v = lire(c.type === "cession" ? c.prix : c.taux);
   if (typeof v !== "number" || !isFinite(v)) return null;
-  if (c.type === "cession") return arrondiCent(c.titres * v / (c.diviseur || 1));
+  if (c.type === "cession") return arrondiCent(c.titres * (v - (c.dejaCompte || 0)) / (c.diviseur || 1));
   if (c.type === "pension") return detailPension(c, v).verse;
   return null;
 }
 function texteCalcul(c){
   const h1 = obtenir("hypotheses", idHypothese(c.type === "cession" ? c.prix : c.taux));
   if (!h1) return "Formule sans son hypothèse (« " + (c.prix || c.taux) + " ») : montant laissé tel quel.";
-  if (c.type === "cession") return nombre(c.titres, c.titres % 1 ? 1 : 0) + " titres" + (c.diviseur > 1 ? " ÷ " + c.diviseur : "") + " × " + nombre(h1.valeur, 2) + " € (" + h1.libelle + ")";
+  if (c.type === "cession") return nombre(c.titres, c.titres % 1 ? 1 : 0) + " titres" + (c.diviseur > 1 ? " ÷ " + c.diviseur : "") + " × " + nombre(h1.valeur, 2) + " € (" + h1.libelle + ")"
+    + (c.dejaCompte ? " = " + euros(arrondiCent(c.titres * h1.valeur / (c.diviseur || 1))) + ", déjà dans l'épargne à " + nombre(c.dejaCompte, 2) + " € par titre : seul l'écart est porté ici" : "");
   const d = detailPension(c, h1.valeur);
   return euros(d.brut) + " bruts → " + euros(d.net) + " nets avant impôt" + (typeof c.net === "number" ? " (notifié)" : "") + " − " + euros(d.impot) + " d'impôt à la source (" + nombre(h1.valeur, 2) + " % de " + euros(d.imposable) + " imposables)";
 }
@@ -11591,14 +11594,15 @@ async function editerFormule(e){
   const c = e.calcul || {}, communes = u => vivants("hypotheses").filter(x => x.unite === u).map(x => [x.cle, x.libelle + " (" + valeurHypothese(x) + ")"]);
   const type = selection([["", "aucune : montant saisi"], ["cession", "cession : titres × prix"], ["pension", "pension : brut → versé"]], c.type || "");
   const dec = v => h("input", {type: "text", inputmode: "decimal", value: typeof v === "number" ? String(v).replace(".", ",") : ""});
-  const titres = dec(c.titres), diviseur = dec(c.diviseur || 1), prix = selection(communes("€"), c.prix || "");
+  const titres = dec(c.titres), diviseur = dec(c.diviseur || 1), prix = selection(communes("€"), c.prix || ""), deja = dec(c.dejaCompte);
   const brut = dec(c.brut), net = dec(c.net), imposable = dec(c.imposable), taux = selection(communes("%"), c.taux || ""), regime = selection(Object.entries(REGIMES_PENSION), c.regime || "base");
-  const zc = h("div", {class: "grille-champs"}, champ("Nombre de titres", titres), champ("Divisé en", diviseur, "3 pour un paiement par tiers."), champ("Prix", prix));
+  const zc = h("div", {class: "grille-champs"}, champ("Nombre de titres", titres), champ("Divisé en", diviseur, "3 pour un paiement par tiers."), champ("Prix", prix),
+    champ("Déjà compté dans l'épargne à (facultatif)", deja, "Prix par titre du dernier relevé, pour une vente à l'intérieur d'un PEA : seul l'écart compte."));
   const zp = h("div", {class: "grille-champs"}, champ("Brut mensuel", brut), champ("Régime", regime), champ("Taux d'impôt à la source", taux),
     champ("Net avant impôt notifié (facultatif)", net, "Vide : estimé d'après le brut."), champ("Net imposable notifié (facultatif)", imposable));
   const apercu = h("p", {class: "note"});
   const lire = () => {
-    if (type.value === "cession"){ const n = lireDecimal(titres.value), d = lireDecimal(diviseur.value || "1"); return n > 0 && d > 0 && prix.value ? Object.assign({type: "cession", titres: n, prix: prix.value}, d !== 1 ? {diviseur: d} : {}) : undefined; }
+    if (type.value === "cession"){ const n = lireDecimal(titres.value), d = lireDecimal(diviseur.value || "1"), k = deja.value.trim() ? lireDecimal(deja.value) : 0; return k >= 0 && n > 0 && d > 0 && prix.value ? Object.assign({type: "cession", titres: n, prix: prix.value}, d !== 1 ? {diviseur: d} : {}, k ? {dejaCompte: k} : {}) : undefined; }
     if (type.value === "pension"){
       const b = lireDecimal(brut.value), f = {}; if (!(b > 0) || !taux.value) return undefined;
       for (const [k, z] of [["net", net], ["imposable", imposable]]) if (z.value.trim()){ const v = lireDecimal(z.value); if (!(v > 0)) return undefined; f[k] = v; }
@@ -14799,6 +14803,7 @@ async function autotest(){
       const pe = ech({montant: 1, categorie: "Revenus", recurrence: "mensuelle", calcul: {type: "pension", brut: 300, regime: "base", taux: "tauxEssai"}});
       const im = ech({montant: -500, categorie: "Impôts", capital: true, depend: {prixEssai: 60}}), or = ech({montant: 77, categorie: "Revenus", calcul: {type: "cession", titres: 5, prix: "absente"}});
       v("formules : montants recalculés, hypothèse absente sans effet", [recalculerEcheances(), ce.montant, ti.montant, pe.montant, or.montant, recalculerEcheances()], [3, 6000, 2000, 189.42, 77, 0]);
+      v("cession de titres déjà comptés : seul l'écart de prix est un flux", [60, 50, 65].map(p => montantCalcule({type: "cession", titres: 100, prix: "p", dejaCompte: 60}, () => p)), [0, -1000, 500]);
       const ef = effetHypothese("prixEssai", 50);
       v("aperçu : effet annoncé, rien d'enregistré", [ef.recalculees.map(x => [x.avant, x.apres]), ef.aRefaire.map(e => e.id === im.id), ce.montant, lireHypothese("prixEssai")], [[[6000, 5000], [2000, 1666.67]], [true], 6000, 60]);
       v("application : montants liés refaits, impôt laissé et signalé", [fixerHypothese("prixEssai", {valeur: 50}), ce.montant, im.montant, dependancesPerimees(im).length, dependancesPerimees(noterDependancesAJour(im)).length], [2, 5000, -500, 1, 0]);

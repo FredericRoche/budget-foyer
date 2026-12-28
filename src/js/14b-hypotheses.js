@@ -5,7 +5,9 @@
    d'un calcul fait à la volée, et une échéance sans formule se comporte exactement comme avant.
    - hypotheses : {cle, libelle, valeur, unite ("€" ou "%"), source, date, aConfirmer} ; l'identifiant vient de la
      clé, pour que deux postes qui créent la même hypothèse n'en fassent pas deux ;
-   - echeance.calcul : {type: "cession", titres, diviseur?, prix: cle} ou
+   - echeance.calcul : {type: "cession", titres, diviseur?, prix: cle, dejaCompte?} ; dejaCompte : prix unitaire auquel
+     les titres figurent déjà dans l'épargne (cession faite à l'intérieur d'un PEA) : seul l'écart est alors un flux,
+     sinon la vente compterait une seconde fois des titres déjà valorisés ; ou
      {type: "pension", brut, regime: "base" | "complementaire", taux: cle, net?, imposable?} (net et imposable :
      montants notifiés par la caisse, qui l'emportent sur l'estimation) ;
    - echeance.depend : {cle: valeur retenue lors du calcul} pour un montant calculé ailleurs (impôt établi dans un
@@ -30,14 +32,15 @@ function montantCalcule(c, lire = lireHypothese){
   if (!c) return null;
   const v = lire(c.type === "cession" ? c.prix : c.taux);
   if (typeof v !== "number" || !isFinite(v)) return null;
-  if (c.type === "cession") return arrondiCent(c.titres * v / (c.diviseur || 1));
+  if (c.type === "cession") return arrondiCent(c.titres * (v - (c.dejaCompte || 0)) / (c.diviseur || 1));
   if (c.type === "pension") return detailPension(c, v).verse;
   return null;
 }
 function texteCalcul(c){
   const h1 = obtenir("hypotheses", idHypothese(c.type === "cession" ? c.prix : c.taux));
   if (!h1) return "Formule sans son hypothèse (« " + (c.prix || c.taux) + " ») : montant laissé tel quel.";
-  if (c.type === "cession") return nombre(c.titres, c.titres % 1 ? 1 : 0) + " titres" + (c.diviseur > 1 ? " ÷ " + c.diviseur : "") + " × " + nombre(h1.valeur, 2) + " € (" + h1.libelle + ")";
+  if (c.type === "cession") return nombre(c.titres, c.titres % 1 ? 1 : 0) + " titres" + (c.diviseur > 1 ? " ÷ " + c.diviseur : "") + " × " + nombre(h1.valeur, 2) + " € (" + h1.libelle + ")"
+    + (c.dejaCompte ? " = " + euros(arrondiCent(c.titres * h1.valeur / (c.diviseur || 1))) + ", déjà dans l'épargne à " + nombre(c.dejaCompte, 2) + " € par titre : seul l'écart est porté ici" : "");
   const d = detailPension(c, h1.valeur);
   return euros(d.brut) + " bruts → " + euros(d.net) + " nets avant impôt" + (typeof c.net === "number" ? " (notifié)" : "") + " − " + euros(d.impot) + " d'impôt à la source (" + nombre(h1.valeur, 2) + " % de " + euros(d.imposable) + " imposables)";
 }

@@ -104,14 +104,15 @@ async function editerFormule(e){
   const c = e.calcul || {}, communes = u => vivants("hypotheses").filter(x => x.unite === u).map(x => [x.cle, x.libelle + " (" + valeurHypothese(x) + ")"]);
   const type = selection([["", "aucune : montant saisi"], ["cession", "cession : titres × prix"], ["pension", "pension : brut → versé"]], c.type || "");
   const dec = v => h("input", {type: "text", inputmode: "decimal", value: typeof v === "number" ? String(v).replace(".", ",") : ""});
-  const titres = dec(c.titres), diviseur = dec(c.diviseur || 1), prix = selection(communes("€"), c.prix || "");
+  const titres = dec(c.titres), diviseur = dec(c.diviseur || 1), prix = selection(communes("€"), c.prix || ""), deja = dec(c.dejaCompte);
   const brut = dec(c.brut), net = dec(c.net), imposable = dec(c.imposable), taux = selection(communes("%"), c.taux || ""), regime = selection(Object.entries(REGIMES_PENSION), c.regime || "base");
-  const zc = h("div", {class: "grille-champs"}, champ("Nombre de titres", titres), champ("Divisé en", diviseur, "3 pour un paiement par tiers."), champ("Prix", prix));
+  const zc = h("div", {class: "grille-champs"}, champ("Nombre de titres", titres), champ("Divisé en", diviseur, "3 pour un paiement par tiers."), champ("Prix", prix),
+    champ("Déjà compté dans l'épargne à (facultatif)", deja, "Prix par titre du dernier relevé, pour une vente à l'intérieur d'un PEA : seul l'écart compte."));
   const zp = h("div", {class: "grille-champs"}, champ("Brut mensuel", brut), champ("Régime", regime), champ("Taux d'impôt à la source", taux),
     champ("Net avant impôt notifié (facultatif)", net, "Vide : estimé d'après le brut."), champ("Net imposable notifié (facultatif)", imposable));
   const apercu = h("p", {class: "note"});
   const lire = () => {
-    if (type.value === "cession"){ const n = lireDecimal(titres.value), d = lireDecimal(diviseur.value || "1"); return n > 0 && d > 0 && prix.value ? Object.assign({type: "cession", titres: n, prix: prix.value}, d !== 1 ? {diviseur: d} : {}) : undefined; }
+    if (type.value === "cession"){ const n = lireDecimal(titres.value), d = lireDecimal(diviseur.value || "1"), k = deja.value.trim() ? lireDecimal(deja.value) : 0; return k >= 0 && n > 0 && d > 0 && prix.value ? Object.assign({type: "cession", titres: n, prix: prix.value}, d !== 1 ? {diviseur: d} : {}, k ? {dejaCompte: k} : {}) : undefined; }
     if (type.value === "pension"){
       const b = lireDecimal(brut.value), f = {}; if (!(b > 0) || !taux.value) return undefined;
       for (const [k, z] of [["net", net], ["imposable", imposable]]) if (z.value.trim()){ const v = lireDecimal(z.value); if (!(v > 0)) return undefined; f[k] = v; }

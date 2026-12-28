@@ -1926,6 +1926,7 @@ async function autotest(){
       const pe = ech({montant: 1, categorie: "Revenus", recurrence: "mensuelle", calcul: {type: "pension", brut: 300, regime: "base", taux: "tauxEssai"}});
       const im = ech({montant: -500, categorie: "Impôts", capital: true, depend: {prixEssai: 60}}), or = ech({montant: 77, categorie: "Revenus", calcul: {type: "cession", titres: 5, prix: "absente"}});
       v("formules : montants recalculés, hypothèse absente sans effet", [recalculerEcheances(), ce.montant, ti.montant, pe.montant, or.montant, recalculerEcheances()], [3, 6000, 2000, 189.42, 77, 0]);
+      v("cession de titres déjà comptés : seul l'écart de prix est un flux", [60, 50, 65].map(p => montantCalcule({type: "cession", titres: 100, prix: "p", dejaCompte: 60}, () => p)), [0, -1000, 500]);
       const ef = effetHypothese("prixEssai", 50);
       v("aperçu : effet annoncé, rien d'enregistré", [ef.recalculees.map(x => [x.avant, x.apres]), ef.aRefaire.map(e => e.id === im.id), ce.montant, lireHypothese("prixEssai")], [[[6000, 5000], [2000, 1666.67]], [true], 6000, 60]);
       v("application : montants liés refaits, impôt laissé et signalé", [fixerHypothese("prixEssai", {valeur: 50}), ce.montant, im.montant, dependancesPerimees(im).length, dependancesPerimees(noterDependancesAJour(im)).length], [2, 5000, -500, 1, 0]);
