@@ -1913,7 +1913,7 @@ async function autotest(){
       v("hypothèses : taux d'un compte saisi, illisible, zéro, puis vidé", [etat(), fixerTauxCompte(cp, "3,25 %"), etat(), fixerTauxCompte(cp, "abc"), fixerTauxCompte(cp, "80"), etat(), fixerTauxCompte(cp, "0"), etat(), fixerTauxCompte(cp, ""), etat()],
         [[1.5, true], true, [3.25, false], false, false, [3.25, false], true, [0, false], true, [1.5, true]]);
       v("hypothèses : taux des sommes nouvelles", [fixerTauxNouveaux("3"), tauxNouveauxPlacements(), fixerTauxNouveaux("-1"), tauxNouveauxPlacements(), fixerTauxNouveaux(""), tauxNouveauxPlacements()], [true, 3, false, 3, true, 2]);
-      modifierParametres({tauxNouveauxPlacements: tn}); supprimer("comptes", cp.id);
+      modifierParametres({tauxNouveauxPlacements: tn, seriesTaux: undefined}); supprimer("comptes", cp.id);
     }
     {
       /* --- Hypothèses communes : formules, aperçu, dépendances, réserve d'impôt (28/12/2026) --- */
@@ -1932,7 +1932,27 @@ async function autotest(){
         const er = {montant: 1000, recurrence: "mensuelle", debut: "2099-01-05", reval: {cle: "revalEssai", des: "2100-02-05"}};
         v("revalorisation : avant, le jour même (taux connu), un an après (taux par défaut), cumul", ["2100-01-05", "2100-02-05", "2101-01-05", "2101-02-05", "2102-02-05"].map(d => montantEcheance(er, d)), [1000, 1020, 1020, 1030.2, 1040.5]);
         v("revalorisation : sans hypothèse ou sans date, montant inchangé", [montantEcheance({montant: 50, reval: {cle: "absente", des: "2020-01-01"}}, "2099-01-01"), montantEcheance(er)], [50, 1000]);
-        v("taux par année : lecture, vide, illisible", [lireTauxParAnnee("2027 : 1,8 ; 2028=0,95"), lireTauxParAnnee(" "), lireTauxParAnnee("2027 1,8")], [{2027: 1.8, 2028: 0.95}, null, undefined]);
+        const sr = {0: 11, "2027-09": 12.5, "2028-09": 13};
+        v("périodes : la veille, le mois du changement, entre deux, une année seule lue en décembre", ["2027-08", "2027-09", "2028-08", "2028-09", 2027].map(p => valeurSerie(sr, p)), [11, 12.5, 12.5, 13, 12.5]);
+        v("périodes : poser une période laisse les autres ; la retirer rend la précédente", [poserValeur(sr, "2029-01", 5)["2027-09"], valeurSerie(poserValeur(sr, "2028-09", null), "2030-01")], [12.5, 12.5]);
+        v("périodes : textes", [texteSerie(sr), texteSerie({0: 1}), nombreExact(2.125), nomPeriode("2027-01", "2028-01"), nomPeriode("2027-01", "2029-01")], ["avant sept. 2027 : 11,00 ; sept. 2027 → août 2028 : 12,50 ; dès sept. 2028 : 13,00", "", "2,125", "2027", "2027 à 2028"]);
+        v("périodes : ancienne hypothèse à taux connus par année", serieDe({valeur: 1, annees: {2027: 1.8}}), {0: 1, "2027-01": 1.8, "2028-01": 1});
+        v("taux d'une année qui change en route : moyenne des mois", tauxMoyen(p => p < "2027-07" ? 2 : 4, 2027), 3);
+        fixerHypothese("pasEssai", {libelle: "PAS essai", valeur: 10, unite: "%"}); fixerHypothese("pasEssai", {valeur: 20}, "2100-09");
+        const ep = {montant: 1, recurrence: "mensuelle", debut: "2099-01-05", calcul: {type: "pension", brut: 1000, net: 900, imposable: 900, taux: "pasEssai"}};
+        v("pension : impôt à la source qui change en septembre", ["2100-08-05", "2100-09-05"].map(d => montantEcheance(ep, d)), [810, 720]);
+        const nj = lignesJournal().length; fixerHypothese("pasEssai", {valeur: 25}, "2100-09"); fixerHypothese("pasEssai", {valeur: 25}, "2100-09");
+        const lj = lignesJournal()[0];
+        v("journal : une ligne par vrai changement, avec sa période", [lignesJournal().length - nj, lj.avant, lj.apres, lj.periode], [1, 20, 25, "2100-09"]);
+        supprimer("hypotheses", idHypothese("pasEssai"));
+        const e1 = {libelle: "J", montant: 10, debut: "2099-01-01", active: true}, a1 = etatEcheance(e1); e1.montant = 12;
+        v("journal d'échéance : seul ce qui change ; rien si rien ne change", [journaliserEcheance(e1, a1).apres, journaliserEcheance(e1, etatEcheance(e1))], [euros(12), null]);
+        const bp = budgetActif(anneesBudget().slice(-1)[0]);
+        if (bp){
+          const ph = prendrePhoto(bp.annee, "Photo essai"), xx = enregistrer("echeances", {libelle: "Après la photo", montant: 1000, recurrence: "unique", debut: bp.annee + "-12-30", categorie: "Revenus", active: true}), k = comparerPhoto(ph);
+          v("photo : figée, l'ajout n'apparaît que dans la prévision du jour", [k.actuel.resultat.solde - ph.resultat.solde, k.echeances.find(x => x.libelle === "Après la photo").photo], [1000, null]);
+          supprimer("echeances", xx.id); supprimer("photosHypotheses", ph.id);
+        }
         const cc = obtenir("comptes", LIVRE.parametres.compteTresorerie) || comptesDeType("courant")[0];
         const solde = () => simulerTresorerie({depart: "2100-01-31", jours: 40}).jours.at(-1).solde, s0 = solde();
         const x = enregistrer("echeances", Object.assign({libelle: "Reval essai", categorie: "Revenus", active: true, compte: cc.id}, er));

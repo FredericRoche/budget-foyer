@@ -95,7 +95,7 @@ declarerEcran("tresorerie", {titre: "Trésorerie", rendre(c, etat){
     h("tr", {class: e.aConfirmer ? "choisie" : ""}, h("td", null, e.libelle, estCapital(e) ? h("span", {class: "libbanque"}, e.projet ? "projet " + e.projet : payeParCourant(e) ? "capital payé par le compte courant : en trésorerie, hors épargne et hors résultat" : "capital, hors marche courante") : null, e.ligneBudget ? h("span", {class: "libbanque"}, "remplace sa ligne de budget en trésorerie") : null, e.note ? h("div", {class: "petit discret"}, e.note) : null), montantCellule(e.montant),
       h("td", null, e.recurrence || "unique"), h("td", null, dateFr(e.debut)), h("td", null, e.fin ? dateFr(e.fin) : "—"),
       h("td", null, e.active === false ? "inactive" : e.aConfirmer ? h("span", {class: "neg"}, "à confirmer") : "confirmée"),
-      h("td", null, e.aConfirmer ? h("button", {class: "mini primaire", onclick: () => { enregistrer("echeances", Object.assign(e, {aConfirmer: false})); rafraichirEcran(); }}, "Confirmer") : null, " ",
+      h("td", null, e.aConfirmer ? h("button", {class: "mini primaire", onclick: () => { confirmerEcheance(e); rafraichirEcran(); }}, "Confirmer") : null, " ",
         h("button", {class: "mini discret", onclick: () => editerEcheance(e)}, "Modifier")))}));
   c.appendChild(h("p", {class: "note"}, "Les échéances « à confirmer » proviennent de la reprise du classeur (hypothèses) : elles comptent déjà dans la projection. Vérifiez montants et dates (travaux : à éclater en appels de fonds ; cessions de titres : quantités et prix)."));
 }});
@@ -209,14 +209,16 @@ async function editerEcheance(e){
     h("div", {class: "case"}, env, h("label", {for: "ech-enveloppe"}, "Enveloppe du projet : les paiements du projet s'imputent sur ce montant, le reste à payer diminue d'autant")),
     h("div", {class: "case"}, active, h("label", {for: "ech-active"}, "Active")),
     h("div", {class: "case"}, aConf, h("label", {for: "ech-a-confirmer"}, "À confirmer : en attente d'une information (tiers, échéancier…), reste dans la liste des suspens"))),
-    actions: [e ? {libelle: "Supprimer", classe: "danger", action: () => { supprimer("echeances", e.id); return true; }} : null, {libelle: "Annuler", classe: "discret", valeur: false},
+    actions: [e ? {libelle: "Supprimer", classe: "danger", action: () => { journaliserEcheance({libelle: e.libelle, supprime: true}, etatEcheance(e)); supprimer("echeances", e.id); return true; }} : null, {libelle: "Annuler", classe: "discret", valeur: false},
       {libelle: "Enregistrer", classe: "primaire", action: () => {
         const m = lireMontant(mt.value); if (isNaN(m) || !lib.value.trim()){ message("Libellé et montant requis.", true); return false; }
         const v = valeurCategorie(cat);
         if (!dateSaisieOk(d1, "Date") || !dateSaisieOk(d2, "Jusqu'au", true)) return false;
         if (Math.abs(m - (x.montant || 0)) > 0.004) noterDependancesAJour(x);   // montant refait à la main : calé sur les valeurs actuelles
+        const avant = e ? etatEcheance(e) : null;
         enregistrer("echeances", Object.assign(x, {libelle: lib.value.trim(), montant: m, recurrence: rec.value, debut: d1.value, fin: d2.value || null, ligneBudget: lb.value || null,
           active: active.checked, aConfirmer: aConf.checked, note: note.value.trim(), nature: nat.value, projet: proj.value.trim() || null, capital: capi.checked, resteCourant: capi.checked && resteCourant.checked, enveloppe: env.checked && !!proj.value.trim()}, v.categorie === "À préciser" ? {} : v));
+        journaliserEcheance(x, avant, note.value.trim().slice(0, 200));
         return true;
       }}].filter(Boolean)});
   if (ok) rafraichirEcran();

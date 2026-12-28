@@ -4,7 +4,7 @@
    entre appareils garde, enregistrement par enregistrement, le plus récent.
    Une suppression laisse une pierre tombale (supprime: true). */
 
-const COLLECTIONS = ["comptes", "operations", "commercants", "regles", "budgets", "echeances", "hypotheses",
+const COLLECTIONS = ["comptes", "operations", "commercants", "regles", "budgets", "echeances", "hypotheses", "journalHypotheses", "photosHypotheses",
   "valorisations", "justificatifs", "factures", "soldes", "imports", "documents", "controles"];
 
 const TYPES_COMPTE = {

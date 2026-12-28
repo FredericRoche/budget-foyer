@@ -239,14 +239,14 @@ function donneesImpressionBudget(budget, an, d1, d2, lieu){
   const poste = k => rev.get(k) || rev.set(k, {categorie: k.split("|")[0], poste: k.split("|")[1], prevu: 0, ponctuel: 0, realise: 0, aConfirmer: false}).get(k);
   for (const e of vivants("echeances").filter(x => x.active !== false && x.montant > 0 && !estCapital(x) && x.categorie !== "Transfert")){
     const dates = occurrences(e, debut, fin); if (!dates.length) continue;
-    const prevu = e.reval ? somme(dates, d => montantEcheance(e, d)) : e.montant * dates.length;
+    const prevu = e.reval || e.calcul ? somme(dates, d => montantEcheance(e, d)) : e.montant * dates.length;
     const x = poste(cle(e.categorie, e.sousCategorie, e.libelle)); x.prevu += prevu; x.aConfirmer = x.aConfirmer || !!e.aConfirmer;
     if (!e.recurrence || e.recurrence === "unique") x.ponctuel += prevu;
   }
   for (const pa of partsPeriode(debut, fin, q => q.nature === "Revenu" && q.categorie !== "Transfert" && (!lieu || q.lieu === lieu))) poste(cle(pa.categorie, pa.sousCategorie)).realise += pa.montant;
   // Produits de l'épargne : intérêts des livrets virés en janvier, rendement des assurances-vie tenu pour disponible
   // (à l'exercice : produits acquis pendant la période, quelle que soit la date de leur versement)
-  const pe = produitsEpargne(aujourdhui()), prorata = (d2 - d1 + 1) / 12;
+  const pe = produitsEpargne(aujourdhui(), an), prorata = (d2 - d1 + 1) / 12;
   if (pe.livrets) Object.assign(poste("Produits de l'épargne|Intérêts des livrets de l'année (virés le 15 janvier suivant)"), {prevu: Math.round(pe.livrets * prorata), calcule: true});
   if (pe.assurancesVie) Object.assign(poste("Produits de l'épargne|Rendement des assurances-vie (disponible, reste sur les contrats)"), {prevu: Math.round(pe.assurancesVie * prorata), calcule: true});
   if (fin > aujourdhui()){

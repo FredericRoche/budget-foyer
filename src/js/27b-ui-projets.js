@@ -130,7 +130,7 @@ function vueDetailEpargne(ep, quoi){
         h("td", {class: "num discret"}, l.precedente ? euros(l.precedente.valeur, 0) : "—"),
         l.variation === null ? h("td", {class: "num discret"}, "") : montantCellule(Math.round(l.variation), null, 0),
         h("td", {class: "num"}, (Math.round(l.part * 1000) / 10).toLocaleString("fr-FR") + " %"),
-        h("td", {class: "num discret"}, tauxRendement(l.compte) ? nombre(tauxRendement(l.compte), 2) + " %" + (typeof l.compte.rendement === "number" ? "" : "*") : "—"),
+        h("td", {class: "num discret"}, tauxRendement(l.compte) ? nombre(tauxRendement(l.compte), 2) + " %" + (valeurSerie(serieRendement(l.compte), moisDuJour()) !== null ? "" : "*") : "—"),
         h("td", null, h("span", {class: "barre-part"}, h("i", {style: {width: Math.min(100, l.part / partMax * 100) + "%"}})))));
       tb.appendChild(h("tr", {class: "total"}, h("td", {colspan: 2}, "Total " + g.nom.toLowerCase()), h("td", {class: "num"}, euros(g.total, 0)), h("td"), h("td"),
         h("td", {class: "num"}, (Math.round(g.total / (ep.soldeDepart || 1) * 1000) / 10).toLocaleString("fr-FR") + " %"), h("td"), h("td")));

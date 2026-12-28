@@ -26,8 +26,12 @@ const estMobilisable = c => c.actif !== false && (c.mobilisable ?? ["livret", "a
 /* Échéance « enveloppe » d'un projet (travaux…) : son montant est un plafond global. Reste à payer =
    enveloppe − paiements déjà faits sur le projet − factures saisies pas encore au relevé (débitées à part, à leur date)
    − autres paiements prévus du projet (jamais négatif). */
-function montantEcheance(e, d){
-  if (e.reval && d) return arrondiCent(e.montant * indiceRevalorisation(e, d));   // montant à la date du versement (14b-hypotheses)
+function montantEcheance(e, d, change){
+  // Pension, loyer… : montant à la date du versement, avec les hypothèses de son année (14b-hypotheses)
+  if (d && (e.reval || e.calcul) && e.recurrence && e.recurrence !== "unique"){
+    const base = e.calcul ? montantCalcule(e.calcul, lireHypothese, d.slice(0, 7)) ?? e.montant : e.montant;
+    return arrondiCent(base * indiceRevalorisation(e, d, change));
+  }
   if (!e.enveloppe || !e.projet || !(e.montant < 0)) return e.montant;
   const ech = vivants("echeances").filter(x => x.projet === e.projet && x.active !== false);
   const paye = -somme(operationsDuProjet(e.projet, ech), o => o.montant) + somme(facturesEnAttente(e.projet), j => j.montant || 0);
@@ -172,9 +176,10 @@ function simulerTresorerie(options){
     ajouter(dateDebitFacture(j, o.depart), -(j.montant || 0), libelleFacture(j, nom), "echeance", true);
   for (const s of o.supplements) ajouter(s.date, s.montant, s.libelle, "simulation", true);
   // Intérêts des livrets de l'année écoulée, virés au compte courant en janvier
-  const interetsLivrets = produitsEpargne(o.depart).livrets;
-  if (interetsLivrets) for (let an = +o.depart.slice(0, 4) + 1; an <= +fin.slice(0, 4); an++)
-    ajouter(an + "-01-" + pad2(JOUR_VIREMENT_LIVRETS), interetsLivrets, "Intérêts " + (an - 1) + " des livrets, virés depuis l'épargne", "echeance", true);
+  for (let an = +o.depart.slice(0, 4) + 1; an <= +fin.slice(0, 4); an++){
+    const interetsLivrets = produitsEpargne(o.depart, an - 1).livrets;
+    if (interetsLivrets) ajouter(an + "-01-" + pad2(JOUR_VIREMENT_LIVRETS), interetsLivrets, "Intérêts " + (an - 1) + " des livrets, virés depuis l'épargne", "echeance", true);
+  }
   // 2. Encours connus des cartes rattachées à ce compte
   const amexJour = jourPrelevementAmex(compte.id);
   for (const c of vivants("comptes").filter(c => c.type === "carte" && (c.compteDebit === compte.id || !c.compteDebit))){
@@ -238,15 +243,22 @@ const estVirementDepuisEpargne = (e, compte) => e.categorie === "Transfert" && e
 /* Rendement estimé des placements (% par an, brut) : taux du compte, sinon taux par défaut de son type.
    Les sommes nouvelles (cessions, moins les financements) rapportent le taux des nouveaux placements. */
 const RENDEMENT_DEFAUT = {livret: 1.5, assurance_vie: 2, retraite: 2, prevoyance: 2};
-const tauxRendement = c => (typeof c.rendement === "number" ? c.rendement : (RENDEMENT_DEFAUT[c.type] || 0));
-const tauxNouveauxPlacements = () => (typeof LIVRE.parametres.tauxNouveauxPlacements === "number" ? LIVRE.parametres.tauxNouveauxPlacements : 2);
+/* Taux par période (séries de 14b-hypotheses) ; sans série, l'ancien taux unique vaut pour toutes. tauxMoyen : taux d'une année entière, moyenne de ses mois s'il a changé en route. */
+const serieRendement = c => c.serieRendement || (typeof c.rendement === "number" ? {0: c.rendement} : {});
+const tauxRendement = (c, p = moisDuJour()) => valeurSerie(serieRendement(c), p) ?? (RENDEMENT_DEFAUT[c.type] || 0);
+const serieTaux = cle => LIVRE.parametres.seriesTaux?.[cle] || (typeof LIVRE.parametres[cle] === "number" ? {0: LIVRE.parametres[cle]} : {});
+const tauxNouveauxPlacements = (p = moisDuJour()) => valeurSerie(serieTaux("tauxNouveauxPlacements"), p) ?? 2;
+function tauxMoyen(lire, an){
+  const t = Array.from({length: 12}, (_, i) => lire(an + "-" + pad2(i + 1)));
+  return t.every(x => x === t[0]) ? t[0] : somme(t) / 12;
+}
 /* Produits de l'épargne qui alimentent la marche courante :
    - intérêts des livrets (Livret A, LDDS…) de l'année écoulée, virés au compte courant le 15 janvier ;
    - rendement des assurances-vie, tenu pour disponible (il reste sur le contrat, mais finance le déficit avant le capital). */
 const JOUR_VIREMENT_LIVRETS = 15;
-function produitsEpargne(date){
+function produitsEpargne(date, an = +date.slice(0, 4)){
   const mob = vivants("comptes").filter(estMobilisable);
-  const prod = types => somme(mob.filter(c => types.includes(c.type)), c => (soldeCompte(c, date) || 0) * tauxRendement(c) / 100);
+  const prod = types => somme(mob.filter(c => types.includes(c.type)), c => (soldeCompte(c, date) || 0) * tauxMoyen(p => tauxRendement(c, p), an) / 100);
   return {livrets: Math.round(prod(["livret"])), assurancesVie: Math.round(prod(["assurance_vie", "prevoyance"]))};
 }
 function simulerEpargne(options){
@@ -267,22 +279,25 @@ function simulerEpargne(options){
   for (const nom of nomsProjets()) for (const j of facturesEnAttente(nom)){
     const d = dateDebitFacture(j, o.depart); if (d <= fin) ajouter(d, -(j.montant || 0), libelleFacture(j, nom), "projet", null);
   }
-  const interetsLivrets = produitsEpargne(o.depart).livrets;
-  if (interetsLivrets && courant) for (let an = +o.depart.slice(0, 4) + 1; an <= +fin.slice(0, 4); an++){
-    const d = an + "-01-" + pad2(JOUR_VIREMENT_LIVRETS); if (d > o.depart && d <= fin) ajouter(d, -interetsLivrets, "Intérêts " + (an - 1) + " des livrets, virés vers " + courant.compte.nom, "courant", null);
+  if (courant) for (let an = +o.depart.slice(0, 4) + 1; an <= +fin.slice(0, 4); an++){
+    const interetsLivrets = produitsEpargne(o.depart, an - 1).livrets;
+    const d = an + "-01-" + pad2(JOUR_VIREMENT_LIVRETS); if (interetsLivrets && d > o.depart && d <= fin) ajouter(d, -interetsLivrets, "Intérêts " + (an - 1) + " des livrets, virés vers " + courant.compte.nom, "courant", null);
   }
   const appro = approvisionnementsCourant(courant);
   for (const a of appro) ajouter(a.date, -a.montant, "Approvisionnement du compte courant (déficit de la marche courante)", "courant", null);
   // Rendement estimé, crédité en fin de mois (au prorata pour le premier mois) : comptes au départ à leur taux, sommes nouvelles au taux des nouveaux placements
   // (intérêts au jour le jour, crédités en fin de mois)
-  const baseJour = somme(comptes, x => x.solde * x.taux / 100 / 365), tauxNouveau = tauxNouveauxPlacements() / 100 / 365;
+  // Les taux sont ceux du mois de chaque jour
+  let moisTaux = "", baseJour = 0, tauxNouveau = 0, tauxReserve = 0;
   // Part des sommes nouvelles qui attend l'impôt : à son propre taux (14b-hypotheses)
-  const aReserver = impotsAReserver(o.depart, fin), tauxReserve = tauxReserveImpots() / 100 / 365;
+  const aReserver = impotsAReserver(o.depart, fin);
   let reserve = somme(aReserver, x => x.montant), iReserve = 0;
   const jours = []; let solde = soldeDepart, rendement = 0, couru = 0, couruNouveau = 0;
   for (let d = ajouterJours(o.depart, 1); d <= fin; d = ajouterJours(d, 1)){
     let f = flux.get(d) || 0; solde += f;
     if (o.rendement){
+      const m = d.slice(0, 7);
+      if (m !== moisTaux){ moisTaux = m; baseJour = somme(comptes, x => x.solde * tauxRendement(x.compte, m) / 100 / 365); tauxNouveau = tauxNouveauxPlacements(m) / 100 / 365; tauxReserve = tauxReserveImpots(m) / 100 / 365; }
       while (iReserve < aReserver.length && aReserver[iReserve].date <= d) reserve -= aReserver[iReserve++].montant;
       const nouvelles = solde - soldeDepart - rendement, enAttente = Math.max(0, Math.min(reserve, nouvelles));
       const n = tauxReserve === tauxNouveau ? nouvelles * tauxNouveau : (nouvelles - enAttente) * tauxNouveau + enAttente * tauxReserve;
