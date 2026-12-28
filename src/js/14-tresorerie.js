@@ -26,7 +26,8 @@ const estMobilisable = c => c.actif !== false && (c.mobilisable ?? ["livret", "a
 /* Échéance « enveloppe » d'un projet (travaux…) : son montant est un plafond global. Reste à payer =
    enveloppe − paiements déjà faits sur le projet − factures saisies pas encore au relevé (débitées à part, à leur date)
    − autres paiements prévus du projet (jamais négatif). */
-function montantEcheance(e){
+function montantEcheance(e, d){
+  if (e.reval && d) return arrondiCent(e.montant * indiceRevalorisation(e, d));   // montant à la date du versement (14b-hypotheses)
   if (!e.enveloppe || !e.projet || !(e.montant < 0)) return e.montant;
   const ech = vivants("echeances").filter(x => x.projet === e.projet && x.active !== false);
   const paye = -somme(operationsDuProjet(e.projet, ech), o => o.montant) + somme(facturesEnAttente(e.projet), j => j.montant || 0);
@@ -164,7 +165,7 @@ function simulerTresorerie(options){
   for (const e of vivants("echeances").filter(x => x.active !== false && (!x.compte || x.compte === compte.id))){
     if (e.ligneBudget) lignesLiees.add(e.ligneBudget);
     if (o.perimetre === "courant" && estCapital(e) && !payeParCourant(e)) continue;
-    for (const d of occurrences(e, ajouterJours(o.depart, 1), fin)) ajouter(d, montantEcheance(e), e.libelle, "echeance", Math.abs(e.montant) >= 1000 || e.recurrence === "unique", e.recurrence && e.recurrence !== "unique");
+    for (const d of occurrences(e, ajouterJours(o.depart, 1), fin)) ajouter(d, montantEcheance(e, d), e.libelle, "echeance", Math.abs(e.montant) >= 1000 || e.recurrence === "unique", e.recurrence && e.recurrence !== "unique");
   }
   // Factures de projet pas encore au relevé : hors marche courante, comme les échéances de projet
   if (o.perimetre !== "courant") for (const nom of nomsProjets()) for (const j of facturesEnAttente(nom))
@@ -260,7 +261,7 @@ function simulerEpargne(options){
   for (const e of vivants("echeances").filter(x => x.active !== false))
     for (const d of occurrences(e, ajouterJours(o.depart, 1), fin)){
       if (payeParCourant(e)) continue;
-      if (estCapital(e)) ajouter(d, montantEcheance(e), e.libelle + (e.projet ? " (projet " + e.projet + ")" : ""), e.projet ? "projet" : "capital", e);
+      if (estCapital(e)) ajouter(d, montantEcheance(e, d), e.libelle + (e.projet ? " (projet " + e.projet + ")" : ""), e.projet ? "projet" : "capital", e);
       else if (courant && estVirementDepuisEpargne(e, courant.compte)) ajouter(d, -e.montant, e.libelle + " (vers " + courant.compte.nom + ")", "courant", e);
     }
   for (const nom of nomsProjets()) for (const j of facturesEnAttente(nom)){

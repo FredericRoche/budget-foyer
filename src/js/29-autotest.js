@@ -1927,6 +1927,20 @@ async function autotest(){
       const im = ech({montant: -500, categorie: "Impôts", capital: true, depend: {prixEssai: 60}}), or = ech({montant: 77, categorie: "Revenus", calcul: {type: "cession", titres: 5, prix: "absente"}});
       v("formules : montants recalculés, hypothèse absente sans effet", [recalculerEcheances(), ce.montant, ti.montant, pe.montant, or.montant, recalculerEcheances()], [3, 6000, 2000, 189.42, 77, 0]);
       v("cession de titres déjà comptés : seul l'écart de prix est un flux", [60, 50, 65].map(p => montantCalcule({type: "cession", titres: 100, prix: "p", dejaCompte: 60}, () => p)), [0, -1000, 500]);
+      {
+        fixerHypothese("revalEssai", {libelle: "Revalorisation essai", valeur: 1, unite: "%", annees: {2100: 2}});
+        const er = {montant: 1000, recurrence: "mensuelle", debut: "2099-01-05", reval: {cle: "revalEssai", des: "2100-02-05"}};
+        v("revalorisation : avant, le jour même (taux connu), un an après (taux par défaut), cumul", ["2100-01-05", "2100-02-05", "2101-01-05", "2101-02-05", "2102-02-05"].map(d => montantEcheance(er, d)), [1000, 1020, 1020, 1030.2, 1040.5]);
+        v("revalorisation : sans hypothèse ou sans date, montant inchangé", [montantEcheance({montant: 50, reval: {cle: "absente", des: "2020-01-01"}}, "2099-01-01"), montantEcheance(er)], [50, 1000]);
+        v("taux par année : lecture, vide, illisible", [lireTauxParAnnee("2027 : 1,8 ; 2028=0,95"), lireTauxParAnnee(" "), lireTauxParAnnee("2027 1,8")], [{2027: 1.8, 2028: 0.95}, null, undefined]);
+        const cc = obtenir("comptes", LIVRE.parametres.compteTresorerie) || comptesDeType("courant")[0];
+        const solde = () => simulerTresorerie({depart: "2100-01-31", jours: 40}).jours.at(-1).solde, s0 = solde();
+        const x = enregistrer("echeances", Object.assign({libelle: "Reval essai", categorie: "Revenus", active: true, compte: cc.id}, er));
+        v("revalorisation : versée au bon montant en trésorerie (05/02 et 05/03)", Math.round((solde() - s0) * 100) / 100, 2040);
+        const ei = effetHypothese("revalEssai", 3);
+        v("revalorisation : aperçu, rien d'enregistré", [ei.indexees.length, ei.recalculees.length, lireHypothese("revalEssai")], [1, 0, 1]);
+        supprimer("echeances", x.id); supprimer("hypotheses", idHypothese("revalEssai"));
+      }
       const ef = effetHypothese("prixEssai", 50);
       v("aperçu : effet annoncé, rien d'enregistré", [ef.recalculees.map(x => [x.avant, x.apres]), ef.aRefaire.map(e => e.id === im.id), ce.montant, lireHypothese("prixEssai")], [[[6000, 5000], [2000, 1666.67]], [true], 6000, 60]);
       v("application : montants liés refaits, impôt laissé et signalé", [fixerHypothese("prixEssai", {valeur: 50}), ce.montant, im.montant, dependancesPerimees(im).length, dependancesPerimees(noterDependancesAJour(im)).length], [2, 5000, -500, 1, 0]);

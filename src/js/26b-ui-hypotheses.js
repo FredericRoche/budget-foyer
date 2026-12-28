@@ -63,6 +63,18 @@ function fixerTauxReserve(texte){
 const UNITES_HYPOTHESE = {"€": "€", "%": "%"};
 const valeurHypothese = x => nombre(x.valeur, 2) + " " + x.unite;
 
+/* « 2027 : 1,8 ; 2028 : 1,1 » → {2027: 1.8, 2028: 1.1} ; vide → null ; undefined si un morceau est illisible. */
+function lireTauxParAnnee(texte){
+  const r = {};
+  for (const m of String(texte || "").split(/[;\n]/).map(x => x.trim()).filter(Boolean)){
+    const x = /^(20\d{2})\s*[:=]\s*(.+)$/.exec(m), v = x ? lireTaux(x[2], -20, 30) : undefined;
+    if (v === undefined || v === null) return undefined;
+    r[x[1]] = v;
+  }
+  return Object.keys(r).length ? r : null;
+}
+const texteTauxParAnnee = a => Object.keys(a || {}).sort().map(k => k + " : " + nombre(a[k], 2)).join(" ; ");
+
 /* Changer une valeur commune : l'effet est montré avant d'être appliqué. Rend true si la valeur a été changée. */
 async function changerHypothese(x, texte){
   const v = lireDecimal(texte);
@@ -73,7 +85,9 @@ async function changerHypothese(x, texte){
   const ok = await dialogue({titre: x.libelle + " : de " + valeurHypothese(x) + " à " + nombre(v, 2) + " " + x.unite, large: true, corps: h("div", null,
     effet.recalculees.length ? tableau([{titre: "Montants recalculés"}, {titre: "Récurrence"}, {titre: "Avant", num: true}, {titre: "Après", num: true}, {titre: "Écart", num: true}], effet.recalculees, {classe: "serre", ligne: r =>
       h("tr", null, h("td", null, r.echeance.libelle), h("td", null, r.echeance.recurrence || "unique"), h("td", {class: "num"}, euros(r.avant)), h("td", {class: "num"}, euros(r.apres)), montantCellule(arrondiCent(r.apres - r.avant)))})
-      : h("p", null, "Aucun montant n'est recalculé."),
+      : effet.indexees.length ? null : h("p", null, "Aucun montant n'est recalculé."),
+    effet.indexees.length ? tableau([{titre: "Versement revalorisé, au " + dateFr(effet.indexees[0].date)}, {titre: "Avant", num: true}, {titre: "Après", num: true}, {titre: "Écart", num: true}], effet.indexees, {classe: "serre", ligne: r =>
+      h("tr", null, h("td", null, r.echeance.libelle), h("td", {class: "num"}, euros(r.avant)), h("td", {class: "num"}, euros(r.apres)), montantCellule(arrondiCent(r.apres - r.avant)))}) : null,
     effet.aRefaire.length ? h("div", {class: "bandeau alerte", style: {marginTop: ".8rem"}}, "Calculés hors de l'application, ils ne changeront pas et seront marqués « à recalculer » : " + effet.aRefaire.map(e => e.libelle).join(" ; ") + ".") : null,
     champ("Source de la nouvelle valeur", source, "Laissée vide, l'ancienne source est conservée avec la mention de l'ancienne valeur.")),
     actions: [{libelle: "Annuler", classe: "discret", valeur: false}, {libelle: "Appliquer", classe: "primaire", valeur: true}]});
@@ -86,15 +100,19 @@ async function editerHypothese(x){
   const lib = h("input", {type: "text", value: x?.libelle || ""}), val = h("input", {type: "text", inputmode: "decimal", value: x ? nombre(x.valeur, 2) : ""});
   const unite = selection(Object.entries(UNITES_HYPOTHESE), x?.unite || "€"), source = h("textarea", {rows: 3, style: {width: "100%"}}); source.value = x?.source || "";
   const conf = h("input", {type: "checkbox", checked: !!x?.aConfirmer, id: "hyp-conf"});
+  const annees = h("input", {type: "text", value: texteTauxParAnnee(x?.annees), placeholder: "2027 : 1,8 ; 2028 : 1,1"});
   const usages = x ? vivants("echeances").filter(e => hypothesesUtilisees(e).includes(x.cle)) : [];
   const ok = await dialogue({titre: x ? "Modifier l'hypothèse" : "Nouvelle valeur commune", corps: h("div", null, champ("Libellé", lib),
     x ? h("p", {class: "note"}, "La valeur (" + valeurHypothese(x) + ") se change dans le tableau, avec l'aperçu de son effet." + (usages.length ? " Utilisée par " + usages.length + " échéance(s)." : "")) : h("div", {class: "grille-champs"}, champ("Valeur", val), champ("Unité", unite)),
+    !x || x.unite === "%" ? champ("Taux connus par année (revalorisations seulement)", annees, "Chaque année publiée remplace la valeur du tableau, qui vaut pour les années suivantes.") : null,
     champ("Source", source), h("div", {class: "case"}, conf, h("label", {for: "hyp-conf"}, "À confirmer"))),
     actions: [x && !usages.length ? {libelle: "Supprimer", classe: "danger", action: () => { supprimer("hypotheses", x.id); return true; }} : null, {libelle: "Annuler", classe: "discret", valeur: false},
       {libelle: "Enregistrer", classe: "primaire", action: () => {
         const v = x ? x.valeur : lireDecimal(val.value);
         if (!lib.value.trim() || isNaN(v) || v < 0){ message("Libellé et valeur requis.", true); return false; }
-        fixerHypothese(x ? x.cle : "h" + idAleatoire(8), Object.assign({libelle: lib.value.trim(), source: source.value.trim(), aConfirmer: conf.checked}, x ? {} : {valeur: v, unite: unite.value, date: aujourdhui()}));
+        const ta = lireTauxParAnnee(annees.value);
+        if (ta === undefined){ message("Taux par année illisibles : écrire « 2027 : 1,8 ; 2028 : 1,1 ».", true); return false; }
+        fixerHypothese(x ? x.cle : "h" + idAleatoire(8), Object.assign({libelle: lib.value.trim(), source: source.value.trim(), aConfirmer: conf.checked, annees: ta}, x ? {} : {valeur: v, unite: unite.value, date: aujourdhui()}));
         return true;
       }}].filter(Boolean)});
   if (ok) rafraichirEcran();
@@ -110,6 +128,10 @@ async function editerFormule(e){
     champ("Déjà compté dans l'épargne à (facultatif)", deja, "Prix par titre du dernier relevé, pour une vente à l'intérieur d'un PEA : seul l'écart compte."));
   const zp = h("div", {class: "grille-champs"}, champ("Brut mensuel", brut), champ("Régime", regime), champ("Taux d'impôt à la source", taux),
     champ("Net avant impôt notifié (facultatif)", net, "Vide : estimé d'après le brut."), champ("Net imposable notifié (facultatif)", imposable));
+  const repete = !!e.recurrence && e.recurrence !== "unique";
+  const reval = selection([["", "aucune"], ...communes("%")], e.reval?.cle || ""), des = champDate({value: e.reval?.des || ""});
+  const zr = h("div", {class: "grille-champs"}, champ("Revalorisation annuelle", reval), champ("Premier versement revalorisé", des, "Puis une hausse par an, à la même date."));
+  const reviser = h("input", {type: "checkbox", checked: !!e.aReviser, id: "ech-reviser"});
   const apercu = h("p", {class: "note"});
   const lire = () => {
     if (type.value === "cession"){ const n = lireDecimal(titres.value), d = lireDecimal(diviseur.value || "1"), k = deja.value.trim() ? lireDecimal(deja.value) : 0; return k >= 0 && n > 0 && d > 0 && prix.value ? Object.assign({type: "cession", titres: n, prix: prix.value}, d !== 1 ? {diviseur: d} : {}, k ? {dejaCompte: k} : {}) : undefined; }
@@ -122,11 +144,15 @@ async function editerFormule(e){
   };
   const maj = () => { zc.hidden = type.value !== "cession"; zp.hidden = type.value !== "pension"; const f = lire();
     apercu.textContent = f ? texteCalcul(f) + " = " + euros(montantCalcule(f)) + " (actuellement " + euros(e.montant) + ")" : f === null ? "Le montant de " + euros(e.montant) + " reste tel quel et se modifie dans l'échéance." : "Complétez les champs."; };
-  const corps = h("div", null, h("p", {class: "note", style: {marginTop: 0}}, e.libelle), champ("Formule", type), zc, zp, apercu);
+  const corps = h("div", null, h("p", {class: "note", style: {marginTop: 0}}, e.libelle), champ("Formule", type), zc, zp, apercu, repete ? zr : null,
+    h("div", {class: "case"}, reviser, h("label", {for: "ech-reviser"}, "À réviser : montant notifié, mais un nouveau calcul est annoncé")));
   corps.addEventListener("input", maj); corps.addEventListener("change", maj); maj();
   const ok = await dialogue({titre: "Formule du montant", large: true, corps, actions: [{libelle: "Annuler", classe: "discret", valeur: false}, {libelle: "Enregistrer", classe: "primaire", action: () => {
     const f = lire(); if (f === undefined){ message("Champs incomplets ou illisibles.", true); return false; }
+    if (repete && reval.value && !dateSaisieOk(des, "Premier versement revalorisé")) return false;
     if (f){ e.calcul = f; e.montant = montantCalcule(f); } else delete e.calcul;
+    if (repete && reval.value) e.reval = {cle: reval.value, des: des.value}; else delete e.reval;
+    e.aReviser = reviser.checked;
     enregistrer("echeances", e); return true; }}]});
   if (ok) rafraichirEcran();
 }
@@ -152,7 +178,7 @@ declarerEcran("hypotheses", {titre: "Hypothèses", rendre(c){
   carte("Valeurs communes", tableau([{titre: "Hypothèse"}, {titre: "Valeur", num: true}, {titre: "Utilisée par"}, {titre: "Au"}, {titre: "Statut"}, {titre: ""}], communes,
     {classe: "serre", vide: "Aucune valeur commune : ajoutez un prix de cession ou un taux d'impôt, puis reliez-y des échéances par « Formule ».", ligne: x => {
       const n = vivants("echeances").filter(e => e.active !== false && hypothesesUtilisees(e).includes(x.cle)).length;
-      return h("tr", {class: x.aConfirmer ? "choisie" : ""}, h("td", null, x.libelle, h("div", {class: x.source ? "petit discret" : "petit neg"}, x.source || "source non indiquée")),
+      return h("tr", {class: x.aConfirmer ? "choisie" : ""}, h("td", null, x.libelle, x.annees ? h("div", {class: "petit"}, "Taux connus : " + texteTauxParAnnee(x.annees) + " ; ensuite, la valeur ci-contre") : null, h("div", {class: x.source ? "petit discret" : "petit neg"}, x.source || "source non indiquée")),
         h("td", {class: "num"}, h("input", {type: "text", inputmode: "decimal", value: nombre(x.valeur, 2), "aria-label": x.libelle, title: x.libelle, style: {width: "6rem", textAlign: "right"}, onchange: async ev => { await changerHypothese(x, ev.target.value); rafraichirEcran(); }}), " " + x.unite),
         h("td", null, n + " échéance(s)"), h("td", null, x.date ? dateFr(x.date) : "—"), h("td", null, x.aConfirmer ? h("span", {class: "neg"}, "à confirmer") : "confirmée"),
         h("td", null, h("button", {class: "mini discret", onclick: () => editerHypothese(x)}, "Modifier"))); }}),
@@ -193,10 +219,11 @@ declarerEcran("hypotheses", {titre: "Hypothèses", rendre(c){
     carte(titre + " (" + liste.length + ")", tableau([{titre: "Hypothèse", cle: e => e.libelle}, {titre: "Montant", num: true, cle: e => e.montant}, {titre: "Récurrence"}, {titre: "À partir du", cle: e => e.debut || ""}, {titre: "Jusqu'au"}, {titre: "Statut"}, {titre: ""}],
       liste, {classe: "serre", ligne: e => h("tr", {class: e.aConfirmer ? "choisie" : ""},
         h("td", null, e.libelle, e.projet ? h("span", {class: "libbanque"}, "projet " + e.projet + (e.enveloppe ? ", enveloppe globale" : "")) : null, e.calcul ? h("div", {class: "petit"}, texteCalcul(e.calcul)) : null,
+          e.reval ? h("div", {class: "petit"}, texteRevalorisation(e)) : null,
           ...dependancesPerimees(e).map(d => h("div", {class: "petit neg"}, "à recalculer : " + (obtenir("hypotheses", idHypothese(d.cle))?.libelle || d.cle) + ", " + nombre(d.avant, 2) + " lors du calcul, " + nombre(d.apres, 2) + " aujourd'hui")),
           e.note ? h("div", {class: "petit discret"}, e.note) : h("div", {class: "petit neg"}, "source non indiquée")),
         montantCellule(e.montant), h("td", null, e.recurrence || "unique"), h("td", null, dateFr(e.debut)), h("td", null, e.fin ? dateFr(e.fin) : "—"),
-        h("td", null, e.aConfirmer ? h("span", {class: "neg"}, "à confirmer") : "confirmée"), h("td", null, h("button", {class: "mini discret", onclick: () => editerEcheance(e)}, "Modifier"), " ",
+        h("td", null, e.aConfirmer ? h("span", {class: "neg"}, "à confirmer") : e.aReviser ? h("span", {class: "neg"}, "à réviser") : "confirmée"), h("td", null, h("button", {class: "mini discret", onclick: () => editerEcheance(e)}, "Modifier"), " ",
           e.projet || cle === "impots" ? null : h("button", {class: "mini discret", title: "Relier ce montant à une valeur commune", onclick: () => editerFormule(e)}, "Formule"),
           dependancesPerimees(e).length ? h("button", {class: "mini discret", title: "Le montant tient déjà compte des valeurs actuelles", onclick: () => { enregistrer("echeances", noterDependancesAJour(e)); rafraichirEcran(); }}, "Montant à jour") : null))}));
   }

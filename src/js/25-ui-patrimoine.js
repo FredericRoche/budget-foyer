@@ -41,7 +41,7 @@ declarerEcran("patrimoine", {titre: "Bilan et résultat", rendre(c, etat){
   const ligneNature = (n, montant, bp, ba) => h("tr", null, h("td", {class: "retrait"}, n), montantCellule(Math.round(montant), null, 0), h("td", {class: "num"}, bp === null ? "—" : eurosSigne(Math.round(bp))), h("td", {class: "num"}, ba === null ? "—" : eurosSigne(Math.round(ba))));
   const revenus = res.parNature.get("Revenu") || new Map();
   const echRevenus = vivants("echeances").filter(e => e.montant > 0 && e.categorie === "Revenus");
-  const revenusPrevus = (fin2) => somme(echRevenus.flatMap(e => occurrences(e, debut, fin2).map(() => e.montant)));
+  const revenusPrevus = (fin2) => somme(echRevenus.flatMap(e => occurrences(e, debut, fin2).map(d => montantEcheance(e, d))));
   tr.appendChild(h("tr", {class: "groupe"}, h("td", {colspan: 4}, "Revenus")));
   for (const [k, v] of revenus) tr.appendChild(ligneNature(k, v, null, null));
   if (!revenus.size) tr.appendChild(h("tr", null, h("td", {class: "retrait discret", colspan: 4}, "Aucun revenu enregistré.")));

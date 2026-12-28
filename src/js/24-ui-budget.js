@@ -238,9 +238,10 @@ function donneesImpressionBudget(budget, an, d1, d2, lieu){
   const rev = new Map(), cle = (cat, sous, lib) => (cat || "Revenus") + "|" + (sous || lib || "");
   const poste = k => rev.get(k) || rev.set(k, {categorie: k.split("|")[0], poste: k.split("|")[1], prevu: 0, ponctuel: 0, realise: 0, aConfirmer: false}).get(k);
   for (const e of vivants("echeances").filter(x => x.active !== false && x.montant > 0 && !estCapital(x) && x.categorie !== "Transfert")){
-    const n = occurrences(e, debut, fin).length; if (!n) continue;
-    const x = poste(cle(e.categorie, e.sousCategorie, e.libelle)); x.prevu += e.montant * n; x.aConfirmer = x.aConfirmer || !!e.aConfirmer;
-    if (!e.recurrence || e.recurrence === "unique") x.ponctuel += e.montant * n;
+    const dates = occurrences(e, debut, fin); if (!dates.length) continue;
+    const prevu = e.reval ? somme(dates, d => montantEcheance(e, d)) : e.montant * dates.length;
+    const x = poste(cle(e.categorie, e.sousCategorie, e.libelle)); x.prevu += prevu; x.aConfirmer = x.aConfirmer || !!e.aConfirmer;
+    if (!e.recurrence || e.recurrence === "unique") x.ponctuel += prevu;
   }
   for (const pa of partsPeriode(debut, fin, q => q.nature === "Revenu" && q.categorie !== "Transfert" && (!lieu || q.lieu === lieu))) poste(cle(pa.categorie, pa.sousCategorie)).realise += pa.montant;
   // Produits de l'épargne : intérêts des livrets virés en janvier, rendement des assurances-vie tenu pour disponible

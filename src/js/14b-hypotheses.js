@@ -44,17 +44,42 @@ function texteCalcul(c){
   const d = detailPension(c, h1.valeur);
   return euros(d.brut) + " bruts → " + euros(d.net) + " nets avant impôt" + (typeof c.net === "number" ? " (notifié)" : "") + " − " + euros(d.impot) + " d'impôt à la source (" + nombre(h1.valeur, 2) + " % de " + euros(d.imposable) + " imposables)";
 }
-const hypothesesUtilisees = e => [...(e.calcul ? [e.calcul.prix || e.calcul.taux] : []), ...Object.keys(e.depend || {})];
+/* Revalorisation annuelle d'une échéance qui se répète (pension, loyer) : reval = {cle, des}. « des » est la date du
+   premier versement revalorisé ; la hausse suivante vient un an plus tard, et ainsi de suite. L'hypothèse porte un taux
+   par défaut et, dans « annees », les taux déjà connus : {2027: 1.8}. Le montant enregistré reste celui d'aujourd'hui ;
+   la hausse s'applique versement par versement (montantEcheance). */
+function tauxRevalorisation(cle, an, change){
+  const x = change && change.cle === cle ? change : obtenir("hypotheses", idHypothese(cle));
+  if (!x) return 0;
+  const connu = x.annees ? x.annees[an] : undefined;
+  return typeof connu === "number" ? connu : typeof x.valeur === "number" ? x.valeur : 0;
+}
+function indiceRevalorisation(e, d, change){
+  if (!e.reval || !e.reval.des || !d) return 1;
+  let f = 1;
+  for (let k = 0, r = e.reval.des; r <= d && k < 60; r = ajouterMois(e.reval.des, 12 * ++k)) f *= 1 + tauxRevalorisation(e.reval.cle, +r.slice(0, 4), change) / 100;
+  return f;
+}
+function texteRevalorisation(e){
+  const x = e.reval && obtenir("hypotheses", idHypothese(e.reval.cle));
+  return x ? "Revalorisée chaque année à partir du " + dateFr(e.reval.des) + " : " + x.libelle + " (" + nombre(tauxRevalorisation(e.reval.cle, +e.reval.des.slice(0, 4)), 2) + " % la première fois)" : "";
+}
+const hypothesesUtilisees = e => [...(e.reval ? [e.reval.cle] : []), ...(e.calcul ? [e.calcul.prix || e.calcul.taux] : []), ...Object.keys(e.depend || {})];
 /* Dépendances dont la valeur a changé depuis le calcul fait ailleurs. */
 function dependancesPerimees(e, lire = lireHypothese){
   return Object.entries(e.depend || {}).map(([cle, avant]) => ({cle, avant, apres: lire(cle)})).filter(x => typeof x.apres === "number" && Math.abs(x.apres - x.avant) > 1e-9);
 }
-/* Effet d'un changement, sans rien enregistrer : montants recalculés, et montants à refaire ailleurs. */
-function effetHypothese(cle, valeur){
+/* Effet d'un changement, sans rien enregistrer : montants recalculés, versements revalorisés (comparés deux ans plus
+   tard) et montants à refaire ailleurs. */
+function effetHypothese(cle, valeur, annees){
   const lire = k => k === cle ? valeur : lireHypothese(k);
   const liees = vivants("echeances").filter(e => e.active !== false && hypothesesUtilisees(e).includes(cle));
   return {
     recalculees: liees.filter(e => e.calcul).map(e => ({echeance: e, avant: e.montant, apres: montantCalcule(e.calcul, lire)})).filter(x => x.apres !== null && Math.abs(x.apres - x.avant) > 0.004),
+    indexees: liees.filter(e => e.reval?.cle === cle).map(e => {
+      const x = obtenir("hypotheses", idHypothese(cle)), d = ajouterMois(aujourdhui(), 24);
+      return {echeance: e, date: d, avant: montantEcheance(e, d), apres: arrondiCent(e.montant * indiceRevalorisation(e, d, {cle, valeur, annees: annees || x?.annees}))};
+    }),
     aRefaire: liees.filter(e => dependancesPerimees(e, lire).some(d => d.cle === cle))
   };
 }
@@ -86,6 +111,8 @@ function lierEcheances(liste){
     if (!e){ r.introuvables.push(x.libelle); continue; }
     if (x.calcul) e.calcul = x.calcul;
     if (x.depend) e.depend = x.depend;
+    if (x.reval) e.reval = x.reval;
+    if (typeof x.aReviser === "boolean") e.aReviser = x.aReviser;
     const m = montantCalcule(e.calcul);
     if (m !== null){ r.ecart += m - e.montant; e.montant = m; }
     enregistrer("echeances", e); r.reliees++;
