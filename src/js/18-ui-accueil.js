@@ -181,6 +181,8 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   // entier. Réalisé : opérations, plus les tickets et factures saisis pas encore au relevé (dans leur catégorie, ou leur
   // ventilation prévue). Budget à date : une ligne qui a un jour de prélèvement (fixé ou habituel) compte en entier
   // une fois ce jour passé, ou dès qu'une dépense y est passée ; les autres au prorata des jours écoulés.
+  // Une pièce saisie dont le paiement est encore à venir (« Payée le » après ce jour) n'est pas du réalisé à date : son
+  // budget attend le même jour, la compter dès la saisie donnait un faux écart (loyer du 5 vu le 01/01/2027).
   const auj = aujourdhui(), enCours = m === auj.slice(0, 7);
   if (enCours){
     const habituels = sim?.compte ? joursHabituels(sim.compte.id, auj) : new Map();
@@ -191,7 +193,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
       return Object.assign({}, l, {budget: jour ? (jour <= jourAuj ? l.budget : 0) : l.budget * jourAuj / nbJ});
     });
     const parCle = new Map(lignes.map(l => [cleLigne(l.categorie, l.sousCategorie), l]));
-    for (const j of piecesEnAttente){
+    for (const j of piecesEnAttente.filter(x => dateDepense(x) <= auj)){
       const parts = (j.ventilationPrevue || []).length ? j.ventilationPrevue.map(v => ({categorie: v.categorie, sousCategorie: v.sousCategorie, montant: -v.montant}))
         : [{categorie: j.categorie || "Sans catégorie", sousCategorie: j.sousCategorie || "", montant: j.montant || 0}];
       for (const p of parts){
@@ -218,7 +220,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
         l.sousCategorie === null ? h("span", {class: "petit discret"}, " (" + l.sousLignes + " sous-catégories, budget moins détaillé que le classement)") : null, l.horsBudget ? h("span", {class: "petit discret"}, " (hors budget)") : null), h("td", {class: "num"}, euros(l.budget, 0)), h("td", {class: "num"}, euros(l.realise, 0), (l.saisi || 0) > 0.5 ? h("div", {class: "petit discret"}, "dont " + euros(l.saisi, 0) + " saisis") : null),
       h("td", {class: "num " + (l.ecart < 0 ? "neg" : "pos")}, eurosSigne(Math.round(l.ecart)))), vide: "Aucune dépense ce mois-ci."}),
     enCours ? h("p", {class: "note"}, "Mois en cours : budget prévu au " + dateCourte(auj) + " (une ligne à jour de prélèvement compte une fois ce jour passé, les autres au prorata des jours écoulés) ; réalisé = opérations"
-      + (saisiEcarts > 0.5 ? " + tickets et factures saisis, pas encore au relevé" : "") + ".") : null));
+      + (saisiEcarts > 0.5 ? " + tickets et factures saisis, pas encore au relevé" : "") + " ; un paiement à venir compte à sa date.") : null));
   }
   const lieux = LIVRE.parametres.lieux;
   const [p1, p2] = annee ? [1, 12] : [mo, mo];

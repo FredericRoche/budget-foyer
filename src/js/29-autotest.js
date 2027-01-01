@@ -962,6 +962,14 @@ async function autotest(){
           const a = [lire(m0), lire(m1)]; supprimer("justificatifs", x.id); return [a[0][0] - avant[0][0], a[1][0] - avant[1][0], Math.abs(a[0][1] - avant[0][1])].map(Math.round); };
         v("facture prélevée le mois suivant : comptée à ce mois-là, pas encore émise", ecart({carte: "CPT:" + cn.id, datePaiement: m1 + "-05"}), [0, 4000, 0]);
         v("facture sans « Payée le », ou payée ce jour : comptée au mois en cours", [ecart({carte: "CPT:" + cn.id}), ecart({carte: "CPT:" + cn.id, datePaiement: auj})], [[4000, 0, 4000], [4000, 0, 4000]]);
+        // Plus forts écarts « au » jour dit (01/01/2027) : un paiement à venir dans le mois n'y est pas encore, « Dépensé » le compte déjà
+        const demain = ajouterJours(auj, 1), ceMois = demain.slice(0, 7) === m0;
+        const ligneEcart = datePaiement => { const x = enregistrer("justificatifs", {type: "facture", date: auj, datePaiement, montant: 400000, categorie: "Essai écart", sousCategorie: "", carte: "CPT:" + cn.id, statut: "a_rapprocher", operations: []});
+          const z = h("div"); ECRANS.accueil.rendre(z, {mois: m0}); const dep = lire(m0)[0] - avant[0][0]; supprimer("justificatifs", x.id);
+          const r = [...z.querySelectorAll("tr")].find(t => /^Essai écart/.test(t.textContent)); return [r ? lireMontant(r.children[2].firstChild.textContent) : 0, Math.round(dep)]; };
+        v("écarts du mois en cours : pièce payée ce jour comptée", ligneEcart(auj), [400000, 400000]);
+        // Le dernier jour du mois, demain est au mois suivant : ni dans les écarts, ni dans « Dépensé »
+        v("écarts du mois en cours : paiement à venir pas encore compté", ligneEcart(demain), [0, ceMois ? 400000 : 0]);
         supprimer("comptes", cn.id);
       }
       {

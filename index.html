@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Cx4HJbRjJr1X2y3BIyk7PotJ5OeuuGwy4ib903IziK4=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-RSlGPHjB+hcuGs7lqJW5S+bxxkyLuSb09uHstRYzZfU=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2026-12-28.2007";
+const VERSION_APP = "2027-01-01.1146";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -8331,6 +8331,8 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
   // entier. Réalisé : opérations, plus les tickets et factures saisis pas encore au relevé (dans leur catégorie, ou leur
   // ventilation prévue). Budget à date : une ligne qui a un jour de prélèvement (fixé ou habituel) compte en entier
   // une fois ce jour passé, ou dès qu'une dépense y est passée ; les autres au prorata des jours écoulés.
+  // Une pièce saisie dont le paiement est encore à venir (« Payée le » après ce jour) n'est pas du réalisé à date : son
+  // budget attend le même jour, la compter dès la saisie donnait un faux écart (loyer du 5 vu le 01/01/2027).
   const auj = aujourdhui(), enCours = m === auj.slice(0, 7);
   if (enCours){
     const habituels = sim?.compte ? joursHabituels(sim.compte.id, auj) : new Map();
@@ -8341,7 +8343,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
       return Object.assign({}, l, {budget: jour ? (jour <= jourAuj ? l.budget : 0) : l.budget * jourAuj / nbJ});
     });
     const parCle = new Map(lignes.map(l => [cleLigne(l.categorie, l.sousCategorie), l]));
-    for (const j of piecesEnAttente){
+    for (const j of piecesEnAttente.filter(x => dateDepense(x) <= auj)){
       const parts = (j.ventilationPrevue || []).length ? j.ventilationPrevue.map(v => ({categorie: v.categorie, sousCategorie: v.sousCategorie, montant: -v.montant}))
         : [{categorie: j.categorie || "Sans catégorie", sousCategorie: j.sousCategorie || "", montant: j.montant || 0}];
       for (const p of parts){
@@ -8368,7 +8370,7 @@ declarerEcran("accueil", {titre: "Tableau de bord", rendre(c, etat){
         l.sousCategorie === null ? h("span", {class: "petit discret"}, " (" + l.sousLignes + " sous-catégories, budget moins détaillé que le classement)") : null, l.horsBudget ? h("span", {class: "petit discret"}, " (hors budget)") : null), h("td", {class: "num"}, euros(l.budget, 0)), h("td", {class: "num"}, euros(l.realise, 0), (l.saisi || 0) > 0.5 ? h("div", {class: "petit discret"}, "dont " + euros(l.saisi, 0) + " saisis") : null),
       h("td", {class: "num " + (l.ecart < 0 ? "neg" : "pos")}, eurosSigne(Math.round(l.ecart)))), vide: "Aucune dépense ce mois-ci."}),
     enCours ? h("p", {class: "note"}, "Mois en cours : budget prévu au " + dateCourte(auj) + " (une ligne à jour de prélèvement compte une fois ce jour passé, les autres au prorata des jours écoulés) ; réalisé = opérations"
-      + (saisiEcarts > 0.5 ? " + tickets et factures saisis, pas encore au relevé" : "") + ".") : null));
+      + (saisiEcarts > 0.5 ? " + tickets et factures saisis, pas encore au relevé" : "") + " ; un paiement à venir compte à sa date.") : null));
   }
   const lieux = LIVRE.parametres.lieux;
   const [p1, p2] = annee ? [1, 12] : [mo, mo];
@@ -14135,6 +14137,14 @@ async function autotest(){
           const a = [lire(m0), lire(m1)]; supprimer("justificatifs", x.id); return [a[0][0] - avant[0][0], a[1][0] - avant[1][0], Math.abs(a[0][1] - avant[0][1])].map(Math.round); };
         v("facture prélevée le mois suivant : comptée à ce mois-là, pas encore émise", ecart({carte: "CPT:" + cn.id, datePaiement: m1 + "-05"}), [0, 4000, 0]);
         v("facture sans « Payée le », ou payée ce jour : comptée au mois en cours", [ecart({carte: "CPT:" + cn.id}), ecart({carte: "CPT:" + cn.id, datePaiement: auj})], [[4000, 0, 4000], [4000, 0, 4000]]);
+        // Plus forts écarts « au » jour dit (01/01/2027) : un paiement à venir dans le mois n'y est pas encore, « Dépensé » le compte déjà
+        const demain = ajouterJours(auj, 1), ceMois = demain.slice(0, 7) === m0;
+        const ligneEcart = datePaiement => { const x = enregistrer("justificatifs", {type: "facture", date: auj, datePaiement, montant: 400000, categorie: "Essai écart", sousCategorie: "", carte: "CPT:" + cn.id, statut: "a_rapprocher", operations: []});
+          const z = h("div"); ECRANS.accueil.rendre(z, {mois: m0}); const dep = lire(m0)[0] - avant[0][0]; supprimer("justificatifs", x.id);
+          const r = [...z.querySelectorAll("tr")].find(t => /^Essai écart/.test(t.textContent)); return [r ? lireMontant(r.children[2].firstChild.textContent) : 0, Math.round(dep)]; };
+        v("écarts du mois en cours : pièce payée ce jour comptée", ligneEcart(auj), [400000, 400000]);
+        // Le dernier jour du mois, demain est au mois suivant : ni dans les écarts, ni dans « Dépensé »
+        v("écarts du mois en cours : paiement à venir pas encore compté", ligneEcart(demain), [0, ceMois ? 400000 : 0]);
         supprimer("comptes", cn.id);
       }
       {
