@@ -408,6 +408,8 @@ async function autotest(){
               enregistrer("operations", {compte: cc.id, date: "2027-04-02", montant: 400, libelle: "VIR CAISSE CONTROLE ESSAI RETR", empreinte: "ctl|3", import: "i", commercant: fc.id, categorie: "Revenus", sousCategorie: "Pension", nature: "Revenu"}),
               enregistrer("operations", {compte: cc.id, date: "2027-04-05", montant: 90, libelle: "VIR NOTE ESSAI", empreinte: "ctl|4", categorie: "Transfert", sousCategorie: "Notes de frais", nature: "Revenu"})];
             const ctl = enregistrer("controles", {libelle: "Relevé essai", commercant: fc.id, commercantNom: fc.nom, debut: "2027-03-01", fin: "2027-04-30", montant: 800, sens: "credit"});
+            // Début des contrôles fixé : les dates de ce cas sont fixes, le résultat ne doit pas suivre l'année d'exécution
+            const depuisAvant = LIVRE.parametres.controlesDepuis; LIVRE.parametres.controlesDepuis = "2026-01-01";
             const dbl = doublonsOperations().filter(d => d.ops.some(o => o.id === ops[0].id));
             const inc = classementsIncoherents().filter(x => x.op.id === ops[3].id);
             const r1 = resultatControle(ctl);
@@ -417,6 +419,8 @@ async function autotest(){
             LIVRE.parametres.clotures = Object.assign({}, avant, {[cc.id + "|2026-01-31"]: {debut: "2026-01-01", fin: "2026-01-31"}, [cc.id + "|2026-03-31"]: {debut: "2026-03-01", fin: "2026-03-31"}});
             const trou = periodesNonCloturees().filter(x => x.compte.id === cc.id).map(x => x.debut + ">" + x.fin)[0];
             LIVRE.parametres.clotures = avant;
+            if (depuisAvant === undefined) delete LIVRE.parametres.controlesDepuis; else LIVRE.parametres.controlesDepuis = depuisAvant;
+            v("contrôles de forme : l'année précédente examinée jusqu'à fin février", ["2026-12-31", "2027-01-01", "2027-02-28", "2027-03-01"].map(debutControlesDefaut), ["2026-01-01", "2026-01-01", "2026-01-01", "2027-01-01"]);
             v("contrôles : doublon importé, transfert en revenu, écart d'un total puis accord, trou de clôture", [dbl.length, dbl[0]?.ops.length, inc[0]?.motif, r1.ecart, r1.ok, r2.ok, trou],
               [1, 2, "transfert compté comme revenu", 400, false, true, "2026-02-01>2026-02-28"]);
             for (const o of ops) supprimer("operations", o.id); supprimer("controles", ctl.id); supprimer("commercants", fc.id);

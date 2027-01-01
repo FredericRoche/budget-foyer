@@ -9,8 +9,10 @@
    Une alerte de forme peut être écartée (« ce n'est pas une erreur ») : sa clé va dans parametres.controlesIgnores. */
 
 /* Début des contrôles de forme (réglable sur l'écran) : par défaut le 1er janvier de l'année en cours ; les années
-   antérieures, reprises en bloc, ne sont pas reprises une à une. */
-const debutControles = () => LIVRE.parametres.controlesDepuis || aujourdhui().slice(0, 4) + "-01-01";
+   antérieures, reprises en bloc, ne sont pas reprises une à une. En janvier et février, l'année précédente reste examinée :
+   ses derniers relevés arrivent jusqu'à début février (le 01/01/2027, 2026 cessait d'être contrôlée en pleine clôture). */
+const debutControlesDefaut = auj => (+auj.slice(0, 4) - (+auj.slice(5, 7) <= 2 ? 1 : 0)) + "-01-01";
+const debutControles = () => LIVRE.parametres.controlesDepuis || debutControlesDefaut(aujourdhui());
 const cleIgnoree = k => (LIVRE.parametres.controlesIgnores || []).includes(k);
 function ignorerControle(k){ modifierParametres({controlesIgnores: [...new Set([...(LIVRE.parametres.controlesIgnores || []), k])]}); }
 
