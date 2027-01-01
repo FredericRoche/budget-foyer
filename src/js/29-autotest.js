@@ -973,14 +973,22 @@ async function autotest(){
           const a = [lire(m0), lire(m1)]; supprimer("justificatifs", x.id); return [a[0][0] - avant[0][0], a[1][0] - avant[1][0], Math.abs(a[0][1] - avant[0][1])].map(Math.round); };
         v("facture prélevée le mois suivant : comptée à ce mois-là, pas encore émise", ecart({carte: "CPT:" + cn.id, datePaiement: m1 + "-05"}), [0, 4000, 0]);
         v("facture sans « Payée le », ou payée ce jour : comptée au mois en cours", [ecart({carte: "CPT:" + cn.id}), ecart({carte: "CPT:" + cn.id, datePaiement: auj})], [[4000, 0, 4000], [4000, 0, 4000]]);
-        // Plus forts écarts « au » jour dit (01/01/2027) : un paiement à venir dans le mois n'y est pas encore, « Dépensé » le compte déjà
+        // Plus forts écarts du mois en cours (01/01/2027) : enveloppe du mois entier, paiements à venir du mois compris
         const demain = ajouterJours(auj, 1), ceMois = demain.slice(0, 7) === m0;
         const ligneEcart = datePaiement => { const x = enregistrer("justificatifs", {type: "facture", date: auj, datePaiement, montant: 400000, categorie: "Essai écart", sousCategorie: "", carte: "CPT:" + cn.id, statut: "a_rapprocher", operations: []});
           const z = h("div"); ECRANS.accueil.rendre(z, {mois: m0}); const dep = lire(m0)[0] - avant[0][0]; supprimer("justificatifs", x.id);
           const r = [...z.querySelectorAll("tr")].find(t => /^Essai écart/.test(t.textContent)); return [r ? lireMontant(r.children[2].firstChild.textContent) : 0, Math.round(dep)]; };
         v("écarts du mois en cours : pièce payée ce jour comptée", ligneEcart(auj), [400000, 400000]);
         // Le dernier jour du mois, demain est au mois suivant : ni dans les écarts, ni dans « Dépensé »
-        v("écarts du mois en cours : paiement à venir pas encore compté", ligneEcart(demain), [0, ceMois ? 400000 : 0]);
+        v("écarts du mois en cours : paiement à venir du mois compté, comme « Dépensé »", ligneEcart(demain), ceMois ? [400000, 400000] : [0, 0]);
+        // Budget affiché = enveloppe du mois (1/12 de l'année), un petit dépassement passe devant une grosse enveloppe intacte
+        const actifs = vivants("budgets").filter(b => b.annee === +m0.slice(0, 4) && b.actif); for (const b of actifs) b.actif = false;
+        const be = enregistrer("budgets", {annee: +m0.slice(0, 4), nom: "Budget essai écarts", actif: true, lignes: [["Essai gros", 12000], ["Essai petit", 504]].map(([categorie, annuel]) => ({nature: "Courante", categorie, sousCategorie: "x", annuel}))});
+        const pe = enregistrer("justificatifs", {type: "ticket", date: auj, montant: 47, categorie: "Essai petit", sousCategorie: "x", carte: "CPT:" + cn.id, statut: "a_rapprocher", operations: []});
+        const z0 = h("div"); ECRANS.accueil.rendre(z0, {mois: m0});
+        const le = [...z0.querySelectorAll("tr")].filter(t => /^Essai (gros|petit) › x/.test(t.textContent)).map(t => [t.children[0].textContent, ...[1, 2, 3].map(k => lireMontant(t.children[k].firstChild.textContent))]);
+        supprimer("justificatifs", pe.id); supprimer("budgets", be.id); for (const b of actifs) b.actif = true;
+        v("écarts du mois en cours : enveloppe du mois entier, dépassements d'abord", le, [["Essai petit › x", 42, 47, -5], ["Essai gros › x", 1000, 0, 1000]]);
         supprimer("comptes", cn.id);
       }
       {
