@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-l/97IM7eluPHRqoq/QpWog1Ypx2WvZ7pln2SmpwSt3g=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-S482KqiGGnyPbk7zZkufq0HDatxMl9Ph+5ntwEWFnqg=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2027-01-01.1152";
+const VERSION_APP = "2027-01-01.1155";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -2090,6 +2090,19 @@ async function chargerPdfjs(){
   PDFJS.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs/pdf.worker.min.mjs", location.href).href;
   return PDFJS;
 }
+/* Assemble les morceaux d'une ligne de PDF, séparés par une espace. Certains PDF découpent une date en morceaux qui se
+   touchent (« 1 » « 1/1 » « 1/202 » « 6 ») : l'espace ajoutée l'éclatait, et son jour se confondait avec la fin du numéro
+   placé devant (« 10 3 1 / 0 1 /202 7 », 01/01/2027). Les morceaux de chiffres qui se touchent sont recollés, mais
+   seulement si la ligne y gagne une date entière : les relevés passent aussi par ici, leurs libellés ne doivent pas bouger. */
+const RE_DATE_ENTIERE = /(?<!\d)\d{1,2}\/\d{1,2}\/20\d{2}(?!\d)/g;
+function joindreMorceaux(l){
+  const simple = l.map(x => x.t).join(" ");
+  const recolle = l.reduce((s, x, i) => {
+    const a = l[i - 1]; if (!a) return x.t;
+    return s + (Math.abs(x.x - a.fin) < 0.5 && /[\d\/]$/.test(a.t) && /^[\d\/]/.test(x.t) ? "" : " ") + x.t;
+  }, "");
+  return (recolle.match(RE_DATE_ENTIERE) || []).length > (simple.match(RE_DATE_ENTIERE) || []).length ? recolle : simple;
+}
 /* Texte d'un PDF, ligne par ligne (les fragments sont regroupés par ordonnée). */
 async function textePdf(octets, motDePasse){
   const pdfjs = await chargerPdfjs();
@@ -2114,7 +2127,7 @@ async function textePdf(octets, motDePasse){
       if (xDebit === null || xCredit === null || !/^\d{2}\.\d{2}\b/.test((l[0]?.t || "").trim())) return l;
       return l.map(x => /\d,\d{2}\s*$/.test(x.t) && Math.abs(x.fin - xCredit) < Math.abs(x.fin - xDebit) ? Object.assign({}, x, {t: x.t.replace(/\s*$/, "") + " [C]"}) : x);
     };
-    pages.push([...lignes.entries()].sort((a, b) => b[0] - a[0]).map(([, l]) => marquer(l.sort((a, b) => a.x - b.x)).map(x => x.t).join(" ")).join("\n"));
+    pages.push([...lignes.entries()].sort((a, b) => b[0] - a[0]).map(([, l]) => joindreMorceaux(marquer(l.sort((a, b) => a.x - b.x)))).join("\n"));
   }
   await doc.destroy();
   return pages.join("\n\f\n").replace(/[   ]/g, " ").replace(/[ \t]+/g, " ");
@@ -5439,11 +5452,11 @@ function extraireTicket(texte){
   // Date émiettée par le PDF (« 10 3 11 / 1 1 /202 6 ») : relue sur la ligne sans espaces, année en quatre chiffres
   if (!dates.length && !corrigees.length) for (const l of lignes){
     // Jour d'un seul chiffre (« 10 3 4 / 1 2 /202 6 ») : une fois les espaces ôtés, le dernier chiffre du numéro s'y colle
-    // (« 34/12/2026 ») ; la date impossible est relue sur un chiffre. Limite : un numéro finissant par 1, 2 ou 3 devant
-    // un jour de 0 à 9 donne une date possible (« 31/12 » pour le 1er) et n'est pas détecté.
+    // (« 34/12/2026 ») ; la date impossible au calendrier (« 31/11 ») ou à venir est relue sur un chiffre. Reste ambigu :
+    // « 31/12 » passé, pour un 1er ; seul un texte enregistré avant joindreMorceaux (08, 01/01/2027) peut encore y venir.
     for (const m of l.replace(/\s+/g, "").matchAll(/(\d{1,2})\/(\d{1,2})\/(20\d{2})(?!\d)/g)){
-      const d = lireDate(m[0]) || (m[1].length === 2 ? lireDate(m[0].slice(1)) : null);
-      if (d && plausible(d)) dates.push(d);
+      const d = [m[0], m[1].length === 2 ? m[0].slice(1) : ""].map(x => lireDate(x)).find(x => x && plausible(x) && x <= finDeMois(x.slice(0, 8) + "01"));
+      if (d) dates.push(d);
     }
   }
   // Date sans année (« LE 17/10 »), ou année tronquée (« LE 28/11/2 ») : propre aux tickets et facturettes ; une facture porte toujours son année
@@ -5503,7 +5516,7 @@ const RE_DATE_LIGNE = /\b\d{1,2} ?[\/.\-] ?\d{1,2} ?[\/.\-] ?(?:\d ?\d ?\d ?\d|\
 function numeroFacture(lignes, date){
   // Date de la pièce collée au numéro par le PDF (« 26 – 11 – 103 11/11/2026 ») : retirée de la fin de la clé
   const d = date ? [date.slice(8, 10), date.slice(5, 7), date.slice(0, 4)] : null;
-  const finsDate = d ? [d[0] + d[1] + d[2], d[0] + d[1] + d[2].slice(2), (+d[0]) + "" + (+d[1]) + d[2]] : [];
+  const finsDate = d ? [d[0] + d[1] + d[2], d[0] + d[1] + d[2].slice(2), (+d[0]) + d[1] + d[2], (+d[0]) + "" + (+d[1]) + d[2]] : [];
   const sansDate = c => { for (const f of finsDate) if (c.length > f.length + 2 && c.endsWith(f)) return c.slice(0, -f.length); return c; };
   const propre = s => s.replace(RE_DATE_LIGNE, " ").replace(/\b(DATE|DU|LE|FACTURE|N°|NO|NUMERO|DE|:)\b/gi, " ").trim();
   for (let i = 0; i < lignes.length; i++){
@@ -14020,6 +14033,12 @@ async function autotest(){
           const emiettee = jour => extraireTicket("Facture\nn° Date\n2 6 – 11 – 10 3 " + jour + " / 1 1 /202 6\nMontant à régler TTC 2 880 €");
           v("facture : date émiettée, jour d'un ou de deux chiffres collé au numéro", [emiettee("4").date, emiettee("4").numero, emiettee("11").date, emiettee("11").numero],
             ["2026-11-04", "2611103", "2026-11-11", "2611103"]);
+          v("facture : date émiettée, 31 novembre impossible relu au 1er", [emiettee("1").date, emiettee("1").numero], ["2026-11-01", "2611103"]);
+          v("numéro de facture : date collée sans zéro au jour", numeroFacture(["Facture", "n° Date", "26 – 11 – 103 1 / 0 1 /202 7"], "2027-01-01"), "2611103");
+          // Morceaux de PDF qui se touchent : date recollée, numéro à part ; sans date à gagner, la ligne ne bouge pas
+          const mor = (...m) => joindreMorceaux(m.map(([x, fin, t]) => ({x, fin, t})));
+          v("PDF : date en morceaux recollée, autres lignes inchangées", [mor([113.6, 123, "10"], [123, 127.7, "3"], [152.9, 157.6, "1"], [157.6, 167.3, "/0"], [167.3, 172, "1"], [172, 190, "/202"], [190, 195, "7"]),
+            mor([10, 20, "12"], [20, 25, "3"], [80, 90, "45,00"]), mor([10, 40, "03/01/2027"], [40, 45, "7"])], ["103 1/01/2027", "12 3 45,00", "03/01/2027 7"]);
           const jd = enregistrer("justificatifs", {type: "facture", date: "2031-04-02", montant: 2880, commercant: "cm-essai-doublon", numero: "2611103", statut: "a_rapprocher", operations: []});
           v("doublon : même fournisseur, montant et jour signalés quand le numéro manque d'un côté", [justificatifDejaLa({montant: 2880, date: "2031-04-02", commercant: "cm-essai-doublon"})?.id, justificatifDejaLa({montant: 2880, date: "2031-04-02", commercant: "cm-essai-doublon", numero: "999"})], [jd.id, null]);
           supprimer("justificatifs", jd.id);

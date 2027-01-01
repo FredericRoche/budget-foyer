@@ -329,11 +329,11 @@ function extraireTicket(texte){
   // Date émiettée par le PDF (« 10 3 11 / 1 1 /202 6 ») : relue sur la ligne sans espaces, année en quatre chiffres
   if (!dates.length && !corrigees.length) for (const l of lignes){
     // Jour d'un seul chiffre (« 10 3 4 / 1 2 /202 6 ») : une fois les espaces ôtés, le dernier chiffre du numéro s'y colle
-    // (« 34/12/2026 ») ; la date impossible est relue sur un chiffre. Limite : un numéro finissant par 1, 2 ou 3 devant
-    // un jour de 0 à 9 donne une date possible (« 31/12 » pour le 1er) et n'est pas détecté.
+    // (« 34/12/2026 ») ; la date impossible au calendrier (« 31/11 ») ou à venir est relue sur un chiffre. Reste ambigu :
+    // « 31/12 » passé, pour un 1er ; seul un texte enregistré avant joindreMorceaux (08, 01/01/2027) peut encore y venir.
     for (const m of l.replace(/\s+/g, "").matchAll(/(\d{1,2})\/(\d{1,2})\/(20\d{2})(?!\d)/g)){
-      const d = lireDate(m[0]) || (m[1].length === 2 ? lireDate(m[0].slice(1)) : null);
-      if (d && plausible(d)) dates.push(d);
+      const d = [m[0], m[1].length === 2 ? m[0].slice(1) : ""].map(x => lireDate(x)).find(x => x && plausible(x) && x <= finDeMois(x.slice(0, 8) + "01"));
+      if (d) dates.push(d);
     }
   }
   // Date sans année (« LE 17/10 »), ou année tronquée (« LE 28/11/2 ») : propre aux tickets et facturettes ; une facture porte toujours son année
@@ -393,7 +393,7 @@ const RE_DATE_LIGNE = /\b\d{1,2} ?[\/.\-] ?\d{1,2} ?[\/.\-] ?(?:\d ?\d ?\d ?\d|\
 function numeroFacture(lignes, date){
   // Date de la pièce collée au numéro par le PDF (« 26 – 11 – 103 11/11/2026 ») : retirée de la fin de la clé
   const d = date ? [date.slice(8, 10), date.slice(5, 7), date.slice(0, 4)] : null;
-  const finsDate = d ? [d[0] + d[1] + d[2], d[0] + d[1] + d[2].slice(2), (+d[0]) + "" + (+d[1]) + d[2]] : [];
+  const finsDate = d ? [d[0] + d[1] + d[2], d[0] + d[1] + d[2].slice(2), (+d[0]) + d[1] + d[2], (+d[0]) + "" + (+d[1]) + d[2]] : [];
   const sansDate = c => { for (const f of finsDate) if (c.length > f.length + 2 && c.endsWith(f)) return c.slice(0, -f.length); return c; };
   const propre = s => s.replace(RE_DATE_LIGNE, " ").replace(/\b(DATE|DU|LE|FACTURE|N°|NO|NUMERO|DE|:)\b/gi, " ").trim();
   for (let i = 0; i < lignes.length; i++){

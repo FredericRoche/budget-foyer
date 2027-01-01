@@ -12,6 +12,19 @@ async function chargerPdfjs(){
   PDFJS.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs/pdf.worker.min.mjs", location.href).href;
   return PDFJS;
 }
+/* Assemble les morceaux d'une ligne de PDF, séparés par une espace. Certains PDF découpent une date en morceaux qui se
+   touchent (« 1 » « 1/1 » « 1/202 » « 6 ») : l'espace ajoutée l'éclatait, et son jour se confondait avec la fin du numéro
+   placé devant (« 10 3 1 / 0 1 /202 7 », 01/01/2027). Les morceaux de chiffres qui se touchent sont recollés, mais
+   seulement si la ligne y gagne une date entière : les relevés passent aussi par ici, leurs libellés ne doivent pas bouger. */
+const RE_DATE_ENTIERE = /(?<!\d)\d{1,2}\/\d{1,2}\/20\d{2}(?!\d)/g;
+function joindreMorceaux(l){
+  const simple = l.map(x => x.t).join(" ");
+  const recolle = l.reduce((s, x, i) => {
+    const a = l[i - 1]; if (!a) return x.t;
+    return s + (Math.abs(x.x - a.fin) < 0.5 && /[\d\/]$/.test(a.t) && /^[\d\/]/.test(x.t) ? "" : " ") + x.t;
+  }, "");
+  return (recolle.match(RE_DATE_ENTIERE) || []).length > (simple.match(RE_DATE_ENTIERE) || []).length ? recolle : simple;
+}
 /* Texte d'un PDF, ligne par ligne (les fragments sont regroupés par ordonnée). */
 async function textePdf(octets, motDePasse){
   const pdfjs = await chargerPdfjs();
@@ -36,7 +49,7 @@ async function textePdf(octets, motDePasse){
       if (xDebit === null || xCredit === null || !/^\d{2}\.\d{2}\b/.test((l[0]?.t || "").trim())) return l;
       return l.map(x => /\d,\d{2}\s*$/.test(x.t) && Math.abs(x.fin - xCredit) < Math.abs(x.fin - xDebit) ? Object.assign({}, x, {t: x.t.replace(/\s*$/, "") + " [C]"}) : x);
     };
-    pages.push([...lignes.entries()].sort((a, b) => b[0] - a[0]).map(([, l]) => marquer(l.sort((a, b) => a.x - b.x)).map(x => x.t).join(" ")).join("\n"));
+    pages.push([...lignes.entries()].sort((a, b) => b[0] - a[0]).map(([, l]) => joindreMorceaux(marquer(l.sort((a, b) => a.x - b.x)))).join("\n"));
   }
   await doc.destroy();
   return pages.join("\n\f\n").replace(/[   ]/g, " ").replace(/[ \t]+/g, " ");

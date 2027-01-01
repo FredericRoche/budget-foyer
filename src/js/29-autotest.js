@@ -843,6 +843,12 @@ async function autotest(){
           const emiettee = jour => extraireTicket("Facture\nn° Date\n2 6 – 11 – 10 3 " + jour + " / 1 1 /202 6\nMontant à régler TTC 2 880 €");
           v("facture : date émiettée, jour d'un ou de deux chiffres collé au numéro", [emiettee("4").date, emiettee("4").numero, emiettee("11").date, emiettee("11").numero],
             ["2026-11-04", "2611103", "2026-11-11", "2611103"]);
+          v("facture : date émiettée, 31 novembre impossible relu au 1er", [emiettee("1").date, emiettee("1").numero], ["2026-11-01", "2611103"]);
+          v("numéro de facture : date collée sans zéro au jour", numeroFacture(["Facture", "n° Date", "26 – 11 – 103 1 / 0 1 /202 7"], "2027-01-01"), "2611103");
+          // Morceaux de PDF qui se touchent : date recollée, numéro à part ; sans date à gagner, la ligne ne bouge pas
+          const mor = (...m) => joindreMorceaux(m.map(([x, fin, t]) => ({x, fin, t})));
+          v("PDF : date en morceaux recollée, autres lignes inchangées", [mor([113.6, 123, "10"], [123, 127.7, "3"], [152.9, 157.6, "1"], [157.6, 167.3, "/0"], [167.3, 172, "1"], [172, 190, "/202"], [190, 195, "7"]),
+            mor([10, 20, "12"], [20, 25, "3"], [80, 90, "45,00"]), mor([10, 40, "03/01/2027"], [40, 45, "7"])], ["103 1/01/2027", "12 3 45,00", "03/01/2027 7"]);
           const jd = enregistrer("justificatifs", {type: "facture", date: "2031-04-02", montant: 2880, commercant: "cm-essai-doublon", numero: "2611103", statut: "a_rapprocher", operations: []});
           v("doublon : même fournisseur, montant et jour signalés quand le numéro manque d'un côté", [justificatifDejaLa({montant: 2880, date: "2031-04-02", commercant: "cm-essai-doublon"})?.id, justificatifDejaLa({montant: 2880, date: "2031-04-02", commercant: "cm-essai-doublon", numero: "999"})], [jd.id, null]);
           supprimer("justificatifs", jd.id);
