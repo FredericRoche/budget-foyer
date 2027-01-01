@@ -391,6 +391,9 @@ function extraireTicket(texte){
 }
 const RE_DATE_LIGNE = /\b\d{1,2} ?[\/.\-] ?\d{1,2} ?[\/.\-] ?(?:\d ?\d ?\d ?\d|\d{2})(?!\d)/g;
 function numeroFacture(lignes, date){
+  // Annotation ajoutée sur le PDF (« Payée le 17/12 Vir ») : elle s'intercalait entre l'en-tête « n° » et le numéro posé
+  // dessous, et un numéro d'assurance du pied de page était pris à la place (01/01/2027)
+  lignes = lignes.filter(l => { const t = norm(l).toUpperCase(); return !/^\s*(PAYEE?|REGLEE?|ACQUITTEE?)\b/.test(t) || /FACTURE|N°|NUMERO/.test(t); });
   // Date de la pièce collée au numéro par le PDF (« 26 – 11 – 103 11/11/2026 ») : retirée de la fin de la clé
   const d = date ? [date.slice(8, 10), date.slice(5, 7), date.slice(0, 4)] : null;
   const finsDate = d ? [d[0] + d[1] + d[2], d[0] + d[1] + d[2].slice(2), (+d[0]) + d[1] + d[2], (+d[0]) + "" + (+d[1]) + d[2]] : [];

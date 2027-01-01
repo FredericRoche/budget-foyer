@@ -6,7 +6,7 @@
 <title>Budget du foyer</title>
 <meta name="theme-color" content="#1E4636">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-S482KqiGGnyPbk7zZkufq0HDatxMl9Ph+5ntwEWFnqg=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-X7QCC40JgcTJcS306/ATtkes7SerxTC62ROLNYxu/Q8=' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://graph.microsoft.com https://*.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://*.onedrive.com https://api.onedrive.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com https://login.live.com; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" type="image/png" href="icone-192.png">
@@ -367,7 +367,7 @@ input.invalide{border-color:var(--garnet); background:var(--garnet-pale)}
    Règle d'or : aucune donnée importée (libellé bancaire, ticket, fichier) n'est
    insérée comme HTML. Tout passe par h(), qui crée des nœuds texte. */
 
-const VERSION_APP = "2027-01-01.1155";
+const VERSION_APP = "2027-01-01.1158";
 /* Journal des erreurs non rattrapées (consulté par la suite de contrôle et les captures) */
 window.__erreurs = [];
 addEventListener("error", e => window.__erreurs.push(String(e.message)));
@@ -5514,6 +5514,9 @@ function extraireTicket(texte){
 }
 const RE_DATE_LIGNE = /\b\d{1,2} ?[\/.\-] ?\d{1,2} ?[\/.\-] ?(?:\d ?\d ?\d ?\d|\d{2})(?!\d)/g;
 function numeroFacture(lignes, date){
+  // Annotation ajoutée sur le PDF (« Payée le 17/12 Vir ») : elle s'intercalait entre l'en-tête « n° » et le numéro posé
+  // dessous, et un numéro d'assurance du pied de page était pris à la place (01/01/2027)
+  lignes = lignes.filter(l => { const t = norm(l).toUpperCase(); return !/^\s*(PAYEE?|REGLEE?|ACQUITTEE?)\b/.test(t) || /FACTURE|N°|NUMERO/.test(t); });
   // Date de la pièce collée au numéro par le PDF (« 26 – 11 – 103 11/11/2026 ») : retirée de la fin de la clé
   const d = date ? [date.slice(8, 10), date.slice(5, 7), date.slice(0, 4)] : null;
   const finsDate = d ? [d[0] + d[1] + d[2], d[0] + d[1] + d[2].slice(2), (+d[0]) + d[1] + d[2], (+d[0]) + "" + (+d[1]) + d[2]] : [];
@@ -14035,6 +14038,7 @@ async function autotest(){
             ["2026-11-04", "2611103", "2026-11-11", "2611103"]);
           v("facture : date émiettée, 31 novembre impossible relu au 1er", [emiettee("1").date, emiettee("1").numero], ["2026-11-01", "2611103"]);
           v("numéro de facture : date collée sans zéro au jour", numeroFacture(["Facture", "n° Date", "26 – 11 – 103 1 / 0 1 /202 7"], "2027-01-01"), "2611103");
+          v("numéro de facture : annotation « Payée le » entre l'en-tête et le numéro", [numeroFacture(["Facture", "n° Date", "Payée le 17/12/2026 Vir", "27 – 02 – 104 17/12/2026", "Inscrit à l'ordre n° 012345 - Assuré à la mutuelle"], "2026-12-17"), numeroFacture(["Payé le 03/02/2027, facture n° F-2027-0042"])], ["2702104", "F20270042"]);
           // Morceaux de PDF qui se touchent : date recollée, numéro à part ; sans date à gagner, la ligne ne bouge pas
           const mor = (...m) => joindreMorceaux(m.map(([x, fin, t]) => ({x, fin, t})));
           v("PDF : date en morceaux recollée, autres lignes inchangées", [mor([113.6, 123, "10"], [123, 127.7, "3"], [152.9, 157.6, "1"], [157.6, 167.3, "/0"], [167.3, 172, "1"], [172, 190, "/202"], [190, 195, "7"]),

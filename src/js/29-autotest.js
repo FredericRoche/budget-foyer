@@ -845,6 +845,7 @@ async function autotest(){
             ["2026-11-04", "2611103", "2026-11-11", "2611103"]);
           v("facture : date émiettée, 31 novembre impossible relu au 1er", [emiettee("1").date, emiettee("1").numero], ["2026-11-01", "2611103"]);
           v("numéro de facture : date collée sans zéro au jour", numeroFacture(["Facture", "n° Date", "26 – 11 – 103 1 / 0 1 /202 7"], "2027-01-01"), "2611103");
+          v("numéro de facture : annotation « Payée le » entre l'en-tête et le numéro", [numeroFacture(["Facture", "n° Date", "Payée le 17/12/2026 Vir", "27 – 02 – 104 17/12/2026", "Inscrit à l'ordre n° 012345 - Assuré à la mutuelle"], "2026-12-17"), numeroFacture(["Payé le 03/02/2027, facture n° F-2027-0042"])], ["2702104", "F20270042"]);
           // Morceaux de PDF qui se touchent : date recollée, numéro à part ; sans date à gagner, la ligne ne bouge pas
           const mor = (...m) => joindreMorceaux(m.map(([x, fin, t]) => ({x, fin, t})));
           v("PDF : date en morceaux recollée, autres lignes inchangées", [mor([113.6, 123, "10"], [123, 127.7, "3"], [152.9, 157.6, "1"], [157.6, 167.3, "/0"], [167.3, 172, "1"], [172, 190, "/202"], [190, 195, "7"]),
